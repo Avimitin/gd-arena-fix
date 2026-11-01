@@ -29,7 +29,7 @@ void initialize() {
     const auto& site = target::get().font_projection_constants;
     if (std::memcmp(at(site.address), site.signature.storage.data(), site.signature.length) != 0)
         throw std::runtime_error("font projection signature mismatch; native rendering cannot initialize");
-    log("gd-arena-fix 0.1.10: %ux%u @ %u Hz; native main rendering", config.width, config.height, config.refresh);
+    log("gd-arena-fix 0.1.11-dev: %ux%u @ %u Hz; native main rendering", config.width, config.height, config.refresh);
     install_timing_and_present();
     // No hot unload: COM tables and trampolines must remain valid for process life.
     HMODULE pinned = nullptr;

@@ -1777,7 +1777,20 @@ inline constexpr Profile delta{
 
 };
 
-inline constexpr const Profile* supported[]{&delta};
+// Verified variants may share the complete address/signature table. Identity
+// remains an exact file hash; this does not accept arbitrary patched images.
+constexpr Profile profile_variant(Profile base, const char* name, std::string_view sha256) {
+    base.name = name;
+    base.sha256 = sha256;
+    return base;
+}
+// The community handsync changes do not overlap our instruction guards or
+// change the native layout. See docs/handsync-compatibility.md.
+inline constexpr Profile delta_handsync =
+    profile_variant(delta, "GITADORA Delta M32-007-2025122301 community handsync",
+                    "7399720efd45975c09d396e092f4a96cf8e2f2df2e9c946a30d2b6ecb84e4142");
+
+inline constexpr const Profile* supported[]{&delta, &delta_handsync};
 inline const Profile* selected = nullptr;
 inline bool select(std::string_view sha256) {
     selected = nullptr;

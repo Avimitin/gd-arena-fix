@@ -137,7 +137,10 @@ bool validate_game(HMODULE module) {
         return false;
     const auto hash = sha256_file(path);
     log("gdxg.dll SHA256: %s", hash.c_str());
-    return target::select(hash);
+    if (!target::select(hash))
+        return false;
+    log("Game profile: %s", target::get().name);
+    return true;
 }
 // Replace individual slots in the existing table. Native D3D implementations
 // can use private slots beyond the public COM interface: cloning only the public

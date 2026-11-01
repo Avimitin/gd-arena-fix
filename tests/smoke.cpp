@@ -770,7 +770,7 @@ static void direct_backbuffer_present_test(IDirect3DDevice9Ex* device, D3DSWAPEF
     puts("PASS: direct backbuffer identity and alternating frame colors across PresentEx");
 }
 static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, unsigned animations,
-                        bool disable_side_compositing, bool note_smoothing) {
+                        bool disable_side_compositing, bool note_smoothing, const wchar_t* reference_path = nullptr) {
     const auto image_hash = gd::sha256_file(path);
     check(gd::target::select(image_hash), "supported game file selects one central address profile");
     std::ifstream file(path, std::ios::binary);
@@ -778,6 +778,19 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
     check(bytes.size() >= 4096, "PE file size");
     auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(bytes.data());
     auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(bytes.data() + dos->e_lfanew);
+    std::vector<uint8_t> reference;
+    std::vector<std::pair<size_t, uint8_t>> preserved;
+    if (reference_path) {
+        const auto* selected_profile = gd::target::selected;
+        check(gd::target::select(gd::sha256_file(reference_path)), "comparison image has a supported exact hash");
+        gd::target::selected = selected_profile;
+        std::ifstream original(reference_path, std::ios::binary);
+        reference.assign(std::istreambuf_iterator<char>(original), std::istreambuf_iterator<char>());
+        check(reference.size() == bytes.size() && nt->OptionalHeader.SizeOfHeaders <= bytes.size(),
+              "comparison image has matching file size");
+        check(memcmp(reference.data(), bytes.data(), nt->OptionalHeader.SizeOfHeaders) == 0,
+              "comparison image has identical PE layout");
+    }
     // Reserve the large BSS without committing it. Only file-backed sections
     // are needed for instruction validation and trampoline creation.
     auto image =
@@ -794,6 +807,13 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
                            PAGE_EXECUTE_READWRITE) != nullptr,
               "commit file section");
         memcpy(image + section->VirtualAddress, bytes.data() + section->PointerToRawData, section->SizeOfRawData);
+        if (!reference.empty()) {
+            for (size_t offset = 0; offset < section->SizeOfRawData; ++offset) {
+                const size_t raw = section->PointerToRawData + offset;
+                if (bytes[raw] != reference[raw])
+                    preserved.emplace_back(section->VirtualAddress + offset, bytes[raw]);
+            }
+        }
     }
     gd::game = reinterpret_cast<HMODULE>(image);
     check(fps >= 60, "supported verification FPS");
@@ -926,6 +946,12 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
         }
     }
     gd::install_timing_and_present();
+    if (reference_path) {
+        check(!preserved.empty(), "comparison covers a modified image");
+        for (const auto& [offset, value] : preserved)
+            check(image[offset] == value, "hook installation preserves community-modified bytes");
+        printf("PASS: all %zu community-modified mapped bytes preserved after hook installation\n", preserved.size());
+    }
     selection_diagnostics_test();
     native_selection_motion_test();
     native_selection_motion_test(true);
@@ -1132,10 +1158,11 @@ int wmain(int argc, wchar_t** argv) {
             return 0;
         }
         if (argc >= 3 && wcscmp(argv[1], L"--verify-image") == 0)
-            return verify_image(
-                argv[2], argc >= 4 && wcstoul(argv[3], nullptr, 10) != 0,
-                argc >= 5 ? wcstoul(argv[4], nullptr, 10) : 120, argc >= 6 ? wcstoul(argv[5], nullptr, 10) : 2,
-                argc >= 7 && wcstoul(argv[6], nullptr, 10) != 0, argc >= 8 && wcstoul(argv[7], nullptr, 10) != 0);
+            return verify_image(argv[2], argc >= 4 && wcstoul(argv[3], nullptr, 10) != 0,
+                                argc >= 5 ? wcstoul(argv[4], nullptr, 10) : 120,
+                                argc >= 6 ? wcstoul(argv[5], nullptr, 10) : 2,
+                                argc >= 7 && wcstoul(argv[6], nullptr, 10) != 0,
+                                argc >= 8 && wcstoul(argv[7], nullptr, 10) != 0, argc >= 9 ? argv[8] : nullptr);
         if (argc >= 2 && wcscmp(argv[1], L"--rendering") == 0) {
             check(argc == 4 || argc == 5, "usage: --rendering WIDTH HEIGHT [discard|copy|flip]");
             output_width = gd::config.width = wcstoul(argv[2], nullptr, 10);

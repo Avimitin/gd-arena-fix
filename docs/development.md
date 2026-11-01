@@ -78,6 +78,10 @@ supported native ABI; a changed object layout or calling convention requires
 new verification, not just a replacement hash. Build support is not established
 until instruction guards and the native image fixtures pass for that image.
 
+An exact-hash variant with unchanged hook sites can use `profile_variant` to
+inherit a verified table. Both the runtime and Python probes keep the variant's
+own hash. See [community handsync compatibility](handsync-compatibility.md).
+
 The Python probes read the same literal profile definitions. Run
 `py -3 tests/profile_data.py` to check that game addresses have not escaped into
 other source or test files; this check also runs in CI. Direct3D/Win32 API slots
@@ -151,6 +155,10 @@ The trailing arguments are `DisableLive2D` (`0`/`1`), Refresh in Hz
 (e.g. `60`/`120`/`144`/`240`),
 `AnimationTiming` (`0`/`1`/`2`, default `2`), `DisableSideCompositing` (`0`/`1`),
 and `NoteSmoothing` (`0`/`1`). The last two default to `0` in this test command.
+An optional final path supplies a supported reference image with identical PE
+layout. The fixture checks that every mapped byte differing from that reference
+survives hook installation unchanged; this does not execute the variant's custom
+gameplay routines.
 For note smoothing, use `--verify-image 'C:\path\to\gdxg.dll' 1 120 2 0 1`.
 Run all four combinations after changes to the character patches. The test
 checks instruction guards, MinHook relocation, the selected timing patches,
