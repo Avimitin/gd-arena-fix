@@ -2,6 +2,9 @@
 #include "../src/timing_math.h"
 #include "../src/config.h"
 #include "../src/live2d.h"
+#include "../src/routing.h"
+#include "../src/routing_bootstrap.h"
+#include "../src/routing_present.h"
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
@@ -769,6 +772,598 @@ static void direct_backbuffer_present_test(IDirect3DDevice9Ex* device, D3DSWAPEF
     canvas->Release();
     puts("PASS: direct backbuffer identity and alternating frame colors across PresentEx");
 }
+// ---- output routing fixtures -------------------------------------------
+// Verifies the native seams, the relocated role table/vector contract and the
+// single installation transaction against the supported image.
+static void routing_seam_fixture() {
+    const auto& profile = gd::target::get();
+    const auto& routing = profile.routing;
+    const auto* base = reinterpret_cast<const uint8_t*>(gd::game);
+    // at() must relocate with the image base (ASLR) instead of using preferred
+    // VAs directly.
+    check(gd::at(routing.window_topology_return) == base + (routing.window_topology_return - profile.preferred_base),
+          "preferred addresses are relocated through the image base");
+    check(memcmp(gd::at(routing.window_literal), "-WINDOW", sizeof("-WINDOW")) == 0, "native -WINDOW literal");
+    check(gd::import_ordinal(gd::game, "avs2-core.dll", routing.window_query_ordinal) ==
+              reinterpret_cast<void**>(gd::at(routing.window_query_import)),
+          "avs2 option query lives at the verified import slot");
+    const uintptr_t calls[] = {routing.window_topology_call, routing.window_style_call};
+    const uintptr_t returns[] = {routing.window_topology_return, routing.window_style_return};
+    for (unsigned index = 0; index < 2; ++index) {
+        const auto* call = static_cast<const uint8_t*>(gd::at(calls[index]));
+        check(call[0] == 0xff && call[1] == 0x15, "window query call site is an indirect call");
+        int32_t offset = 0;
+        memcpy(&offset, call + 2, sizeof(offset));
+        check(reinterpret_cast<uintptr_t>(call + 6) + offset ==
+                  reinterpret_cast<uintptr_t>(gd::at(routing.window_query_import)),
+              "window query call site uses the option import");
+        check(returns[index] == calls[index] + 6, "window query return address follows its call");
+    }
+    for (const auto* site : {&routing.window_topology_branch, &routing.window_style_branch})
+        check(memcmp(gd::at(site->address), site->signature.storage.data(), site->signature.length) == 0,
+              "window query guard instructions match the profile");
+    // The literal is used by exactly the two verified lea rdx sites across the
+    // whole text section.
+    const auto* nt =
+        reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    check(nt->Signature == IMAGE_NT_SIGNATURE, "isolated image headers");
+    auto section = IMAGE_FIRST_SECTION(nt);
+    unsigned literal_sites = 0;
+    for (unsigned index = 0; index < nt->FileHeader.NumberOfSections; ++index, ++section) {
+        if (memcmp(section->Name, ".text", 5) != 0)
+            continue;
+        const auto* code = base + section->VirtualAddress;
+        const size_t size = section->Misc.VirtualSize;
+        for (size_t offset = 0; offset + 7 < size; ++offset) {
+            if (code[offset] != 0x48 || code[offset + 1] != 0x8d || code[offset + 2] != 0x15)
+                continue;
+            int32_t relative = 0;
+            memcpy(&relative, code + offset + 3, sizeof(relative));
+            if (reinterpret_cast<uintptr_t>(code + offset + 7) + relative !=
+                reinterpret_cast<uintptr_t>(gd::at(routing.window_literal)))
+                continue;
+            ++literal_sites;
+            const uintptr_t site = reinterpret_cast<uintptr_t>(code + offset);
+            check(site == reinterpret_cast<uintptr_t>(gd::at(calls[0])) - 14 ||
+                      site == reinterpret_cast<uintptr_t>(gd::at(calls[1])) - 14,
+                  "only the two verified call sites reference the -WINDOW literal");
+        }
+    }
+    check(literal_sites == 2, "exactly two -WINDOW literal users");
+    // The auxiliary-chain rejection depends on the acquisition calling
+    // GetSwapChain (vtable slot 0x70) on the game device object.
+    const auto* get_swapchain = static_cast<const uint8_t*>(gd::at(routing.acquire_get_swapchain_return)) - 3;
+    check(get_swapchain[0] == 0xff && get_swapchain[1] == 0x50 && get_swapchain[2] == 0x70,
+          "acquisition GetSwapChain is the verified vtable call");
+    const auto* device_load = static_cast<const uint8_t*>(gd::at(routing.acquire_get_swapchain_return)) - 21;
+    check(device_load[0] == 0x48 && device_load[1] == 0x8b && device_load[2] == 0x0d,
+          "acquisition loads the game device object before GetSwapChain");
+    int32_t device_offset = 0;
+    memcpy(&device_offset, device_load + 3, sizeof(device_offset));
+    check(reinterpret_cast<uintptr_t>(device_load + 7) + device_offset ==
+              reinterpret_cast<uintptr_t>(gd::at(routing.device_object)),
+          "acquisition GetSwapChain targets the game device object");
+    check(memcmp(gd::at(routing.input_wndproc.address), routing.input_wndproc.signature.storage.data(),
+                 routing.input_wndproc.signature.length) == 0,
+          "routed input handler signature");
+    check(memcmp(gd::at(routing.acquire.address), routing.acquire.signature.storage.data(),
+                 routing.acquire.signature.length) == 0,
+          "native source acquisition signature");
+    check(memcmp(gd::at(routing.output_init.address), routing.output_init.signature.storage.data(),
+                 routing.output_init.signature.length) == 0,
+          "native output initialisation signature");
+    puts("PASS: routed -WINDOW bootstrap (relocated return sites, exact literal, import slot, single-literal scan) "
+         "and acquisition device-object guard");
+}
+static void routing_bootstrap_fixture() {
+    // Executed regression for the relocated -WINDOW filter: the literal and the
+    // caller must be compared as runtime addresses, never as preferred VAs.
+    const auto& routing = gd::target::get().routing;
+    gd::routing::configure_window_option(routing.window_literal, routing.window_topology_return,
+                                         routing.window_style_return);
+    check(gd::routing::window_option_configured(), "window option bootstrap is configured");
+    const auto* literal = static_cast<const char*>(gd::at(routing.window_literal));
+    check(gd::routing::authorize_window_option(literal,
+                                               reinterpret_cast<uintptr_t>(gd::at(routing.window_topology_return))),
+          "primary call site with the relocated literal is authorized");
+    check(
+        gd::routing::authorize_window_option(literal, reinterpret_cast<uintptr_t>(gd::at(routing.window_style_return))),
+        "window-style call site with the relocated literal is authorized");
+    check(!gd::routing::authorize_window_option(
+              literal, reinterpret_cast<uintptr_t>(gd::at(routing.window_topology_return)) + 1),
+          "an unrelated return address is rejected");
+    check(!gd::routing::authorize_window_option(reinterpret_cast<const char*>(routing.window_literal),
+                                                reinterpret_cast<uintptr_t>(gd::at(routing.window_topology_return))),
+          "a preferred VA instead of the relocated literal is rejected (ASLR regression)");
+    check(!gd::routing::authorize_window_option(static_cast<const char*>(gd::at(routing.window_query_import)),
+                                                reinterpret_cast<uintptr_t>(gd::at(routing.window_topology_return))),
+          "a different in-image pointer is rejected without dereferencing it");
+    check(gd::routing::image_contains(literal), "image range accepts the literal");
+    check(!gd::routing::image_contains(nullptr), "null is not in the image");
+    int stack_value = 0;
+    check(!gd::routing::image_contains(&stack_value), "stack addresses are outside the image");
+    gd::routing::clear_window_option();
+    check(!gd::routing::window_option_configured(), "bootstrap can be cleared on failure");
+    check(!gd::routing::authorize_window_option(literal,
+                                                reinterpret_cast<uintptr_t>(gd::at(routing.window_topology_return))),
+          "cleared bootstrap authorizes nothing");
+    puts("PASS: relocated -WINDOW literal and caller matching (ASLR regression with an executed filter)");
+}
+static void routing_record_fixture() {
+    const auto& routing = gd::target::get().routing;
+    auto* table_global = static_cast<uint8_t*>(gd::at(routing.role_table));
+    auto* vector_global = static_cast<uint8_t*>(gd::at(routing.record_vector));
+    auto* count_global = static_cast<uint8_t*>(gd::at(routing.record_count));
+    check(VirtualAlloc(table_global, 16, MEM_COMMIT, PAGE_READWRITE) != nullptr, "commit isolated role table slot");
+    check(VirtualAlloc(vector_global, 24, MEM_COMMIT, PAGE_READWRITE) != nullptr, "commit isolated vector slot");
+    check(VirtualAlloc(count_global, 4, MEM_COMMIT, PAGE_READWRITE) != nullptr, "commit isolated count");
+    auto* table = static_cast<int*>(VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    auto* records = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_RESERVE, PAGE_READWRITE));
+    auto* wrappers = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_RESERVE, PAGE_READWRITE));
+    check(table && records && wrappers, "allocate relocated role table fixture");
+    check(VirtualAlloc(records, 4096, MEM_COMMIT, PAGE_READWRITE) != nullptr, "commit records");
+    check(VirtualAlloc(wrappers, 4096, MEM_COMMIT, PAGE_READWRITE) != nullptr, "commit wrappers");
+    *reinterpret_cast<int**>(table_global) = table;
+    for (unsigned role = 0; role < 4; ++role)
+        table[role] = int(role);
+    *reinterpret_cast<uint8_t**>(vector_global) = records; // vector object: begin, end, capacity
+    auto* vector_object = records;
+    auto* record_data = records + 64;
+    *reinterpret_cast<uint8_t**>(vector_object + 0) = record_data;
+    *reinterpret_cast<uint8_t**>(vector_object + 8) = record_data + 4 * 56;
+    *reinterpret_cast<uint8_t**>(vector_object + 16) = record_data + 4 * 56;
+    *reinterpret_cast<unsigned*>(count_global) = 4;
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        auto* record = record_data + slot * 56;
+        auto* wrapper = wrappers + slot * 64;
+        *reinterpret_cast<uint8_t**>(record + 16) = wrapper;
+        *reinterpret_cast<void**>(wrapper + 16) = reinterpret_cast<void*>(uintptr_t(0x1000 + slot));
+    }
+    std::string error;
+    check(gd::routing::detail::validate_role_table(error), "relocated four-slot role table validates");
+    std::array<IDirect3DSurface9*, gd::routing::role_count> sources{};
+    check(gd::routing::detail::read_game_sources(sources, error), "relocated sources resolve");
+    for (unsigned role = 0; role < 4; ++role)
+        check(sources[role] == reinterpret_cast<IDirect3DSurface9*>(uintptr_t(0x1000 + role)),
+              "role resolves through slot to record to native surface");
+    // Slot 1 re-mapped onto slot 0: the mapping no longer addresses the right
+    // native role, so routing must refuse rather than present partial data.
+    table[0] = 0;
+    table[1] = 0;
+    check(!gd::routing::detail::validate_role_table(error), "duplicate role slots are rejected");
+    table[1] = 1;
+    table[2] = 7;
+    check(!gd::routing::detail::validate_role_table(error), "out-of-range role slot is rejected");
+    table[2] = 2;
+    table[3] = 4; // 4 means "role absent"; routed mode needs all four roles
+    check(!gd::routing::detail::validate_role_table(error), "a missing native role is rejected");
+    table[3] = 3;
+    *reinterpret_cast<unsigned*>(count_global) = 0;
+    check(!gd::routing::detail::validate_role_table(error), "empty slot count is rejected");
+    *reinterpret_cast<unsigned*>(count_global) = 4;
+    const auto end = *reinterpret_cast<uint8_t**>(vector_object + 8);
+    *reinterpret_cast<uint8_t**>(vector_object + 8) = end + 56;
+    check(!gd::routing::detail::validate_role_table(error), "record vector bounds must match the slot count");
+    *reinterpret_cast<uint8_t**>(vector_object + 8) = end;
+    *reinterpret_cast<int**>(table_global) = nullptr;
+    check(!gd::routing::detail::validate_role_table(error), "unpublished role table is rejected");
+    *reinterpret_cast<int**>(table_global) = table;
+    check(gd::routing::detail::validate_role_table(error), "restored fixture validates again");
+    VirtualFree(table, 0, MEM_RELEASE);
+    VirtualFree(records, 0, MEM_RELEASE);
+    VirtualFree(wrappers, 0, MEM_RELEASE);
+    puts("PASS: relocated role table/vector fixture, role->slot->record->surface mapping and malformed-bounds "
+         "rejection");
+}
+static void routing_transaction_fixture() {
+    // A failing extra hook must roll back the whole installation: no timing
+    // patch and no routing hook may remain.
+    const auto& profile = gd::target::get();
+    // The presented function is already hooked by the transaction itself, so a
+    // second registration for the same target fails deterministically.
+    gd::set_transaction_hooks({{gd::at(profile.present.address), reinterpret_cast<void*>(&gd::compose), nullptr}});
+    bool rejected = false;
+    try {
+        gd::install_timing_and_present();
+    } catch (const std::runtime_error&) {
+        rejected = true;
+    }
+    gd::set_transaction_hooks({});
+    check(rejected, "an unusable routed hook rolls the installation transaction back");
+    for (const auto* site : {&profile.present, &profile.frame, &profile.audio, &profile.song_filter})
+        check(memcmp(gd::at(site->address), site->signature.storage.data(), site->signature.length) == 0,
+              "rollback leaves every native site untouched");
+    puts("PASS: routed hooks join the single installation transaction and a failure leaves no patch behind");
+}
+static void routing_hook_request_fixture() {
+    // A routed configuration must produce exactly the two verified seam hooks,
+    // and a corrupted seam must be rejected before anything is mutated.
+    wchar_t directory[MAX_PATH]{}, path[MAX_PATH]{};
+    check(GetTempPathW(MAX_PATH, directory) > 0, "temporary directory for routing fixture");
+    check(GetTempFileNameW(directory, L"gdh", 0, path) != 0, "temporary routed INI");
+    WritePrivateProfileStringW(L"outputs", L"Enabled", L"1", path);
+    WritePrivateProfileStringW(L"outputs", L"MissingMonitor", L"disable", path);
+    WritePrivateProfileStringW(L"output.main", L"Enabled", L"1", path);
+    WritePrivateProfileStringW(L"output.main", L"Monitor", L"primary", path);
+    check(gd::routing::load(path), "routed configuration loads against the supported image");
+    DeleteFileW(path);
+    const auto requests = gd::routing::hook_requests();
+    check(requests.size() == 4, "acquisition, output-init, input handler and release hooks are registered");
+    const auto& routing = gd::target::get().routing;
+    check(requests[0].target == gd::at(routing.acquire.address) &&
+              requests[1].target == gd::at(routing.output_init.address) &&
+              requests[2].target == gd::at(routing.input_wndproc.address) &&
+              requests[3].target == gd::at(routing.release_presentation.address),
+          "registered hooks target the verified native seams");
+    for (uintptr_t va : {routing.acquire.address, routing.output_init.address, routing.input_wndproc.address,
+                         routing.release_presentation.address}) {
+        auto* byte = static_cast<uint8_t*>(gd::at(va));
+        *byte ^= 1;
+        bool rejected = false;
+        try {
+            (void)gd::routing::hook_requests();
+        } catch (const std::runtime_error&) {
+            rejected = true;
+        }
+        *byte ^= 1;
+        check(rejected, "corrupted routed seam rejects installation before any mutation");
+    }
+    check(gd::routing::hook_requests().size() == 4, "restored seams validate again");
+    puts("PASS: routed hook requests (four verified seams, corruption rejected before mutation)");
+}
+static void routing_source_contract_fixture() {
+    // The native output initialisation publishes the same client-derived size
+    // into the presentation parameters and the 56-byte record. The production
+    // contract must restore both, and hide the rebuilt native window.
+    const auto& routing = gd::target::get().routing;
+    auto* table_global = static_cast<uint8_t*>(gd::at(routing.role_table));
+    auto* vector_global = static_cast<uint8_t*>(gd::at(routing.record_vector));
+    auto* count_global = static_cast<uint8_t*>(gd::at(routing.record_count));
+    check(VirtualAlloc(table_global, 16, MEM_COMMIT, PAGE_READWRITE) != nullptr, "commit contract table slot");
+    check(VirtualAlloc(vector_global, 24, MEM_COMMIT, PAGE_READWRITE) != nullptr, "commit contract vector slot");
+    check(VirtualAlloc(count_global, 4, MEM_COMMIT, PAGE_READWRITE) != nullptr, "commit contract count");
+    auto* table = static_cast<int*>(VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    auto* records = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    check(table && records, "allocate contract fixture storage");
+    for (unsigned role = 0; role < 4; ++role)
+        table[role] = int(role);
+    *reinterpret_cast<int**>(table_global) = table;
+    *reinterpret_cast<uint8_t**>(vector_global) = records;
+    *reinterpret_cast<uint8_t**>(records + 0) = records + 64;
+    *reinterpret_cast<uint8_t**>(records + 8) = records + 64 + 4 * 56;
+    *reinterpret_cast<uint8_t**>(records + 16) = records + 64 + 4 * 56;
+    *reinterpret_cast<unsigned*>(count_global) = 4;
+    HWND native = CreateWindowExW(0, L"STATIC", L"clamped native output", WS_POPUP | WS_VISIBLE, 0, 0, 64, 64, nullptr,
+                                  nullptr, GetModuleHandleW(nullptr), nullptr);
+    check(native != nullptr, "clamped native window");
+    auto* first = records + 64;
+    *reinterpret_cast<HWND*>(first + 0) = native;
+    *reinterpret_cast<unsigned*>(first + 32) = 1280;
+    *reinterpret_cast<unsigned*>(first + 36) = 720;
+    // Native output initialisation grows the vector one slot at a time while
+    // the global count is already four: every incremental step must still be
+    // corrected and its native window hidden.
+    const unsigned expected_widths[4] = {3840, 1080, 1080, 800};
+    const unsigned expected_heights[4] = {2160, 1920, 1920, 1280};
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        *reinterpret_cast<uint8_t**>(records + 8) = records + 64 + (slot + 1) * 56;
+        D3DPRESENT_PARAMETERS incremental{};
+        incremental.BackBufferWidth = 1280;
+        incremental.BackBufferHeight = 720;
+        incremental.Windowed = TRUE;
+        gd::routing::detail::apply_source_contract(reinterpret_cast<int64_t>(&incremental), int(slot));
+        check(incremental.BackBufferWidth == expected_widths[slot] &&
+                  incremental.BackBufferHeight == expected_heights[slot],
+              "incremental output-init restores the logical size for every slot");
+        check(*reinterpret_cast<unsigned*>(records + 64 + slot * 56 + 32) == expected_widths[slot] &&
+                  *reinterpret_cast<unsigned*>(records + 64 + slot * 56 + 36) == expected_heights[slot],
+              "incremental output-init publishes the logical record size");
+    }
+    *reinterpret_cast<uint8_t**>(records + 8) = records + 64 + 4 * 56;
+    D3DPRESENT_PARAMETERS parameters{};
+    parameters.BackBufferWidth = 1280;
+    parameters.BackBufferHeight = 720;
+    parameters.Windowed = TRUE;
+    gd::routing::detail::apply_source_contract(reinterpret_cast<int64_t>(&parameters), 0);
+    check(parameters.BackBufferWidth == 3840 && parameters.BackBufferHeight == 2160,
+          "main source parameters keep the 3840x2160 logical size");
+    check(*reinterpret_cast<unsigned*>(first + 32) == 3840 && *reinterpret_cast<unsigned*>(first + 36) == 2160,
+          "record dimensions agree with the presentation parameters");
+    check(IsWindowVisible(native) == FALSE, "rebuilt native window is hidden immediately");
+    parameters.BackBufferWidth = 1280;
+    parameters.BackBufferHeight = 720;
+    gd::routing::detail::apply_source_contract(reinterpret_cast<int64_t>(&parameters), 1);
+    check(parameters.BackBufferWidth == 1080 && parameters.BackBufferHeight == 1920,
+          "left source parameters keep the 1080x1920 logical size");
+    check(*reinterpret_cast<unsigned*>(records + 64 + 56 + 32) == 1080 &&
+              *reinterpret_cast<unsigned*>(records + 64 + 56 + 36) == 1920,
+          "left record dimensions follow the logical size");
+    parameters.BackBufferWidth = 800;
+    parameters.BackBufferHeight = 1280;
+    gd::routing::detail::apply_source_contract(reinterpret_cast<int64_t>(&parameters), 3);
+    check(parameters.BackBufferWidth == 800 && parameters.BackBufferHeight == 1280,
+          "correct touch parameters are untouched");
+    DestroyWindow(native);
+    VirtualFree(table, 0, MEM_RELEASE);
+    VirtualFree(records, 0, MEM_RELEASE);
+    puts("PASS: routed output-init contract keeps presentation parameters and record dimensions in step and hides "
+         "the rebuilt native window");
+}
+static void routing_auxiliary_chain_fixture() {
+    // Production predicate for the auxiliary GetSwapChain denial.
+    const auto& routing = gd::target::get().routing;
+    const uintptr_t acquire = reinterpret_cast<uintptr_t>(gd::at(routing.acquire_get_swapchain_return));
+    check(!gd::routing::reject_auxiliary_chain(acquire, 1), "legacy mode forwards every GetSwapChain");
+    gd::routing::on_hooks_enabled();
+    check(gd::routing::routed_mode(), "routed mode is active for the guard fixture");
+    check(gd::routing::reject_auxiliary_chain(acquire, 1), "verified acquisition caller index>0 is denied");
+    check(gd::routing::reject_auxiliary_chain(acquire, 2), "every auxiliary index is denied for that caller");
+    check(!gd::routing::reject_auxiliary_chain(acquire, 0), "the primary chain is never denied");
+    check(!gd::routing::reject_auxiliary_chain(acquire + 1, 1), "a non-native caller is forwarded");
+    HWND game_like = CreateWindowExW(0, L"STATIC", L"game-like window", WS_POPUP, 0, 0, 32, 32, nullptr, nullptr,
+                                     GetModuleHandleW(nullptr), nullptr);
+    check(game_like != nullptr, "game-like window");
+    gd::routing::set_game_window(game_like);
+    gd::routing::on_before_release();
+    check(gd::routing::game_window() == nullptr, "release clears the cached native window");
+    gd::routing::on_before_release();
+    check(gd::routing::game_window() == nullptr, "release teardown is idempotent");
+    DestroyWindow(game_like);
+    puts("PASS: auxiliary-chain guard (verified caller only, index 0 and non-native callers forwarded) and release "
+         "teardown clears native window state");
+}
+
+// ---- routed per-side Live2D draw gate ----------------------------------
+// The proven dataflow is saved_characters[0] -> placements 1/3 -> render group
+// 1 -> left screen and saved_characters[1] -> placements 2/5 -> render group 2
+// -> right screen; group 0 is the main screen, group 3 the touch panel and
+// groups 4/5 the two compose canvases. Each group draws through one callback
+// thunk, so gating a side makes exactly one thunk return without drawing.
+struct RouteSpec {
+    const wchar_t* enabled;
+    const wchar_t* render_live2d; // nullptr keeps the key absent
+};
+struct Selection {
+    bool left_thunk = false, right_thunk = false, left_composite = false, right_composite = false;
+    unsigned guards = 0, other = 0, total = 0;
+};
+static void write_route_section(const wchar_t* path, const wchar_t* section, const RouteSpec& spec) {
+    WritePrivateProfileStringW(section, L"Enabled", spec.enabled, path);
+    if (wcscmp(spec.enabled, L"1") != 0)
+        return;
+    WritePrivateProfileStringW(section, L"Monitor", L"primary", path);
+    if (spec.render_live2d)
+        WritePrivateProfileStringW(section, L"RenderLive2D", spec.render_live2d, path);
+}
+static std::wstring routed_ini(const RouteSpec& left, const RouteSpec& right) {
+    wchar_t directory[MAX_PATH]{}, path[MAX_PATH]{};
+    check(GetTempPathW(MAX_PATH, directory) > 0, "temporary directory for the routed Live2D fixture");
+    check(GetTempFileNameW(directory, L"gdl", 0, path) != 0, "temporary routed INI");
+    WritePrivateProfileStringW(L"outputs", L"Enabled", L"1", path);
+    WritePrivateProfileStringW(L"outputs", L"MissingMonitor", L"disable", path);
+    WritePrivateProfileStringW(L"output.main", L"Enabled", L"1", path);
+    WritePrivateProfileStringW(L"output.main", L"Monitor", L"primary", path);
+    write_route_section(path, L"output.left", left);
+    write_route_section(path, L"output.right", right);
+    return path;
+}
+static Selection selection_of(const std::vector<gd::Live2DPatch>& patches) {
+    const auto& profile = gd::target::get();
+    Selection selection;
+    selection.total = unsigned(patches.size());
+    for (const auto& patch : patches) {
+        const auto same = [&patch](const gd::target::Patch& site) {
+            return patch.address == site.address && patch.after == site.after.copy() &&
+                   patch.before == site.before.copy();
+        };
+        if (same(profile.live2d_group_left)) {
+            selection.left_thunk = true;
+        } else if (same(profile.live2d_group_right)) {
+            selection.right_thunk = true;
+        } else if (same(profile.side_copy_left) || same(profile.composite_left)) {
+            selection.left_composite = true;
+        } else if (same(profile.side_copy_right) || same(profile.composite_right)) {
+            selection.right_composite = true;
+        } else if (same(profile.live2d_screen_table_lo) || same(profile.live2d_screen_table_hi) ||
+                   same(profile.live2d_group_placement1) || same(profile.live2d_group_placement2) ||
+                   same(profile.live2d_group_placement3) || same(profile.live2d_group_placement5) ||
+                   same(profile.live2d_group_main) || same(profile.live2d_group_touch) ||
+                   same(profile.live2d_group_canvas_a) || same(profile.live2d_group_canvas_b) ||
+                   same(profile.live2d_group_generic)) {
+            ++selection.guards;
+        } else {
+            ++selection.other;
+        }
+    }
+    return selection;
+}
+// Production patch selection for one routed configuration.
+static Selection routed_selection(const RouteSpec& left, const RouteSpec& right, const char* what) {
+    const std::wstring path = routed_ini(left, right);
+    check(gd::routing::load(path.c_str()), "routed configuration loads against the supported image");
+    DeleteFileW(path.c_str());
+    const auto patches = gd::routed_render_patches();
+    const Selection selection = selection_of(patches);
+    check(selection.other == 0, what);
+    const unsigned guards = selection.left_thunk || selection.right_thunk ? 11u : 0u;
+    check(selection.guards == guards, "mapping guards accompany exactly the gated sides");
+    const unsigned expected = guards + unsigned(selection.left_thunk) + unsigned(selection.right_thunk) +
+                              2u * unsigned(selection.left_composite) + 2u * unsigned(selection.right_composite);
+    check(selection.total == expected, "the routed set contains only the selected side sites");
+    return selection;
+}
+static void routed_live2d_matrix() {
+    // Both sides on: nothing is gated, no guard is required.
+    {
+        const auto selection = routed_selection({L"1", L"1"}, {L"1", nullptr}, "both sides on selects no side");
+        check(!selection.left_thunk && !selection.right_thunk, "both sides on keeps both Live2D draws");
+        check(!selection.left_composite && !selection.right_composite, "both sides on keeps both compositing paths");
+        check(selection.guards == 0, "both sides on needs no mapping guard");
+    }
+    // Main-only default: the two configured-off sides.
+    {
+        const auto selection = routed_selection({L"0", nullptr}, {L"0", nullptr}, "main-only selects both sides");
+        check(selection.left_thunk && selection.right_thunk, "configured-off sides gate their own draw");
+        check(selection.left_composite && selection.right_composite, "configured-off sides skip their own copies");
+    }
+    // Left route off, right on.
+    {
+        const auto selection = routed_selection({L"0", nullptr}, {L"1", L"1"}, "left off selects the left side");
+        check(selection.left_thunk && !selection.right_thunk, "left off gates only the left draw");
+        check(selection.left_composite && !selection.right_composite, "left off skips only the left compositing");
+    }
+    // Right route off, left on.
+    {
+        const auto selection = routed_selection({L"1", L"1"}, {L"0", nullptr}, "right off selects the right side");
+        check(!selection.left_thunk && selection.right_thunk, "right off gates only the right draw");
+        check(!selection.left_composite && selection.right_composite, "right off skips only the right compositing");
+    }
+    // RenderLive2D=0 while both routes stay enabled.
+    {
+        const auto selection =
+            routed_selection({L"1", L"0"}, {L"1", L"1"}, "left RenderLive2D=0 selects the left draw");
+        check(selection.left_thunk && !selection.right_thunk, "RenderLive2D=0 gates only its own side");
+        check(!selection.left_composite && !selection.right_composite,
+              "RenderLive2D=0 keeps the compositing of both enabled routes");
+    }
+    {
+        const auto selection =
+            routed_selection({L"1", L"1"}, {L"1", L"0"}, "right RenderLive2D=0 selects the right draw");
+        check(!selection.left_thunk && selection.right_thunk, "the right control is independent of the left one");
+        check(!selection.left_composite && !selection.right_composite,
+              "RenderLive2D=0 keeps the compositing of both enabled routes");
+    }
+    {
+        const auto selection = routed_selection({L"1", L"0"}, {L"1", L"0"}, "both RenderLive2D=0 selects both draws");
+        check(selection.left_thunk && selection.right_thunk, "both RenderLive2D=0 gate both draws");
+        check(!selection.left_composite && !selection.right_composite, "enabled routes keep their compositing");
+    }
+    puts("PASS: routed Live2D patch selection (both on, main-only, left-off/right-off, RenderLive2D=0 per side, no "
+         "unverified site)");
+}
+// A corrupted site must abort the whole transaction before anything is written.
+static void routed_live2d_conflicts() {
+    const std::wstring path = routed_ini({L"0", nullptr}, {L"1", L"0"});
+    check(gd::routing::load(path.c_str()), "conflict configuration loads");
+    DeleteFileW(path.c_str());
+    const auto patches = gd::routed_render_patches();
+    check(patches.size() == 15,
+          "both gated sides with one route off select 11 guards, 2 callbacks and 2 compositor copies");
+    for (const auto& patch : patches) {
+        auto* site = static_cast<uint8_t*>(gd::at(patch.address));
+        const uint8_t original = *site;
+        *site ^= 1;
+        bool rejected = false;
+        try {
+            gd::install_timing_and_present();
+        } catch (const std::runtime_error&) {
+            rejected = true;
+        }
+        *site = original;
+        check(rejected, "conflicting routed render site is rejected before any mutation");
+        check(*static_cast<uint8_t*>(gd::at(gd::target::get().present.address)) ==
+                  gd::target::get().present.signature.storage[0],
+              "routed conflict leaves Present unhooked");
+        for (const auto& candidate : patches)
+            check(memcmp(gd::at(candidate.address), candidate.before.data(), candidate.before.size()) == 0,
+                  "routed conflict leaves every render site unchanged");
+    }
+    puts("PASS: every routed Live2D site rejects a conflicting byte before any patch or hook");
+}
+static void expect_site(uintptr_t address, const std::vector<uint8_t>& bytes, const char* what) {
+    check(memcmp(gd::at(address), bytes.data(), bytes.size()) == 0, what);
+}
+static int verify_routed_image(const wchar_t* path, const wchar_t* mode) {
+    const auto image_hash = gd::sha256_file(path);
+    check(gd::target::select(image_hash), "supported game file selects one central address profile");
+    std::ifstream file(path, std::ios::binary);
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    check(bytes.size() >= 4096, "PE file size");
+    auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(bytes.data());
+    auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(bytes.data() + dos->e_lfanew);
+    auto image =
+        static_cast<uint8_t*>(VirtualAlloc(nullptr, nt->OptionalHeader.SizeOfImage, MEM_RESERVE, PAGE_NOACCESS));
+    check(image != nullptr, "reserve isolated PE image");
+    check(VirtualAlloc(image, nt->OptionalHeader.SizeOfHeaders, MEM_COMMIT, PAGE_READWRITE) != nullptr,
+          "commit headers");
+    memcpy(image, bytes.data(), nt->OptionalHeader.SizeOfHeaders);
+    auto section = IMAGE_FIRST_SECTION(nt);
+    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
+        if (!section->SizeOfRawData)
+            continue;
+        check(VirtualAlloc(image + section->VirtualAddress, section->SizeOfRawData, MEM_COMMIT,
+                           PAGE_EXECUTE_READWRITE) != nullptr,
+              "commit file section");
+        memcpy(image + section->VirtualAddress, bytes.data() + section->PointerToRawData, section->SizeOfRawData);
+    }
+    gd::game = reinterpret_cast<HMODULE>(image);
+    gd::config.refresh = 120;
+    gd::config.animation_timing = 2;
+    gd::config.note_smoothing = 1;
+    gd::config.diagnostics = false;
+    // The legacy [display] switches stay legacy-mode only: routed mode must
+    // ignore them completely, so keep them enabled for the whole run.
+    gd::config.disable_live2d = true;
+    gd::config.disable_side_compositing = true;
+    routed_live2d_matrix();
+    routed_live2d_conflicts();
+    struct Case {
+        const wchar_t* name;
+        RouteSpec left, right;
+        bool left_gate, right_gate, left_route, right_route;
+    } cases[]{
+        {L"left-off", {L"0", nullptr}, {L"1", L"1"}, true, false, false, true},
+        {L"right-off", {L"1", L"1"}, {L"0", nullptr}, false, true, true, false},
+        {L"left-render0", {L"1", L"0"}, {L"1", L"1"}, true, false, true, true},
+        {L"right-render0", {L"1", L"1"}, {L"1", L"0"}, false, true, true, true},
+        {L"both-on", {L"1", L"1"}, {L"1", nullptr}, false, false, true, true},
+        {L"both-off", {L"0", nullptr}, {L"0", nullptr}, true, true, false, false},
+    };
+    const Case* selected = nullptr;
+    for (const auto& candidate : cases)
+        if (wcscmp(mode, candidate.name) == 0)
+            selected = &candidate;
+    check(selected != nullptr, "routed verification mode is left-off, right-off, left-render0, right-render0, both-on "
+                               "or both-off");
+    const std::wstring ini = routed_ini(selected->left, selected->right);
+    check(gd::routing::load(ini.c_str()), "verification configuration loads");
+    DeleteFileW(ini.c_str());
+    gd::install_timing_and_present();
+    const auto& profile = gd::target::get();
+    const auto expected = [](const gd::target::Patch& site, bool active) {
+        return active ? site.after.copy() : site.before.copy();
+    };
+    expect_site(profile.live2d_group_left.address, expected(profile.live2d_group_left, selected->left_gate),
+                "left screen Live2D callback follows the left policy");
+    expect_site(profile.live2d_group_right.address, expected(profile.live2d_group_right, selected->right_gate),
+                "right screen Live2D callback follows the right policy independently");
+    expect_site(profile.side_copy_left.address, expected(profile.side_copy_left, !selected->left_route),
+                "left compositing follows the configured left route");
+    expect_site(profile.composite_left.address, expected(profile.composite_left, !selected->left_route),
+                "left blit follows the configured left route");
+    expect_site(profile.side_copy_right.address, expected(profile.side_copy_right, !selected->right_route),
+                "right compositing follows the configured right route");
+    expect_site(profile.composite_right.address, expected(profile.composite_right, !selected->right_route),
+                "right blit follows the configured right route");
+    // Creation is never masked in routed mode and the mapping guards never change.
+    for (const auto* site : {&profile.live2d_menu, &profile.live2d_alternate, &profile.live2d_inline})
+        expect_site(site->address, site->before.copy(), "routed mode never zeroes the character creation inputs");
+    for (const auto* site :
+         {&profile.live2d_screen_table_lo, &profile.live2d_screen_table_hi, &profile.live2d_group_placement1,
+          &profile.live2d_group_placement2, &profile.live2d_group_placement3, &profile.live2d_group_placement5})
+        expect_site(site->address, site->before.copy(), "the proven mapping constants stay untouched");
+    // Main (group 0), touch (group 3) and the two compose canvases (4/5) keep their draw callbacks.
+    for (const auto* site : {&profile.live2d_group_main, &profile.live2d_group_touch, &profile.live2d_group_canvas_a,
+                             &profile.live2d_group_canvas_b, &profile.live2d_group_generic})
+        expect_site(site->address, site->before.copy(),
+                    "main, touch, canvas and generic Live2D callbacks are forwarded");
+    printf("PASS: routed per-side Live2D draw gate on the supported image (%ls): left %s, right %s, left route %s, "
+           "right route %s; creation, mapping guards and main/touch/canvas callbacks unchanged; legacy "
+           "DisableLive2D/DisableSideCompositing ignored in routed mode\n",
+           mode, selected->left_gate ? "gated" : "drawn", selected->right_gate ? "gated" : "drawn",
+           selected->left_route ? "on" : "off", selected->right_route ? "on" : "off");
+    return 0;
+}
 static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, unsigned animations,
                         bool disable_side_compositing, bool note_smoothing) {
     const auto image_hash = gd::sha256_file(path);
@@ -925,6 +1520,8 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
                       "conflict leaves all character patch sites unchanged");
         }
     }
+    routing_seam_fixture();
+    routing_transaction_fixture();
     gd::install_timing_and_present();
     selection_diagnostics_test();
     native_selection_motion_test();
@@ -1009,6 +1606,11 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
     for (const auto* site : {&gd::target::get().frame, &gd::target::get().audio, &gd::target::get().song_filter})
         check(*static_cast<uint8_t*>(gd::at(site->address)) == (fps > 60 ? 0xe9 : site->signature.storage[0]),
               "timing detours follow FPS setting");
+    routing_record_fixture();
+    routing_bootstrap_fixture();
+    routing_hook_request_fixture();
+    routing_source_contract_fixture();
+    routing_auxiliary_chain_fixture();
     MH_Uninitialize();
     VirtualFree(image, 0, MEM_RELEASE);
     check(gd::sha256_file(path) == image_hash, "original file unchanged");
@@ -1131,6 +1733,8 @@ int wmain(int argc, wchar_t** argv) {
             puts("PASS: native INI configuration");
             return 0;
         }
+        if (argc >= 4 && wcscmp(argv[1], L"--verify-image-routed") == 0)
+            return verify_routed_image(argv[2], argv[3]);
         if (argc >= 3 && wcscmp(argv[1], L"--verify-image") == 0)
             return verify_image(
                 argv[2], argc >= 4 && wcstoul(argv[3], nullptr, 10) != 0,

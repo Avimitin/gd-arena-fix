@@ -1,5 +1,20 @@
 # Development
 
+## Native configuration editor
+
+The normal build also produces `gd-arena-config.exe`, a standalone C++20
+Win32 editor with a statically linked runtime. `src/config_editor/model.cpp`
+handles configuration parsing, validation and safe saving; `editor.cpp` owns
+the standard Windows controls. The manifest and embedded project license are
+compiled through `editor.rc`.
+
+Run `ctest --test-dir build --output-on-failure` for model and runtime checks.
+The `config-editor` test covers INI compatibility and file safety. In an
+interactive Windows session, run `dist\gd-arena-config.exe --test-ui
+build\native-ui-check` for actual-control checks and screenshots. See
+[config-gui.md](config-gui.md) for details. The former PowerShell implementation
+and its test script remain reference sources and are not shipped in the ZIP.
+
 ## Build
 
 Install Visual Studio 2022 with the x64 C++ tools, a Windows SDK, and Python
@@ -105,18 +120,43 @@ the supported game image or a suitable graphics environment.
 
 ## Local checks
 
-On a fresh build, check the public 120 Hz Refresh default and supported
+### Output routing
+
+Routing has its own headless checks and one Direct3D fixture:
+
+```powershell
+.\dist\gd-routing-test.exe --test-parse     # strict INI/environment parsing
+.\dist\gd-routing-test.exe --test-resolve   # monitors, geometry, pointer mapping
+.\dist\gd-routing-test.exe --test-input     # tracker + production window path
+.\dist\gd-routing-test.exe --test-routing-d3d
+```
+
+`--test-routing-d3d` needs a Direct3D 9Ex adapter. It builds four distinguishable
+sources (three plain render targets shaped like spice2x fake-chain back buffers
+and one real additional-swapchain back buffer), runs the production destination
+creation/copy/present code, reads every destination back before the flip and
+checks role colour, letterbox fill, main-off, all-off, device reset and failure
+cleanup.
+
+`--verify-image` also checks the routing seams against the supported game image:
+the relocated `-WINDOW` return addresses and import slot, the fact that exactly
+two instructions in `.text` reference the literal, the acquisition `GetSwapChain`
+call site and device-object load, a relocated role table/record-vector fixture
+(including malformed slots and bounds), and that a corrupted seam or a failing
+registered hook rolls the whole installation transaction back.
+
+On a fresh build, check the shipped 60 Hz Refresh default and supported
 output sizes without starting the game:
 
 ```powershell
-.\dist\gd-arena-fix-test.exe --check-config 120 1 1
+.\dist\gd-arena-fix-test.exe --check-config 60 0 0
 .\dist\gd-arena-fix-test.exe --test-output-resolutions
 ```
 
 The check-config arguments after the command are expected Refresh in Hz,
 `DisableLive2D`, and `DisableSideCompositing`. The resolution check covers
 1280x720, 1920x1080, 2560x1440, and 3840x2160, and rejects unsupported sizes.
-Both use the same configuration validation as the DLL. `GDMOD_<field>`
+Both use the same configuration validation as the DLL. The packaged INI ships the game's own rendering values (3840x2160, 60 Hz, original `AnimationTiming=0`/`NoteSmoothing=0`, legacy side disables `0`); 144 Hz stays covered as a custom setting through the two `GDMOD_Refresh=144` override tests. `GDMOD_<field>`
 environment variables override corresponding INI values; clear them when
 checking file-only defaults.
 
@@ -179,6 +219,43 @@ countdown aliases, reset/clear functions, audio sampler, cursor lookup and song
 filter using synthetic state. The timed-play wrapper uses a substitute callback
 for its unrelated frame work. Run at 120/144/240 with animation modes 0/1/2 after
 clock changes. See [Timing](timing.md) for exact coverage and hardware limits.
+
+## Output routing modules
+
+| File | Responsibility |
+| --- | --- |
+| `src/routing.h` | Roles, configuration, monitor/placement/geometry types, module state and the present/pacing entry points |
+| `src/routing_bootstrap.cpp` | Image-range test, relocated `-WINDOW` literal/caller authorization (executed by the fixtures) |
+| `src/routing_config.cpp` | Strict `[outputs]`/`[output.*]` parsing, environment overrides, section-level duplicate detection |
+| `src/routing_monitor.cpp` | Monitor inventory, selector resolution, 64-bit placement validation, contain/stretch and pointer mapping |
+| `src/routing_input.cpp` | Contact tracker, destination window procedure, fixed-extent 800x1280 injection bridge, promotion filtering |
+| `src/routing_present.cpp` | Native source lookup, destination windows/chains, copy/present phases, cadence election, bounded wait, seam hooks |
+| `src/entry.cpp` | Bootstrap import swaps (Direct3DCreate9Ex and the avs2 option query), single lazy initialization, fail-closed restore |
+| `src/game_profile.h` | Every routing VA, instruction signature and native layout constant |
+
+Rules to preserve:
+
+- The `-WINDOW` answer is only produced for the two verified call sites
+  (relocated return addresses) and the exact literal pointer; the candidate
+  filter only tests whether the option name lives in the game image, so no
+  caller pointer is ever dereferenced.
+- Routing hooks (source acquisition, per-slot output initialisation, the native
+  input handler and the presentation-release seam) are handed to
+  `install_timing_and_present()` through `set_transaction_hooks()` and are
+  created/enabled inside that single transaction; any failure rolls back both
+  timing patches and routing hooks.
+- `0x1804204B0` is a GPU drain + rebuild, not terminal teardown. The release
+  seam is `0x18041AA80` ("free presentation objects"), reached both from the
+  rebuild path and from the `0x18041C070` teardown path, so destinations are
+  released before the game frees its swapchains and render targets.
+- The per-slot output-initialisation contract tolerates the native record vector
+  growing one slot at a time (the global slot count is already final there);
+  only the acquisition path requires the complete four-record vector.
+- Destination chains exist only between a successful source acquisition and the
+  next release/reset, so they can never pollute the game's `GetSwapChain`
+  indices.
+- A malformed routed configuration disables the mod instead of falling back to
+  native windows that look configured.
 
 ## Diagnostics
 

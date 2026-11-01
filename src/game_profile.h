@@ -110,6 +110,35 @@ struct FrameQuerySite {
     ptrdiff_t label_offset = 0;
 };
 
+// Output routing seams. The -WINDOW query is the avs2-core option test that
+// selects the four preset-derived display records; every value below is a
+// preferred VA and is reached through at().
+struct RoutingProfile {
+    unsigned window_query_ordinal;          // avs2-core.dll ordinal 234
+    uintptr_t window_query_import;          // IAT slot of the query
+    uintptr_t window_literal;               // "-WINDOW"
+    uintptr_t window_topology_call;         // call instruction of the topology branch
+    uintptr_t window_topology_return;       // return address inside that call site
+    uintptr_t window_style_call;            // call instruction of the window-style branch
+    uintptr_t window_style_return;          // return address inside that call site
+    Site window_topology_branch;            // setz/test/jnz after the query
+    Site window_style_branch;               // lea rdx, "-WINDOW" for the style branch
+    uintptr_t role_table;                   // int*[4]: role -> device slot, 4 = absent
+    uintptr_t record_vector;                // pointer to the 56-byte record vector object
+    uintptr_t record_count;                 // device-slot count
+    uintptr_t params_array;                 // D3DPRESENT_PARAMETERS[count]
+    uintptr_t device_object;                // game's device wrapper
+    Site acquire;                           // binds swapchains/back buffers to records
+    uintptr_t acquire_get_swapchain_return; // return address of GetSwapChain(i)
+    Site rebuild;                           // TestCooperativeLevel + ResetEx + acquire
+    Site release_presentation;              // frees presentation objects (rebuild/teardown)
+    Site output_init;                       // window + D3DPRESENT_PARAMETERS per slot
+    Site teardown;                          // GPU drain + rebuild (not terminal teardown)
+    Site input_wndproc;                     // verified mouse/touch input handler
+    Site input_touch;                       // WM_TOUCH handler (fixture only)
+    uintptr_t touch_scale_x, touch_scale_y; // float 800.0 / 1280.0
+};
+
 struct Profile {
     const char* name;
     std::string_view sha256;
@@ -132,6 +161,36 @@ struct Profile {
     Site cursor_call;
     Patch frame_wait, play_decrement, live2d_menu, live2d_alternate, live2d_inline;
     Patch side_copy_left, side_copy_right, side_composite_copy;
+    // Routed mode: per-side skip of the optional role[1]/role[2] blit in the
+    // cabinet compositor. Same size as the guarded test+jz they replace.
+    Patch composite_left, composite_right;
+    // Routed mode: independent per-side Live2D draw gate.
+    // The Live2D render group index is the native screen index: the game hands
+    // sub_1800A9840 a six-entry screen table (group 0 = 3840x2160 main,
+    // 1 = 1080x1920 left, 2 = 1080x1920 right, 3 = 800x1280 touch, 4 = the
+    // 3302x1080 compose canvas, 5 = the 4080x1920 compose canvas) and each
+    // group draws through exactly one callback thunk. The static
+    // (character, placement) table maps saved_characters[0] -> placements 1/3
+    // -> group 1 and saved_characters[1] -> placements 2/5 -> group 2, so the
+    // group-1 thunk is the left screen's Live2D draw and the group-2 thunk the
+    // right one. Returning from a thunk skips only that screen's draw
+    // dispatch; model creation, shared Cubism updates, motion callbacks and
+    // cleanup are untouched.
+    //   0x1801B5A70  group 1  push rbx; sub rsp,20h -> ret
+    //   0x1801B5A40  group 2  push rbx; sub rsp,20h -> ret
+    Patch live2d_group_left, live2d_group_right;
+    // Verify-only guards for the proven mapping (before == after): the screen
+    // table above and the four (placement, group) headers that pin
+    // 1 -> group 1, 2 -> group 2, 3 -> group 1, 5 -> group 2. A build whose
+    // constants differ no longer proves the mapping and fails closed before
+    // any byte is written.
+    Patch live2d_screen_table_lo, live2d_screen_table_hi;
+    Patch live2d_group_placement1, live2d_group_placement2, live2d_group_placement3, live2d_group_placement5;
+    // Verify-only: the draw callbacks of every screen that is never gated. The
+    // main screen (group 0), the touch panel (group 3), the two compose canvases
+    // (groups 4/5) and the generic argument-taking callback must still be the
+    // shipped thunks, so "forwarded untouched" is a checked statement.
+    Patch live2d_group_main, live2d_group_touch, live2d_group_canvas_a, live2d_group_canvas_b, live2d_group_generic;
     uintptr_t raw_cursor, afp_return, afp_import;
     uintptr_t audio_format, audio_main, audio_alternate, song_previous, song_raw, song_output, scene_pointer;
     uintptr_t menu_subtick, menu_seconds, menu_paused, play_mode, play_ticks, play_paused;
@@ -382,6 +441,9 @@ struct Profile {
     const char *selection_idle_label, *selection_move_label;
     Site category_ready;
     uintptr_t category_motion;
+    // Physical output routing (native -WINDOW bootstrap, role identity and the
+    // presentation seams verified in analysis/ROUTING-SEAMS.txt).
+    RoutingProfile routing;
 };
 
 inline constexpr Profile delta{
@@ -589,6 +651,53 @@ inline constexpr Profile delta{
                         {0xb9, 0x02, 0x00, 0x00, 0x00, 0xe8, 0xf1, 0x03, 0x00, 0x00},
                         {0xe9, 0x91, 0x00, 0x00, 0x00, 0x90, 0x90, 0x90, 0x90, 0x90}},
     .side_composite_copy = {0x180176D88, {0x48, 0x85, 0xed, 0x74, 0x2d}, {0xe9, 0x5f, 0x00, 0x00, 0x00}},
+    // role[1] (left edge, x=0..691) and role[2] (right edge, x=2611..3302) blits
+    // of sub_180176C20. The conditional jump is made unconditional so the other
+    // role and the centre (role[0]) blit keep their original behaviour.
+    .composite_left = {0x180176D88, {0x48, 0x85, 0xed, 0x74, 0x2d}, {0x48, 0x85, 0xed, 0xeb, 0x2d}},
+    .composite_right = {0x180176DBA, {0x48, 0x85, 0xff, 0x74, 0x2d}, {0x48, 0x85, 0xff, 0xeb, 0x2d}},
+    // Live2D screen-draw callbacks. Group 1 = left screen, group 2 = right
+    // screen (see the Profile comment); the whole 6-byte prologue becomes ret
+    // so the callback never reaches the per-screen draw dispatch.
+    .live2d_group_left = {0x1801B5A70, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20}, {0xc3, 0x90, 0x90, 0x90, 0x90, 0x90}},
+    .live2d_group_right = {0x1801B5A40, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20}, {0xc3, 0x90, 0x90, 0x90, 0x90, 0x90}},
+    // Verify-only: the six-entry Live2D screen table in native screen order
+    // (3840x2160, 1080x1920, 1080x1920, 800x1280, 3302x1080, 4080x1920).
+    .live2d_screen_table_lo = {0x18066A5E0,
+                               {0x00, 0x0f, 0x00, 0x00, 0x70, 0x08, 0x00, 0x00, 0x38, 0x04, 0x00,
+                                0x00, 0x80, 0x07, 0x00, 0x00, 0x38, 0x04, 0x00, 0x00, 0x80, 0x07,
+                                0x00, 0x00, 0x20, 0x03, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00},
+                               {0x00, 0x0f, 0x00, 0x00, 0x70, 0x08, 0x00, 0x00, 0x38, 0x04, 0x00,
+                                0x00, 0x80, 0x07, 0x00, 0x00, 0x38, 0x04, 0x00, 0x00, 0x80, 0x07,
+                                0x00, 0x00, 0x20, 0x03, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00}},
+    .live2d_screen_table_hi = {0x180669460,
+                               {0xe6, 0x0c, 0x00, 0x00, 0x38, 0x04, 0x00, 0x00, 0xf0, 0x0f, 0x00, 0x00, 0x80, 0x07,
+                                0x00, 0x00},
+                               {0xe6, 0x0c, 0x00, 0x00, 0x38, 0x04, 0x00, 0x00, 0xf0, 0x0f, 0x00, 0x00, 0x80, 0x07,
+                                0x00, 0x00}},
+    // Verify-only: (placement, render group) headers of the static character
+    // table. First slot -> placements 1/3 -> group 1 (left), second slot ->
+    // placements 2/5 -> group 2 (right).
+    .live2d_group_placement1 = {0x180669340,
+                                {0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00},
+                                {0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00}},
+    .live2d_group_placement2 = {0x180669370,
+                                {0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00},
+                                {0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00}},
+    .live2d_group_placement3 = {0x180669350,
+                                {0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00},
+                                {0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00}},
+    .live2d_group_placement5 = {0x180669380,
+                                {0x05, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00},
+                                {0x05, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00}},
+    // Verify-only prologues of the callbacks that must stay untouched.
+    .live2d_group_main = {0x1801B5AA0, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20}, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20}},
+    .live2d_group_touch = {0x1801B5A10, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20}, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20}},
+    .live2d_group_canvas_a = {0x1801B59E0, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20}, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20}},
+    .live2d_group_canvas_b = {0x1801B59B0, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20}, {0x40, 0x53, 0x48, 0x83, 0xec, 0x20}},
+    .live2d_group_generic = {0x1801B5AD0,
+                             {0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x20},
+                             {0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x20}},
     .raw_cursor = 0x180164FE0,
     .afp_return = 0x1801A3F3B,
     .afp_import = 0x180584AF8,
@@ -1774,6 +1883,43 @@ inline constexpr Profile delta{
     .selection_move_label = "move",
     .category_ready = {0x1803edaa1, {0x81, 0xf9, 0xa4, 0x01, 0x00, 0x00}},
     .category_motion = 0x1803eda50,
+    .routing = {.window_query_ordinal = 234,
+                .window_query_import = 0x180584f88,
+                .window_literal = 0x18062a040,
+                .window_topology_call = 0x180057599,
+                .window_topology_return = 0x18005759f,
+                .window_style_call = 0x180175fc0,
+                .window_style_return = 0x180175fc6,
+                .window_topology_branch = {0x1800575a2,
+                                           {0x0f, 0x94, 0x44, 0x24, 0x44, 0x48, 0x85, 0xc0, 0x75, 0x12, 0xe8, 0x2f,
+                                            0xd8, 0x11, 0x00}},
+                .window_style_branch = {0x180175fb2, {0x48, 0x8d, 0x15, 0x87, 0x40, 0x4b, 0x00, 0x48, 0x8b, 0x0d,
+                                                      0xb8, 0xe1, 0x47, 0x03, 0xff, 0x15, 0xc2, 0xef, 0x40, 0x00}},
+                .role_table = 0x18147b6e8,
+                .record_vector = 0x1808f9808,
+                .record_count = 0x1808f553c,
+                .params_array = 0x1808f9d98,
+                .device_object = 0x1808f8ab8,
+                .acquire = {0x18041abc0,
+                            {0x48, 0x8b, 0xc4, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xec, 0xb0, 0x00, 0x00,
+                             0x00}},
+                .acquire_get_swapchain_return = 0x18041ac70,
+                .rebuild = {0x18041cda0,
+                            {0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec, 0x40}},
+                .release_presentation = {0x18041aa80, {0x48, 0x83, 0xec, 0x28, 0x4c, 0x8b, 0x05, 0x7d, 0xed, 0x4d,
+                                                       0x00, 0x4d, 0x85, 0xc0, 0x0f, 0x84, 0x17, 0x01, 0x00, 0x00}},
+                .output_init = {0x18041b400,
+                                {0x4c, 0x8b, 0xdc, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81,
+                                 0xec, 0x30, 0x03, 0x00, 0x00}},
+                .teardown = {0x1804204b0, {0x48, 0x83, 0xec, 0x48, 0x48, 0x8b, 0x0d, 0xfd, 0x85, 0x4d,
+                                           0x00, 0x48, 0x85, 0xc9, 0x0f, 0x84, 0x91, 0x00, 0x00, 0x00}},
+                .input_wndproc = {0x1801746c0,
+                                  {0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xec, 0xb8, 0x00,
+                                   0x00, 0x00}},
+                .input_touch = {0x180174a00,
+                                {0x48, 0x8b, 0xc4, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56}},
+                .touch_scale_x = 0x180668cf8,
+                .touch_scale_y = 0x180668e04},
 
 };
 
@@ -1889,5 +2035,20 @@ inline constexpr size_t option_size = 1184 * 4;
 inline constexpr size_t controller_table = 0, controller_index = 12, controller_phase = 16;
 inline constexpr size_t controller_update_age = 24, controller_draw_age = 28, controller_size = 32;
 inline constexpr uint32_t service_render_height = 720;
+namespace routing {
+// 56-byte presentation record written by the native output initialisation.
+inline constexpr unsigned record_stride = 56;
+inline constexpr unsigned record_window = 0, record_swapchain = 8, record_target = 16, record_depth = 24;
+inline constexpr unsigned record_width = 32, record_height = 36, record_depth_format = 40, record_colour_format = 44,
+                          record_multisample = 48;
+inline constexpr unsigned render_target_surface = 16;
+inline constexpr int slot_absent = 4;
+inline constexpr unsigned maximum_records = 64;
+// Native logical source sizes. Only the main source resolution is replaced by
+// the existing rendering code.
+inline constexpr unsigned side_width = 1080, side_height = 1920;
+inline constexpr unsigned touch_width = 800, touch_height = 1280;
+inline constexpr unsigned main_logical_width = 3840, main_logical_height = 2160;
+} // namespace routing
 } // namespace layout
 } // namespace gd::target

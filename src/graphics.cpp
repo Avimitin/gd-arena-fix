@@ -1,4 +1,5 @@
 #include "mod.h"
+#include "routing.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -464,6 +465,14 @@ static ULONG STDMETHODCALLTYPE chain_release(IDirect3DSwapChain9* object) {
     return remaining;
 }
 static HRESULT STDMETHODCALLTYPE get_chain(IDirect3DDevice9Ex* object, UINT index, IDirect3DSwapChain9** output) {
+    // Routed mode needs one chain per role from the game's own additional-chain
+    // fallback. Auxiliary GetSwapChain can return a Spice remapped SMALL chain
+    // or a previously created extra chain, so only the verified native
+    // acquisition caller is denied here; every other caller is forwarded
+    // untouched.
+    if (!internal_call && object == device &&
+        routing::reject_auxiliary_chain(reinterpret_cast<uintptr_t>(_ReturnAddress()), index))
+        return D3DERR_INVALIDCALL;
     HRESULT hr = reinterpret_cast<GetChain>(original_method(object, 14))(object, index, output);
     if (!internal_call && SUCCEEDED(hr) && output && *output && object == device && index == 0) {
         hook_method(*output, 10, 5, reinterpret_cast<void*>(chain_buffer));
@@ -472,6 +481,16 @@ static HRESULT STDMETHODCALLTYPE get_chain(IDirect3DDevice9Ex* object, UINT inde
             main_chains.push_back(*output);
     }
     return hr;
+}
+// Routed mode presents every visible output from mod-owned borderless windows,
+// which requires a windowed device: D3D9 cannot create additional swapchains on
+// an exclusive-fullscreen device. Legacy mode is untouched.
+static void force_windowed_presentation(D3DPRESENT_PARAMETERS* parameters, const char* where) {
+    if (!parameters || !routing::requested() || parameters->Windowed)
+        return;
+    parameters->Windowed = TRUE;
+    parameters->FullScreen_RefreshRateInHz = 0;
+    log("Routed mode forces windowed presentation at %s; the desktop governs scanout", where);
 }
 struct MainParameters {
     D3DPRESENT_PARAMETERS* pp;
@@ -558,8 +577,13 @@ static HRESULT STDMETHODCALLTYPE reset_ex(IDirect3DDevice9Ex* object, D3DPRESENT
     auto original = reinterpret_cast<ResetEx>(original_method(object, 132));
     if (object != device || !pp)
         return original(object, pp, mode);
+    // Destination chains and held surfaces are default-pool resources: they
+    // must be gone before the device resets, and are rebuilt only after the
+    // next successful source acquisition.
+    routing::on_before_reset(object);
     release_canvas();
     main_chains.clear();
+    force_windowed_presentation(pp, "ResetEx");
     MainParameters adjusted(pp, mode);
     HRESULT hr;
     {
@@ -578,8 +602,10 @@ static HRESULT STDMETHODCALLTYPE reset(IDirect3DDevice9Ex* object, D3DPRESENT_PA
     auto original = reinterpret_cast<Reset>(original_method(object, 16));
     if (object != device || !pp)
         return original(object, pp);
+    routing::on_before_reset(object);
     release_canvas();
     main_chains.clear();
+    force_windowed_presentation(pp, "Reset");
     MainParameters adjusted(pp, nullptr);
     HRESULT hr;
     {
@@ -603,6 +629,7 @@ static HRESULT STDMETHODCALLTYPE create_device(IDirect3D9Ex* object, UINT adapte
     // Modify only head 0. Spice keeps responsibility for cabinet head emulation.
     logical_width = pp->BackBufferWidth;
     logical_height = pp->BackBufferHeight;
+    force_windowed_presentation(pp, "device creation");
     MainParameters adjusted(pp, mode);
     log("CreateDeviceEx main: output %ux%u @ %u, windowed=%d", config.width, config.height, config.refresh,
         pp->Windowed);
@@ -616,6 +643,7 @@ static HRESULT STDMETHODCALLTYPE create_device(IDirect3D9Ex* object, UINT adapte
     release_canvas();
     main_chains.clear();
     device = *output;
+    routing::on_device_created(device);
     main_window = pp->hDeviceWindow ? pp->hDeviceWindow : window;
     main_monitor = object->GetAdapterMonitor(adapter);
     hook_method(device, 134, 14, reinterpret_cast<void*>(get_chain));

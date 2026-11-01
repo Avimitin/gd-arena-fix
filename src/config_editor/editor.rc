@@ -1,0 +1,3 @@
+GD_LICENSE RCDATA "LICENSE"
+101 ICON "assets\\config-editor\\guitar-wrench-v2.ico"
+1 24 "src\\config_editor\\editor.manifest"

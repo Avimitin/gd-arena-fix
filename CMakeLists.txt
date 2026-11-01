@@ -29,6 +29,11 @@ add_library(gd-core OBJECT
     src/platform.cpp
     src/graphics.cpp
     src/timing.cpp
+    src/routing_config.cpp
+    src/routing_bootstrap.cpp
+    src/routing_monitor.cpp
+    src/routing_input.cpp
+    src/routing_present.cpp
     src/timers.cpp
     src/scene_timing.cpp
     src/result_timing.cpp
@@ -68,15 +73,35 @@ add_custom_target(default-ini ALL
         "${CMAKE_SOURCE_DIR}/gd-arena-fix.ini" "${GD_OUTPUT_DIR}/gd-arena-fix.ini"
     VERBATIM
 )
-add_dependencies(gd-arena-fix default-ini)
+add_library(config-editor-model STATIC src/config_editor/model.cpp)
+target_compile_definitions(config-editor-model PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+target_compile_options(config-editor-model PRIVATE /W4 /EHsc /utf-8)
+target_link_libraries(config-editor-model PUBLIC user32)
+add_executable(gd-arena-config WIN32 src/config_editor/editor.cpp src/config_editor/editor.rc)
+target_compile_options(gd-arena-config PRIVATE /W4 /EHsc /utf-8)
+target_include_directories(gd-arena-config PRIVATE "${CMAKE_SOURCE_DIR}")
+target_link_libraries(gd-arena-config PRIVATE config-editor-model comctl32 comdlg32 shell32 gdi32 gdiplus)
+target_link_options(gd-arena-config PRIVATE /MANIFEST:NO)
+set_property(TARGET gd-arena-config APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/src/config_editor/editor.manifest")
+set_property(SOURCE src/config_editor/editor.rc PROPERTY OBJECT_DEPENDS
+    "${CMAKE_SOURCE_DIR}/LICENSE;${CMAKE_SOURCE_DIR}/src/config_editor/editor.manifest;${CMAKE_SOURCE_DIR}/assets/config-editor/guitar-wrench-v2.ico")
+add_dependencies(gd-arena-fix default-ini gd-arena-config)
 
 if(BUILD_TESTING)
+    add_executable(gd-config-editor-test tests/config_editor_test.cpp)
+    target_compile_options(gd-config-editor-test PRIVATE /W4 /EHsc /utf-8)
+    target_link_libraries(gd-config-editor-test PRIVATE config-editor-model)
+    add_test(NAME config-editor COMMAND gd-config-editor-test)
+
     add_executable(gd-arena-fix-test tests/smoke.cpp tests/inline_fixture.asm tests/note_fixture.asm)
     target_link_libraries(gd-arena-fix-test PRIVATE gd-core)
     target_link_options(gd-arena-fix-test PRIVATE "/MAP:${GD_OUTPUT_DIR}/gd-arena-fix-test.map")
     add_dependencies(gd-arena-fix-test default-ini)
 
-    add_test(NAME config-default COMMAND gd-arena-fix-test --check-config 120 1 1)
+    # The packaged INI ships the game's own rendering values: 60 Hz with the
+    # legacy side disables off. 144 Hz custom settings stay covered by the two
+    # env-override tests below (both set GDMOD_Refresh=144).
+    add_test(NAME config-default COMMAND gd-arena-fix-test --check-config 60 0 0)
     add_test(NAME config-high-refresh COMMAND gd-arena-fix-test --check-config 144 0 0)
     set_tests_properties(config-default PROPERTIES
         ENVIRONMENT "GDMOD_Refresh=;GDMOD_DisableLive2D=;GDMOD_DisableSideCompositing=")
@@ -98,6 +123,16 @@ if(BUILD_TESTING)
     add_test(NAME dm-note-rendering COMMAND gd-arena-fix-test --test-dm-note-rendering)
     add_test(NAME inline-hook COMMAND gd-arena-fix-test --test-inline-hook)
     add_test(NAME game-profiles COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/profile_data.py")
+
+    add_executable(gd-routing-test tests/routing_test.cpp)
+    target_link_libraries(gd-routing-test PRIVATE gd-core)
+    add_dependencies(gd-routing-test default-ini)
+    add_test(NAME output-config COMMAND gd-routing-test --test-parse)
+    add_test(NAME output-policy COMMAND gd-routing-test --test-policy)
+    add_test(NAME output-resolve COMMAND gd-routing-test --test-resolve)
+    add_test(NAME output-input COMMAND gd-routing-test --test-input)
+    set_tests_properties(output-config output-policy output-resolve output-input PROPERTIES
+        WORKING_DIRECTORY "${GD_OUTPUT_DIR}")
     set_tests_properties(config-default config-high-refresh config-side-compositing output-resolutions animation-clock method-lookup timing note-clock note-config note-rendering dm-note-rendering inline-hook
         PROPERTIES WORKING_DIRECTORY "${GD_OUTPUT_DIR}")
 endif()

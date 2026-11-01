@@ -4,13 +4,28 @@ A GITADORA Delta display and frame-rate mod loaded through spice2x.
 
 ## Features
 
-- Native 720p, 1080p, 1440p and 4K main-screen output with high-refresh support, including 120, 144 and 240 Hz.
+- The game's own 4K (3840×2160) main rendering by default, plus 720p, 1080p and
+  1440p reduced-render options for weaker GPUs.
+- High-refresh support, including 120, 144 and 240 Hz, as an explicit opt-in;
+  60 Hz is the Game default and the rate the game's timing is built for.
 - Elapsed-time menu countdowns and an audio-based song clock above 60 Hz.
-- Animation-speed correction and smoother native animation at higher frame rates, enabled by default.
-- Smoother GuitarFreaks and DrumMania note motion when audio position updates arrive in steps.
+- Optional animation-speed correction and smoother native animation at higher
+  frame rates (`AnimationTiming`).
+- Optional smoother GuitarFreaks and DrumMania note motion when audio position
+  updates arrive in steps (`NoteSmoothing`).
 - Correct cursor reach across the full screen.
-- Main rendering follows the selected output resolution to reduce GPU work at lower resolutions.
-- Left/right Live2D characters and side video/effect compositing disabled by default, keeping main and touch output.
+- Rendering stays independent of presentation: a routed destination rectangle
+  scales the rendered image, so the render size is your choice.
+- Per-side Live2D character switches for routed outputs. The packaged setup keeps
+  the main screen on the primary display with the left, right and touch outputs
+  off until you enable them; a side output that is off skips its optional
+  characters and side compositing copies automatically.
+- Standalone native C++ configuration editor (`gd-arena-config.exe`) with
+  Main, Left, Right, Touch and General tabs. No PowerShell dependency.
+- Physical output routing on by default: the game's main, left, right and touch
+  outputs can be presented in independent borderless windows on any monitors and
+  rectangles you choose. Switch `[outputs] Enabled=0` for legacy presentation;
+  see [docs/output-routing.md](docs/output-routing.md).
 
 The mod changes memory only; the original game DLL stays intact.
 
@@ -18,8 +33,11 @@ The mod changes memory only; the original game DLL stays intact.
 
 1. Open the [latest release](https://github.com/Avimitin/gd-arena-fix/releases/latest)
    and download the asset ending in **`-binary.zip`**.
-2. Extract `gd-arena-fix.dll` and `gd-arena-fix.ini` into your game's
-   `contents\modules` directory, keeping both files together.
+2. Extract the archive contents into your game's
+   `contents\modules` directory, keeping the files together:
+   `gd-arena-fix.dll`, `gd-arena-fix.ini` and `gd-arena-config.exe`.
+   These three files are also available individually on the release page.
+   Keep your existing INI when upgrading unless you want to restore defaults.
 3. Append this argument to your existing spice2x launch command, keeping your
    other arguments and DLL hooks:
 
@@ -27,7 +45,9 @@ The mod changes memory only; the original game DLL stays intact.
    -k gd-arena-fix.dll
    ```
 
-4. Edit the INI as described below, then start the game using your usual script.
+4. Double-click `gd-arena-config.exe`, adjust the settings, and
+   click **Save**. The editor writes the INI but never launches or restarts the
+   game. Start the game using your usual script afterwards.
 
 Choose a resolution and refresh rate your display supports. Match any existing
 `-graphics-force-refresh` argument to that rate. In windowed mode, match the
@@ -51,35 +71,111 @@ If the mod does not activate, check `gd-arena-fix.log` beside the DLL for
 unsupported settings, an unsupported game build, or a conflicting patch.
 Remove this DLL's `-k` argument to stop loading the mod.
 
+## Configuration GUI (optional)
+
+Double-click `gd-arena-config.exe` beside the DLL, or run:
+
+```powershell
+.\gd-arena-config.exe
+```
+
+Use `--config <path>` to edit another INI. The native Windows editor
+preserves comments and unknown settings,
+backs up existing files when saving changes, and never launches or restarts the
+game or changes Windows display settings. See
+[docs/config-gui.md](docs/config-gui.md) for the controls and limitations.
+
 ## INI settings
 
-All settings belong under `[display]` in the INI beside the DLL. The files must
-have matching names: `gd-arena-fix.dll` reads `gd-arena-fix.ini`.
-The packaged INI defaults to 1920x1080 at 120 Hz with animation and note smoothing enabled.
-Restart the game after changing a setting.
+The packaged `gd-arena-fix.ini` beside the DLL has a `[display]` section for
+game-wide rendering and timing, and an active routing block for the four logical
+outputs. The files must have matching names: `gd-arena-fix.dll` reads
+`gd-arena-fix.ini`. The packaged defaults are the game's own rendering values:
+3840×2160 at 60 Hz, original animation timing, note smoothing off, diagnostics off
+and both legacy side disables off, with the optional side Live2D characters on.
+Routing is on with the main output on the primary display and the side/touch
+outputs off. Restart the game after changing a setting.
+
+That split is deliberate. **Rendering** uses the game's own values, not this
+mod's tuned preset. **Your output layout** (routing, monitors, rectangles) is
+machine specific and stays exactly as you set it; the editor's *Restore game
+rendering defaults* action never resets it. The main render resolution is also
+independent of the destination: the default main output scales the 4K image to
+the primary monitor it presents on, and choosing 1080p or 1440p is an
+intentional reduction of GPU work, not a requirement for a smaller screen.
 
 ```ini
 [display]
-Width=1920
-Height=1080
-Refresh=120
-DisableLive2D=1
-DisableSideCompositing=1
-AnimationTiming=2
-NoteSmoothing=1
+Width=3840
+Height=2160
+Refresh=60
+DisableLive2D=0
+DisableSideCompositing=0
+AnimationTiming=0
+NoteSmoothing=0
 Diagnostics=0
 ```
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `Width` | `1920` | Main-screen rendering and output width. Use one of the resolution pairs below. |
-| `Height` | `1080` | Main-screen rendering and output height. Use one of the resolution pairs below. |
-| `Refresh` | `120` | Requested display rate in Hz, at least `60`. Above `60`, enables high-refresh timing fixes. Fullscreen requires display support; in windowed mode match the desktop rate. Actual FPS depends on hardware and spice2x settings. |
-| `DisableLive2D` | `1` | `1` disables the optional left/right cabinet characters in menus and normal gameplay. Set both this and `DisableSideCompositing` to `0` to follow the game's character settings. Saved selections are preserved; special scene characters and cut-ins can still appear. |
-| `DisableSideCompositing` | `1` | `1` skips video/effect compositing for the left/right cabinet screens and also disables their optional characters. Use `0` if those screens are needed. |
-| `AnimationTiming` | `2` | Above 60 Hz: `0` leaves native animation speed unchanged; `1` corrects supported animation and sprite-effect speed; `2` also smooths supported movement and fades. Sprite artwork retains its original frame count. |
-| `NoteSmoothing` | `1` | Smooths GuitarFreaks and DrumMania note movement above 60 Hz while following song time. Audio playback and hit judgment are unchanged. Use `0` to draw directly from the reported song position. |
+| `Width` | `3840` | Game default: the main-screen render width and, in legacy mode, output width. Use one of the resolution pairs below. In routed mode this is the main source resolution; destination rectangles scale that image separately. `1920`/`2560`/`1280` reduce GPU work. |
+| `Height` | `2160` | Game default: the main-screen render height and, in legacy mode, output height. Use one of the resolution pairs below. |
+| `Refresh` | `60` | Game default: the rate the game's timing is built for. Requested display rate in Hz, at least `60`. Above `60`, enables high-refresh timing fixes. Fullscreen requires display support; in windowed mode match the desktop rate. The physical refresh rate still comes from Windows. In routed mode the Windows desktop refresh controls scanout on each monitor. Actual FPS depends on hardware and spice2x settings. |
+| `DisableLive2D` | `0` | **Legacy presentation only.** `1` disables the optional left/right cabinet characters in the game's own windows. Ignored while output routing is on; use `RenderLive2D` on the left/right routes instead. `0` is the game default. |
+| `DisableSideCompositing` | `0` | **Legacy presentation only.** `1` skips video/effect compositing for the game's left/right windows and also disables their optional characters. Ignored while output routing is on. `0` is the game default. |
+| `AnimationTiming` | `0` | Game default: original timing. Above 60 Hz: `0` leaves the game's original animation speed unchanged; `1` corrects supported animation and sprite-effect speed; `2` also smooths supported movement and fades. Sprite artwork retains its original frame count. |
+| `NoteSmoothing` | `0` | Game default: draw directly from the reported song position. `1` smooths GuitarFreaks and DrumMania note movement above 60 Hz while following song time. Audio playback and hit judgment are unchanged. |
 | `Diagnostics` | `0` | `1` enables extra note/selection logging and **Ctrl+Shift+F8** screenshots while the game is focused. Captures are saved beside the DLL and may briefly pause rendering. Leave at `0` for normal play. |
+
+Keys absent from an existing file keep the runtime fallbacks: 1920×1080,
+60 Hz, `AnimationTiming=0`, note smoothing on, both legacy disables on and
+routing off. Those fallbacks exist so older files keep behaving as before; they
+are not the game defaults. The editor does not migrate existing files. A newly
+created file and the packaged INI write the game values explicitly, and the
+editor's **Restore game rendering defaults** button applies them to the loaded
+file in memory (nothing is written until **Save**).
+
+### Physical output routing (on by default)
+
+The packaged INI presents the main output on the primary display and keeps the
+left, right and touch outputs off. Each `[output.*]` section ships with a
+complete `Monitor`/geometry seed, so setting `Enabled=1` works immediately.
+Set `[outputs] Enabled=0` to use the game's own windows (legacy presentation);
+the `[display]` values then apply exactly as before. Routed mode requires a
+windowed game device, ignores `DisableLive2D`/`DisableSideCompositing`, and
+validates the game's role table at runtime. Geometry rules, environment
+overrides and known limits are documented in
+[docs/output-routing.md](docs/output-routing.md).
+
+```ini
+[outputs]
+Enabled=1
+MissingMonitor=disable
+
+[output.main]
+Enabled=1
+Monitor=primary
+X=0
+Y=0
+Width=0
+Height=0
+Fit=contain
+```
+
+`RenderLive2D` exists only in `[output.left]` and `[output.right]`. It is a
+strict `0`/`1` value and defaults to `1` when absent:
+
+| Value | Meaning |
+| --- | --- |
+| `1` | Draw the optional cabinet characters on that side output when the game asks for them. |
+| `0` | Skip only the optional characters on that side; side compositing copies and the rest of the canvas continue. |
+
+While a side output is off, its optional character work and side compositing
+copies are skipped automatically. Shared animation updates, cleanup and other
+native canvas rendering continue, and the opposite side, main and touch are
+unaffected. A malformed value on an enabled, routed side is reported as a
+validation error and blocks **Save**; a value on a disabled route is preserved
+and ignored.
 
 Supported `Width` / `Height` pairs:
 
@@ -90,11 +186,10 @@ Supported `Width` / `Height` pairs:
 | 1440p | `2560` | `1440` |
 | 4K | `3840` | `2160` |
 
-For a 60 Hz display, use:
+The 4K row is the game default. The smaller pairs render less; each one is a
+valid intentional choice on any monitor, because presentation scales the image.
 
-```ini
-Refresh=60
-AnimationTiming=0
-```
-
-For 144 or 240 Hz, set `Refresh` to that rate.
+The packaged INI already requests 60 Hz with `AnimationTiming=0`.
+For 120, 144 or 240 Hz, set `Refresh` to that rate and raise `AnimationTiming`
+if you want the timing corrections. Note smoothing is independent and stays off
+unless you enable it.

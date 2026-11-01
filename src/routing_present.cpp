@@ -1,0 +1,852 @@
+#include "routing_present.h"
+#include <cstdio>
+
+// Destination presentation. Sources are the game's own surfaces (real or
+// real-surfaced Spice fake chains); destinations are mod-owned borderless
+// windows with real additional swapchains created on the native device
+// obtained from a source surface. Nothing here touches Spice wrapper objects.
+namespace gd::routing {
+namespace {
+using Acquire = uintptr_t(__fastcall*)();
+using OutputInit = int64_t(__fastcall*)(int64_t, int);
+
+namespace routing_layout = target::layout::routing;
+
+struct Destination {
+    Role role = Role::Main;
+    HWND window = nullptr;
+    IDirect3DSwapChain9* chain = nullptr;
+    unsigned width = 0, height = 0;
+    bool cadence = false;
+    unsigned failures = 0;
+};
+struct State {
+    bool installed = false;
+    bool prepared = false;
+    bool blocked = false;
+    bool dirty = false;
+    IDirect3DDevice9Ex* device = nullptr;
+    Resolution resolution;
+    std::array<Destination, role_count> destinations;
+    std::array<Destination*, role_count> pending{};
+    unsigned pending_count = 0;
+    Acquire original_acquire = nullptr;
+    OutputInit original_output_init = nullptr;
+    WNDPROC original_input_wndproc = nullptr;
+    using Release = int64_t(__fastcall*)();
+    Release original_release = nullptr;
+    LARGE_INTEGER frequency{};
+    double last_wake = 0;
+    HANDLE timer = nullptr;
+    bool timer_unavailable = false;
+    bool sources_reported = false;
+    std::wstring inventory_signature;
+    double last_scan = 0;
+};
+State state;
+
+const char* hresult_text(HRESULT result) {
+    static thread_local char text[32];
+    sprintf_s(text, "%08lx", unsigned(result));
+    return text;
+}
+bool displayed(HRESULT result) {
+    // S_PRESENT_OCCLUDED / S_PRESENT_MODE_CHANGED succeed without displaying a
+    // frame, so they must not count as a cadence present.
+    return SUCCEEDED(result) && result != S_PRESENT_OCCLUDED && result != S_PRESENT_MODE_CHANGED;
+}
+void report_failure(Destination& destination, const char* step, HRESULT result) {
+    if (destination.failures++ < 4)
+        log("ERROR: routed %s destination %s failed: %s", role_name(destination.role), step, hresult_text(result));
+}
+bool same_resolution(const Resolution& a, const Resolution& b) {
+    for (unsigned index = 0; index < role_count; ++index) {
+        if (a.routed[index] != b.routed[index])
+            return false;
+        if (!a.routed[index])
+            continue;
+        const auto& left = a.placement[index].destination;
+        const auto& right = b.placement[index].destination;
+        if (left.left != right.left || left.top != right.top || left.right != right.right ||
+            left.bottom != right.bottom || a.placement[index].stretch != b.placement[index].stretch)
+            return false;
+    }
+    return true;
+}
+struct RecordVector {
+    uint8_t* begin = nullptr;
+    unsigned count = 0;
+};
+// Native output initialisation grows the record vector one slot at a time while
+// the global slot count is already final, so the per-slot path validates the
+// current vector contents and slot availability instead of the final count.
+bool read_record_slot(unsigned slot, uint8_t*& record, std::string& error) {
+    record = nullptr;
+    if (!game) {
+        error = "game module is not loaded";
+        return false;
+    }
+    auto vector_object = *reinterpret_cast<uint8_t* const*>(at(target::get().routing.record_vector));
+    if (!vector_object) {
+        error = "record vector is not published";
+        return false;
+    }
+    auto begin = *reinterpret_cast<uint8_t* const*>(vector_object + 0);
+    auto end = *reinterpret_cast<uint8_t* const*>(vector_object + 8);
+    auto capacity = *reinterpret_cast<uint8_t* const*>(vector_object + 16);
+    if (!begin || end < begin) {
+        error = "record vector bounds are invalid";
+        return false;
+    }
+    if (capacity && capacity < end) {
+        error = "record vector capacity is smaller than its size";
+        return false;
+    }
+    const size_t bytes = size_t(end - begin);
+    if (bytes % routing_layout::record_stride != 0) {
+        error = "record vector is not a whole number of records";
+        return false;
+    }
+    if (slot >= bytes / routing_layout::record_stride) {
+        error = "record slot is not published yet";
+        return false;
+    }
+    record = begin + size_t(slot) * routing_layout::record_stride;
+    return true;
+}
+bool read_record_vector(RecordVector& out, std::string& error) {
+    out = RecordVector{};
+    if (!game) {
+        error = "game module is not loaded";
+        return false;
+    }
+    const auto& profile = target::get();
+    auto vector_object = *reinterpret_cast<uint8_t* const*>(at(profile.routing.record_vector));
+    if (!vector_object) {
+        error = "record vector is not published";
+        return false;
+    }
+    auto begin = *reinterpret_cast<uint8_t* const*>(vector_object + 0);
+    auto end = *reinterpret_cast<uint8_t* const*>(vector_object + 8);
+    const unsigned count = *reinterpret_cast<const unsigned*>(at(profile.routing.record_count));
+    if (count > routing_layout::maximum_records) {
+        error = "record count is out of range";
+        return false;
+    }
+    if (!begin && count) {
+        error = "record vector has no storage";
+        return false;
+    }
+    if (end < begin || size_t(end - begin) != size_t(count) * routing_layout::record_stride) {
+        error = "record vector bounds do not match the slot count";
+        return false;
+    }
+    out.begin = begin;
+    out.count = count;
+    return true;
+}
+// Hides every native output window. Called after each successful acquisition
+// because the game re-shows its windows while rebuilding presentation.
+void hide_source_windows() {
+    if (!game)
+        return;
+    RecordVector vector;
+    std::string error;
+    if (!read_record_vector(vector, error)) {
+        log("WARNING: native source windows cannot be hidden: %s", error.c_str());
+        return;
+    }
+    unsigned hidden = 0;
+    for (unsigned index = 0; index < vector.count; ++index) {
+        HWND window = *reinterpret_cast<HWND*>(vector.begin + size_t(index) * routing_layout::record_stride +
+                                               routing_layout::record_window);
+        if (window) {
+            ShowWindow(window, SW_HIDE);
+            ++hidden;
+        }
+    }
+    log("Routed mode: %u native source window(s) hidden; destination windows own presentation", hidden);
+}
+HWND main_source_window() {
+    RecordVector vector;
+    std::string error;
+    if (!read_record_vector(vector, error) || !vector.count)
+        return nullptr;
+    return *reinterpret_cast<HWND*>(vector.begin + routing_layout::record_window);
+}
+double now_seconds() {
+    if (!state.frequency.QuadPart)
+        QueryPerformanceFrequency(&state.frequency);
+    LARGE_INTEGER counter;
+    QueryPerformanceCounter(&counter);
+    return double(counter.QuadPart) / double(state.frequency.QuadPart);
+}
+// Bounded wait used when no cadence present displayed a frame. The engine's own
+// frame sleep is patched out above 60 Hz, so routing must supply the pacing
+// instead of busy-spinning.
+void bounded_wait(FrameResult& result) {
+    if (gd::config.refresh <= 60)
+        return; // the native wait still paces the loop at 60 Hz.
+    const double period = 1.0 / double(gd::config.refresh);
+    const double now = now_seconds();
+    if (!state.last_wake || now - state.last_wake > 4 * period) {
+        state.last_wake = now;
+        return;
+    }
+    double remaining = period - (now - state.last_wake);
+    if (remaining <= 0) {
+        state.last_wake = now;
+        return;
+    }
+    if (remaining > period)
+        remaining = period;
+    if (!state.timer && !state.timer_unavailable) {
+        state.timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        state.timer_unavailable = state.timer == nullptr;
+    }
+    if (state.timer) {
+        LARGE_INTEGER due;
+        due.QuadPart = -LONGLONG(remaining * 10000000.0);
+        if (due.QuadPart == 0)
+            due.QuadPart = -1;
+        if (SetWaitableTimer(state.timer, &due, 0, nullptr, nullptr, FALSE))
+            WaitForSingleObject(state.timer, DWORD(remaining * 1000.0) + 2);
+    } else {
+        Sleep(DWORD(remaining * 1000.0));
+    }
+    state.last_wake = now_seconds();
+    result.waited = true;
+}
+HWND create_destination_window(Role role, bool focusable, const RECT& rectangle) {
+    if (!register_output_windows())
+        return nullptr;
+    wchar_t title[64];
+    swprintf_s(title, L"GD %hs output", role_name(role));
+    const DWORD extended = focusable ? WS_EX_TOOLWINDOW : (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+    HWND window = CreateWindowExW(extended, L"GdArenaFixOutput", title, WS_POPUP | WS_VISIBLE, rectangle.left,
+                                  rectangle.top, rectangle.right - rectangle.left, rectangle.bottom - rectangle.top,
+                                  nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!window)
+        return nullptr;
+    RECT client{};
+    GetClientRect(window, &client);
+    if (client.right - client.left != rectangle.right - rectangle.left ||
+        client.bottom - client.top != rectangle.bottom - rectangle.top)
+        SetWindowPos(window, HWND_TOP, rectangle.left, rectangle.top, rectangle.right - rectangle.left,
+                     rectangle.bottom - rectangle.top, SWP_NOACTIVATE);
+    return window;
+}
+bool create_destination_chain(IDirect3DDevice9Ex* device, Destination& destination, bool cadence, std::string& error) {
+    D3DPRESENT_PARAMETERS parameters{};
+    parameters.BackBufferWidth = destination.width;
+    parameters.BackBufferHeight = destination.height;
+    parameters.BackBufferFormat = D3DFMT_X8R8G8B8;
+    parameters.BackBufferCount = 1;
+    parameters.MultiSampleType = D3DMULTISAMPLE_NONE;
+    parameters.SwapEffect = D3DSWAPEFFECT_DISCARD;
+    parameters.hDeviceWindow = destination.window;
+    parameters.Windowed = TRUE;
+    parameters.EnableAutoDepthStencil = FALSE;
+    parameters.PresentationInterval = cadence ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE;
+    const HRESULT hr = device->CreateAdditionalSwapChain(&parameters, &destination.chain);
+    if (FAILED(hr) || !destination.chain) {
+        char text[256];
+        sprintf_s(text, "%s destination swapchain failed: %s (windowed presentation is required)",
+                  role_name(destination.role), hresult_text(hr));
+        error = text;
+        destination.chain = nullptr;
+        return false;
+    }
+    destination.cadence = cadence;
+    return true;
+}
+void on_acquired() {
+    if (!requested())
+        return;
+    hide_source_windows();
+    set_game_window(main_source_window());
+    std::string table_error;
+    if (!detail::validate_role_table(table_error)) {
+        // Never silently resume native presentation with the wrong role
+        // mapping: stay hidden, pace, and say why.
+        state.blocked = true;
+        log("ERROR: routed role table rejected: %s; outputs stay off until the game exposes four unique in-range "
+            "slots (restart with [outputs] Enabled=0 for native presentation)",
+            table_error.c_str());
+        detail::release();
+        return;
+    }
+    state.blocked = false;
+    std::array<IDirect3DSurface9*, role_count> sources{};
+    std::string error;
+    if (!detail::read_game_sources(sources, error)) {
+        log("ERROR: routed sources unavailable after acquisition: %s", error.c_str());
+        detail::release();
+        return;
+    }
+    IDirect3DDevice9Ex* native_device = nullptr;
+    for (auto* surface : sources) {
+        if (!surface)
+            continue;
+        IDirect3DDevice9* base = nullptr;
+        if (FAILED(surface->GetDevice(&base)) || !base)
+            continue;
+        IDirect3DDevice9Ex* extended = nullptr;
+        const HRESULT hr = base->QueryInterface(__uuidof(IDirect3DDevice9Ex), reinterpret_cast<void**>(&extended));
+        base->Release();
+        if (SUCCEEDED(hr) && extended) {
+            native_device = extended;
+            break;
+        }
+    }
+    if (!native_device) {
+        log("ERROR: routed sources expose no native D3D9Ex device; outputs stay off");
+        return;
+    }
+    std::vector<MonitorInfo> monitors = enumerate_monitors();
+    state.inventory_signature = inventory_signature(monitors);
+    state.last_scan = now_seconds();
+    Resolution resolution;
+    resolve(config(), monitors, resolution);
+    for (const auto& line : resolution.log)
+        log("Output inventory: %s", line.c_str());
+    std::string prepare_error;
+    if (!detail::prepare(native_device, resolution, prepare_error))
+        log("ERROR: routed presentation not prepared: %s", prepare_error.c_str());
+    native_device->Release();
+}
+LRESULT WINAPI input_wndproc_hook(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    // Selection input is only authorized from the fixed-extent bridge. The
+    // native source windows stay usable for keyboard, close and lifecycle
+    // messages, and a rejected WM_TOUCH handle is closed exactly once here.
+    if (!native_input_allowed(window, message)) {
+        if (message == WM_TOUCH)
+            CloseTouchInputHandle(reinterpret_cast<HTOUCHINPUT>(lparam));
+        return 0;
+    }
+    return state.original_input_wndproc ? state.original_input_wndproc(window, message, wparam, lparam) : 0;
+}
+uintptr_t __fastcall acquire_hook() {
+    // Destinations must not exist while the game re-binds swapchains: an extra
+    // chain on the same device shifts GetSwapChain indices.
+    if (requested())
+        detail::release();
+    const uintptr_t result = state.original_acquire ? state.original_acquire() : 0;
+    if (result == 0) {
+        try {
+            on_acquired();
+        } catch (...) {
+            log("ERROR: routed acquisition handling failed; outputs stay off");
+        }
+    }
+    return result;
+}
+int64_t __fastcall output_init_hook(int64_t params, int slot) {
+    const int64_t result = state.original_output_init ? state.original_output_init(params, slot) : -1;
+    if (result >= 0) {
+        try {
+            detail::apply_source_contract(params, slot);
+        } catch (...) {
+            log("ERROR: routed source contract enforcement failed");
+        }
+    }
+    return result;
+}
+int64_t __fastcall release_hook() {
+    // The game is about to free its presentation objects (rebuild or terminal
+    // cleanup): drop destinations and held contacts first.
+    try {
+        on_before_release();
+    } catch (...) {
+        log("ERROR: routed release handling failed");
+    }
+    return state.original_release ? state.original_release() : 0;
+}
+} // namespace
+
+namespace detail {
+bool expected_source_size(Role role, unsigned& width, unsigned& height) {
+    switch (role) {
+    case Role::Main:
+        width = routing_layout::main_logical_width;
+        height = routing_layout::main_logical_height;
+        return true;
+    case Role::Left:
+    case Role::Right:
+        width = routing_layout::side_width;
+        height = routing_layout::side_height;
+        return true;
+    case Role::Touch:
+        width = routing_layout::touch_width;
+        height = routing_layout::touch_height;
+        return true;
+    }
+    return false;
+}
+void apply_source_contract(int64_t params, int slot) {
+    if (!requested() || !game || !params)
+        return;
+    const auto& profile = target::get();
+    auto table = *reinterpret_cast<const int* const*>(at(profile.routing.role_table));
+    if (!table)
+        return;
+    int role = -1;
+    for (unsigned index = 0; index < role_count; ++index) {
+        if (table[index] == slot) {
+            role = int(index);
+            break;
+        }
+    }
+    if (role < 0)
+        return;
+    unsigned width = 0, height = 0;
+    if (!expected_source_size(Role(unsigned(role)), width, height))
+        return;
+    auto* presentation = reinterpret_cast<D3DPRESENT_PARAMETERS*>(params);
+    if (presentation->BackBufferWidth != width || presentation->BackBufferHeight != height) {
+        log("Routed source %s slot %d: %ux%u follows the window client; restoring logical %ux%u",
+            role_name(Role(unsigned(role))), slot, presentation->BackBufferWidth, presentation->BackBufferHeight, width,
+            height);
+        presentation->BackBufferWidth = width;
+        presentation->BackBufferHeight = height;
+    }
+    // The native output initialisation also publishes the same client-derived
+    // dimensions into the 56-byte record; depth allocation and canvas sizing
+    // read them, so they must agree with the presentation parameters. The
+    // vector grows one slot at a time here, so only this slot must exist.
+    uint8_t* record = nullptr;
+    std::string error;
+    if (!read_record_slot(unsigned(slot), record, error)) {
+        log("WARNING: routed source %s slot %d is not in the published record vector: %s",
+            role_name(Role(unsigned(role))), slot, error.c_str());
+        return;
+    }
+    auto* record_width = reinterpret_cast<unsigned*>(record + routing_layout::record_width);
+    auto* record_height = reinterpret_cast<unsigned*>(record + routing_layout::record_height);
+    if (*record_width != width || *record_height != height) {
+        log("Routed source %s slot %d: record %ux%u -> %ux%u", role_name(Role(unsigned(role))), slot, *record_width,
+            *record_height, width, height);
+        *record_width = width;
+        *record_height = height;
+    }
+    // Hide the freshly created native window immediately: the game shows it in
+    // this function, long before source acquisition completes.
+    if (HWND window = *reinterpret_cast<HWND*>(record + routing_layout::record_window))
+        ShowWindow(window, SW_HIDE);
+}
+bool read_game_sources(std::array<IDirect3DSurface9*, role_count>& sources, std::string& error) {
+    sources.fill(nullptr);
+    if (!game) {
+        error = "game module is not loaded";
+        return false;
+    }
+    const auto& profile = target::get();
+    auto table = *reinterpret_cast<const int* const*>(at(profile.routing.role_table));
+    if (!table) {
+        error = "role table is not published";
+        return false;
+    }
+    RecordVector vector;
+    if (!read_record_vector(vector, error))
+        return false;
+    bool any = false;
+    for (unsigned index = 0; index < role_count; ++index) {
+        const int slot = table[index];
+        if (slot == routing_layout::slot_absent)
+            continue;
+        if (slot < 0 || unsigned(slot) >= vector.count) {
+            error = "role slot is out of range";
+            continue;
+        }
+        auto record = vector.begin + size_t(slot) * routing_layout::record_stride;
+        auto wrapper = *reinterpret_cast<uint8_t* const*>(record + routing_layout::record_target);
+        if (!wrapper)
+            continue;
+        auto surface = *reinterpret_cast<IDirect3DSurface9**>(wrapper + routing_layout::render_target_surface);
+        if (!surface)
+            continue;
+        sources[index] = surface;
+        any = true;
+    }
+    if (!any) {
+        error = "no role exposes a native source surface";
+        return false;
+    }
+    return true;
+}
+bool validate_role_table(std::string& error) {
+    error.clear();
+    if (!game) {
+        error = "game module is not loaded";
+        return false;
+    }
+    const auto& profile = target::get();
+    auto table = *reinterpret_cast<const int* const*>(at(profile.routing.role_table));
+    if (!table) {
+        error = "role table is not published";
+        return false;
+    }
+    RecordVector vector;
+    if (!read_record_vector(vector, error))
+        return false;
+    if (vector.count != role_count) {
+        // The routed path requires the game's four native output records; a
+        // partial topology cannot be presented as four independent routes.
+        error = "the game must expose exactly four native output records";
+        return false;
+    }
+    std::array<int, role_count> slots{};
+    unsigned present = 0;
+    for (unsigned index = 0; index < role_count; ++index) {
+        const int slot = table[index];
+        slots[index] = slot;
+        if (slot == routing_layout::slot_absent)
+            continue;
+        if (slot < 0 || unsigned(slot) >= vector.count) {
+            error = "role slot is out of range";
+            return false;
+        }
+        ++present;
+    }
+    for (unsigned first = 0; first < role_count; ++first) {
+        if (slots[first] == routing_layout::slot_absent)
+            continue;
+        for (unsigned second = first + 1; second < role_count; ++second)
+            if (slots[second] == slots[first]) {
+                error = "role slots are not unique";
+                return false;
+            }
+    }
+    if (present != role_count) {
+        error = "a native output role is absent from the role table";
+        return false;
+    }
+    return true;
+}
+bool prepare(IDirect3DDevice9Ex* native_device, const Resolution& resolution, std::string& error) {
+    error.clear();
+    if (!native_device) {
+        error = "no native device";
+        return false;
+    }
+    if (state.prepared && state.device == native_device && same_resolution(state.resolution, resolution))
+        return true;
+    const ScopedDpiAwareness dpi;
+    // Hold a strong reference across release(): the caller may pass the same
+    // device that release() is about to drop (dirty re-resolve path).
+    native_device->AddRef();
+    release();
+    state.device = native_device;
+    state.resolution = resolution;
+    state.prepared = true; // a deliberate all-off configuration is a valid mode.
+    ensure_input_bridge();
+    const Role cadence = cadence_role(resolution);
+    for (unsigned index = 0; index < role_count; ++index) {
+        const auto role = Role(index);
+        auto& destination = state.destinations[index];
+        destination = Destination{};
+        destination.role = role;
+        if (!resolution.routed[index])
+            continue;
+        const RECT rectangle = resolution.placement[index].destination;
+        destination.width = unsigned(rectangle.right - rectangle.left);
+        destination.height = unsigned(rectangle.bottom - rectangle.top);
+        destination.window = create_destination_window(role, role == cadence, rectangle);
+        if (!destination.window) {
+            error = "destination window creation failed";
+            log("ERROR: routed %s destination window failed: %lu", role_name(role), GetLastError());
+            continue;
+        }
+        WindowTarget target;
+        target.role = role;
+        target.selection = role == Role::Touch;
+        target.content = content_rect(destination.width, destination.height, native_touch_width, native_touch_height,
+                                      resolution.placement[index].stretch);
+        target.native_width = native_touch_width;
+        target.native_height = native_touch_height;
+        attach_window(destination.window, target);
+        if (!create_destination_chain(native_device, destination, role == cadence, error)) {
+            log("ERROR: %s", error.c_str());
+            detach_window(destination.window);
+            DestroyWindow(destination.window);
+            destination.window = nullptr;
+            continue;
+        }
+        log("Routed %s: window %p %ux%u at %ld,%ld cadence=%d", role_name(role), destination.window, destination.width,
+            destination.height, rectangle.left, rectangle.top, int(destination.cadence));
+        if (game) {
+            auto table = *reinterpret_cast<const int* const*>(at(target::get().routing.role_table));
+            if (table)
+                log("Routed source %s: role slot %d", role_name(role), table[index]);
+        }
+    }
+    if (const HWND focus = destination_window(cadence); routed_mode() && focus)
+        SetForegroundWindow(focus); // keyboard and Alt+F4 keep working through the output window.
+    return true;
+}
+void release() {
+    const ScopedDpiAwareness dpi;
+    // A held contact must be released before its window (and the device it
+    // reports into) goes away.
+    for (auto& destination : state.destinations) {
+        if (!destination.window)
+            continue;
+        cancel_window(destination.window);
+        detach_window(destination.window);
+        if (destination.chain) {
+            destination.chain->Release();
+            destination.chain = nullptr;
+        }
+        DestroyWindow(destination.window);
+        destination.window = nullptr;
+        destination.failures = 0;
+        destination.cadence = false;
+    }
+    if (state.device) {
+        state.device->Release();
+        state.device = nullptr;
+    }
+    state.prepared = false;
+    state.pending_count = 0;
+    state.resolution = Resolution{};
+}
+bool prepared() {
+    return state.prepared;
+}
+Role cadence_role(const Resolution& resolution) {
+    constexpr Role order[]{Role::Main, Role::Touch, Role::Left, Role::Right};
+    for (Role role : order)
+        if (resolution.routed[size_t(role)])
+            return role;
+    return Role::Main;
+}
+FrameResult copy(const std::array<IDirect3DSurface9*, role_count>& sources, const Resolution& resolution) {
+    FrameResult result;
+    state.pending_count = 0;
+    if (!state.prepared || !state.device)
+        return result;
+    pump_window_messages();
+    for (unsigned index = 0; index < role_count; ++index) {
+        auto& destination = state.destinations[index];
+        if (!destination.chain || !resolution.routed[index])
+            continue;
+        IDirect3DSurface9* source = sources[index];
+        if (!source)
+            continue;
+        IDirect3DSurface9* target = nullptr;
+        HRESULT step = destination.chain->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &target);
+        if (FAILED(step) || !target) {
+            report_failure(destination, "GetBackBuffer", step);
+            result.failed++;
+            continue;
+        }
+        D3DSURFACE_DESC description{};
+        step = source->GetDesc(&description);
+        if (FAILED(step)) {
+            target->Release();
+            report_failure(destination, "source GetDesc", step);
+            result.failed++;
+            continue;
+        }
+        const RECT content = content_rect(destination.width, destination.height, description.Width, description.Height,
+                                          resolution.placement[index].stretch);
+        // ColorFill neither binds the surface nor touches viewport/scissor
+        // state; a destination chain backbuffer is never bound by the game.
+        step = state.device->ColorFill(target, nullptr, D3DCOLOR_XRGB(0, 0, 0));
+        if (SUCCEEDED(step))
+            step = state.device->StretchRect(source, nullptr, target, &content, D3DTEXF_LINEAR);
+        target->Release();
+        if (FAILED(step)) {
+            report_failure(destination, "copy", step);
+            result.failed++;
+            continue;
+        }
+        state.pending[state.pending_count++] = &destination;
+        result.copied++;
+    }
+    return result;
+}
+FrameResult present_copies() {
+    FrameResult result;
+    // Every copy for the frame is done before any present. Auxiliary routes
+    // present immediately; the single cadence route presents last so its vsync
+    // does not delay the others.
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        for (unsigned index = 0; index < state.pending_count; ++index) {
+            auto* destination = state.pending[index];
+            if ((pass == 0) == destination->cadence)
+                continue;
+            const HRESULT hr = destination->chain->Present(nullptr, nullptr, nullptr, nullptr, 0);
+            if (FAILED(hr)) {
+                report_failure(*destination, "Present", hr);
+                result.failed++;
+                continue;
+            }
+            result.presented++;
+            if (destination->cadence && displayed(hr))
+                result.cadence = true;
+        }
+    }
+    if (!result.cadence)
+        bounded_wait(result);
+    return result;
+}
+FrameResult present(const std::array<IDirect3DSurface9*, role_count>& sources, const Resolution& resolution) {
+    FrameResult result = copy(sources, resolution);
+    const FrameResult presented = present_copies();
+    result.presented = presented.presented;
+    result.cadence = presented.cadence;
+    result.waited = presented.waited;
+    result.failed += presented.failed;
+    return result;
+}
+HWND destination_window(Role role) {
+    return state.destinations[size_t(role)].window;
+}
+IDirect3DSwapChain9* destination_chain(Role role) {
+    return state.destinations[size_t(role)].chain;
+}
+} // namespace detail
+
+bool routed_mode() {
+    return requested() && state.installed;
+}
+bool active() {
+    return routed_mode() && state.prepared && !state.blocked;
+}
+bool suppress_legacy_compose() {
+    return routed_mode();
+}
+bool suppress_side_patches() {
+    return requested();
+}
+void notify_display_change() {
+    state.dirty = true;
+}
+FrameResult present_frame() {
+    FrameResult result;
+    if (!routed_mode())
+        return result;
+    // Re-resolve on the owning (device) thread. WM_DISPLAYCHANGE sets the dirty
+    // flag; a periodic inventory scan is the fallback so a reconnection is
+    // noticed even when routing started with no destination window at all.
+    const double now = now_seconds();
+    const bool scan = state.prepared && state.device && (!state.last_scan || now - state.last_scan >= 2.0);
+    if (scan)
+        state.last_scan = now;
+    if ((state.dirty || scan) && state.prepared && state.device) {
+        state.dirty = false;
+        std::vector<MonitorInfo> monitors = enumerate_monitors();
+        const std::wstring signature = inventory_signature(monitors);
+        if (signature != state.inventory_signature) {
+            state.inventory_signature = signature;
+            Resolution resolution;
+            resolve(config(), monitors, resolution);
+            if (!same_resolution(state.resolution, resolution)) {
+                for (const auto& line : resolution.log)
+                    log("Output re-resolve: %s", line.c_str());
+                std::string error;
+                if (!detail::prepare(state.device, resolution, error))
+                    log("ERROR: routed presentation not re-prepared: %s", error.c_str());
+            }
+        }
+    }
+    if (state.blocked) {
+        ensure_input_bridge();
+        bounded_wait(result);
+        return result;
+    }
+    std::array<IDirect3DSurface9*, role_count> sources{};
+    std::string error;
+    if (!detail::read_game_sources(sources, error)) {
+        if (!state.sources_reported) {
+            state.sources_reported = true;
+            log("ERROR: routed sources unavailable: %s", error.c_str());
+        }
+        pump_window_messages();
+        bounded_wait(result);
+        return result;
+    }
+    if (!detail::prepared()) {
+        pump_window_messages();
+        bounded_wait(result);
+        return result;
+    }
+    state.sources_reported = false;
+    return detail::present(sources, state.resolution);
+}
+std::vector<HookRequest> hook_requests() {
+    if (!requested() || !game)
+        return {};
+    const auto& profile = target::get();
+    const auto require = [](const target::Site& site) {
+        if (memcmp(at(site.address), site.signature.storage.data(), site.signature.length) != 0)
+            throw std::runtime_error("output routing signature mismatch; no routing hooks installed");
+    };
+    require(profile.routing.acquire);
+    require(profile.routing.output_init);
+    require(profile.routing.input_wndproc);
+    require(profile.routing.input_touch);
+    require(profile.routing.rebuild);
+    require(profile.routing.release_presentation);
+    require(profile.routing.teardown);
+    // The auxiliary-chain guard depends on the exact acquisition call site:
+    // `call qword ptr [rax+70h]` (GetSwapChain, vtable slot 14) on the game
+    // device object loaded immediately before it.
+    const auto* call = static_cast<const uint8_t*>(at(profile.routing.acquire_get_swapchain_return)) - 3;
+    if (call[0] != 0xff || call[1] != 0x50 || call[2] != 0x70)
+        throw std::runtime_error("native acquisition GetSwapChain call site changed");
+    const auto* device_load = static_cast<const uint8_t*>(at(profile.routing.acquire_get_swapchain_return)) - 21;
+    if (device_load[0] != 0x48 || device_load[1] != 0x8b || device_load[2] != 0x0d)
+        throw std::runtime_error("native acquisition no longer loads the game device object");
+    int32_t slot_offset = 0;
+    memcpy(&slot_offset, device_load + 3, sizeof(slot_offset));
+    if (reinterpret_cast<uintptr_t>(device_load + 7) + slot_offset !=
+        reinterpret_cast<uintptr_t>(at(profile.routing.device_object)))
+        throw std::runtime_error("native acquisition does not read the game device object");
+    std::vector<HookRequest> requests;
+    requests.push_back({at(profile.routing.acquire.address), reinterpret_cast<void*>(acquire_hook),
+                        reinterpret_cast<void**>(&state.original_acquire)});
+    requests.push_back({at(profile.routing.output_init.address), reinterpret_cast<void*>(output_init_hook),
+                        reinterpret_cast<void**>(&state.original_output_init)});
+    requests.push_back({at(profile.routing.input_wndproc.address), reinterpret_cast<void*>(input_wndproc_hook),
+                        reinterpret_cast<void**>(&state.original_input_wndproc)});
+    requests.push_back({at(profile.routing.release_presentation.address), reinterpret_cast<void*>(release_hook),
+                        reinterpret_cast<void**>(&state.original_release)});
+    return requests;
+}
+void on_hooks_enabled() {
+    state.installed = true;
+    // The bridge exists even with no destination so display-change broadcasts
+    // can trigger a re-resolve when all routes were missing at startup.
+    ensure_input_bridge();
+    log("Output routing installed: presentation owns the native acquisition and output-init seams");
+}
+void on_device_created(IDirect3DDevice9Ex*) {
+    detail::release();
+    state.blocked = false;
+    state.sources_reported = false;
+    state.dirty = false;
+    state.last_wake = 0;
+}
+void on_before_reset(IDirect3DDevice9Ex*) {
+    detail::release();
+}
+void on_before_release() {
+    detail::release();
+    set_game_window(nullptr);
+}
+bool reject_auxiliary_chain(uintptr_t return_address, unsigned index) {
+    if (!routed_mode() || index == 0 || !game)
+        return false;
+    return return_address == reinterpret_cast<uintptr_t>(at(target::get().routing.acquire_get_swapchain_return));
+}
+void shutdown() {
+    detail::release();
+    state.installed = false;
+    if (state.timer) {
+        CloseHandle(state.timer);
+        state.timer = nullptr;
+    }
+}
+} // namespace gd::routing

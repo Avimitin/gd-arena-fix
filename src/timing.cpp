@@ -6,6 +6,7 @@
 #include "animations.h"
 #include "timers.h"
 #include "scene_timing.h"
+#include "routing.h"
 #include "../third_party/minhook/include/MinHook.h"
 #include <intrin.h>
 #include <algorithm>
@@ -24,6 +25,10 @@ static Frame original_frame;
 static AudioPosition original_audio;
 static SongFilter original_filter;
 static Afp original_afp;
+static std::vector<ExtraHook> pending_transaction_hooks;
+void set_transaction_hooks(std::vector<ExtraHook> hooks) {
+    pending_transaction_hooks = std::move(hooks);
+}
 static thread_local FractionalTicks audio_fraction, filter_fraction;
 static thread_local uint64_t audio_fallback_frame = 0, filter_fallback_frame = 0;
 struct PlaybackSample {
@@ -81,11 +86,21 @@ static int64_t __fastcall capture_cursor(int channel) {
 
 static int64_t __fastcall present() {
     const double begin = seconds();
-    const bool output_ready = compose();
+    const bool routed = routing::suppress_legacy_compose();
+    bool output_ready = false;
+    if (routed) {
+        // Routed presentation owns every visible output; the native
+        // present-all must never run or the hidden source windows would each
+        // present a frame nobody sees.
+        const auto frame = routing::present_frame();
+        output_ready = frame.presented != 0;
+    } else {
+        output_ready = compose();
+    }
     if (config.diagnostics)
         capture_diagnostic_frame();
     const double composed = seconds();
-    auto result = original_present();
+    const int64_t result = routed ? 0 : original_present();
     const double done = seconds();
     static double last = 0, report_start = 0, total_compose = 0, total_present = 0, max_gap = 0;
     static unsigned frames = 0, ready_frames = 0;
@@ -242,6 +257,8 @@ static void* allocate_near(void* target) {
 }
 void install_timing_and_present() {
     const auto& profile = target::get();
+    auto extra_hooks = std::move(pending_transaction_hooks);
+    pending_transaction_hooks.clear();
     const auto cursor_call = profile.cursor_call.signature.copy();
     require_bytes(profile.present.address, profile.present.signature.copy());
     const bool gf_callers_valid =
@@ -262,8 +279,15 @@ void install_timing_and_present() {
     }();
     for (const auto& hook : diagnostics)
         require_bytes(hook.address, hook.signature);
+    // Legacy mode keeps the packaged [display] switches exactly as before.
+    // Routed mode derives its policy from the configured routes: a side that is
+    // configured off (or has RenderLive2D=0) skips only its own Live2D draw at
+    // the proven per-screen callback, and a side that is configured off also
+    // skips its own compositing copies.
+    const bool routed_render = routing::requested();
+    const bool suppress_sides = (config.disable_live2d || config.disable_side_compositing);
     const auto optional_render_patches =
-        (config.disable_live2d || config.disable_side_compositing) ? live2d_patches() : std::vector<Live2DPatch>{};
+        routed_render ? routed_render_patches() : (suppress_sides ? live2d_patches() : std::vector<Live2DPatch>{});
     for (const auto& patch : optional_render_patches)
         require_bytes(patch.address, patch.before);
     void** afp_slot = nullptr;
@@ -389,6 +413,13 @@ void install_timing_and_present() {
             memcpy(after.data() + 1, &rel, sizeof(rel));
             patches.push_back({at(target::get().cursor_call.address), cursor_call, after});
         }
+        // Detours registered by other modules join this transaction: they are
+        // created before any byte patch and removed by the shared rollback.
+        for (const auto& extra : extra_hooks) {
+            if (MH_CreateHook(extra.target, extra.replacement, extra.original) != MH_OK)
+                throw std::runtime_error("MinHook cannot relocate a registered extra target");
+            hooks.push_back(extra.target);
+        }
         for (auto& patch : patches) {
             ++applied;
             if (!write_memory(patch.address, patch.after.data(), patch.after.size()))
@@ -435,17 +466,32 @@ void install_timing_and_present() {
         : config.note_smoothing ? "enabled preference is inactive at 60 Hz; raw song, judgment and audio clocks "
                                   "unchanged"
                                 : "disabled; original note projection retained");
-    log("DisableLive2D=%d: %s", config.disable_live2d,
-        config.disable_live2d
-            ? "left/right cabinet character creation disabled (3 guarded sites); saved selections retained"
-        : config.disable_side_compositing
-            ? "optional left/right characters disabled through DisableSideCompositing; saved selections retained"
-            : "original character behavior retained");
-    log("DisableSideCompositing=%d: %s", config.disable_side_compositing,
-        config.disable_side_compositing ? "side video/effect compositing skipped (3 guarded sites: up to 4 copies and "
-                                          "2 draws); main and touch retained; "
-                                          "other side canvas work remains"
-                                        : "original side compositing retained");
+    if (routed_render) {
+        const auto side_live2d = [](routing::Role role) -> const char* {
+            if (!routing::suppress_live2d_draw(role))
+                return "drawn";
+            return routing::config().routes[unsigned(role)].enabled ? "skipped (RenderLive2D=0)"
+                                                                    : "skipped (route off)";
+        };
+        log("Routed Live2D draw: left %s, right %s; per-side gate at each side's screen callback, main/touch, model "
+            "creation, shared Cubism updates and cleanup retained",
+            side_live2d(routing::Role::Left), side_live2d(routing::Role::Right));
+        log("Routed compositing: left %s, right %s; DisableLive2D/DisableSideCompositing are legacy-mode only",
+            routing::suppress_side_compositing(routing::Role::Left) ? "skipped (route off)" : "retained",
+            routing::suppress_side_compositing(routing::Role::Right) ? "skipped (route off)" : "retained");
+    } else {
+        log("DisableLive2D=%d: %s", config.disable_live2d,
+            config.disable_live2d
+                ? "left/right cabinet character creation disabled (3 guarded sites); saved selections retained"
+            : config.disable_side_compositing
+                ? "optional left/right characters disabled through DisableSideCompositing; saved selections retained"
+                : "original character behavior retained");
+        log("DisableSideCompositing=%d: %s", config.disable_side_compositing,
+            config.disable_side_compositing
+                ? "side video/effect compositing skipped (3 guarded sites: up to 4 copies and 2 draws); main and "
+                  "touch retained; other side canvas work remains"
+                : "original side compositing retained");
+    }
     if (config.diagnostics)
         log("Note diagnostics enabled (observation only). Ctrl+Shift+F8 saves main canvas/output BMPs beside the DLL; "
             "capture may briefly stall rendering.");

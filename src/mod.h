@@ -27,6 +27,15 @@ void** import_ordinal(HMODULE module, const char* dll, unsigned ordinal);
 std::string sha256_file(const wchar_t* path);
 bool validate_game(HMODULE module);
 void* at(uintptr_t preferred_va);
+// Native function detours that must join the single installation transaction
+// in install_timing_and_present(): every signature is validated before any
+// mutation, and a failure rolls back both the timing patches and these hooks.
+struct ExtraHook {
+    void* target;
+    void* replacement;
+    void** original;
+};
+void set_transaction_hooks(std::vector<ExtraHook> hooks);
 void hook_method(void* object, size_t count, size_t index, void* replacement);
 void* original_method(void* object, size_t index);
 void wrap_factory(IDirect3D9Ex* factory);

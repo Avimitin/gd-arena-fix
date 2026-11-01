@@ -1,0 +1,7 @@
+Generated using built-in image_gen, editing guitar-wrench.png.
+Artwork: guitar-wrench-v2.png; native icon: guitar-wrench-v2.ico.
+Only format conversion and icon-size generation were performed using Pillow.
+Previous artwork retained as guitar-wrench.png and guitar-wrench.ico.
+
+Final edit prompt:
+Edit this existing application icon with ONE change: emphasize the blue blueprint BACKGROUND lines on the white rounded-square tile. Make the square grid lines, circular drafting guides, diagonal construction guides and center crosshair distinctly more saturated medium blue, darker and slightly thicker, approximately 2–3 times the current visual prominence, so the blueprint background is clearly legible even at icon sizes. Keep the paper WHITE, not blue. The background guides should remain less bold than the thick cobalt outlines of the guitar and wrench. Preserve the exact composition and shapes: a stringless guitar controller at 45 degrees behind the large foreground wrench, EXACTLY FIVE fully visible rectangular buttons on the upper-right neck, white opaque object fills, the guitar body and strum paddle, the overlapping wrench, all positions, rounded tile outline, and transparency outside the tile. Do not add strings, objects, text, numbers or labels. Keep all foreground details unchanged; only strengthen the existing blue background drafting lines.

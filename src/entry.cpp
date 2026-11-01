@@ -1,17 +1,43 @@
 #include "mod.h"
 #include "config.h"
+#include "routing.h"
+#include "routing_bootstrap.h"
 #include <atomic>
 #include <cstring>
+#include <intrin.h>
 #include <mutex>
 #include <stdexcept>
 
 namespace gd {
 using Create9Ex = HRESULT(WINAPI*)(UINT, IDirect3D9Ex**);
+using WindowQuery = int64_t(WINAPI*)(void*, const char*);
+// avs2-core option query used by the native -WINDOW branch and the window-style
+// branch. The export is imported by ordinal; only the exact "-WINDOW" literal
+// answered from the two verified call sites is overridden.
+constexpr unsigned window_query_ordinal = 234;
+constexpr char window_option[] = "-WINDOW";
 static Create9Ex original_create = nullptr;
+static WindowQuery original_window_query = nullptr;
 static void** create_slot = nullptr;
-static bool active = false;
+static void** window_slot = nullptr;
+static bool active = false, routing_ready = false;
 static std::once_flag initialization;
 
+static void verify_window_call(const target::Profile& profile, uintptr_t call_va, uintptr_t return_va,
+                               const target::Site& branch, const char* what) {
+    if (return_va != call_va + 6)
+        throw std::runtime_error(std::string("routed -WINDOW ") + what + " return address mismatch");
+    const auto* call = static_cast<const uint8_t*>(at(call_va));
+    if (call[0] != 0xff || call[1] != 0x15)
+        throw std::runtime_error(std::string("routed -WINDOW ") + what + " is not an indirect call");
+    int32_t offset = 0;
+    std::memcpy(&offset, call + 2, sizeof(offset));
+    if (reinterpret_cast<uintptr_t>(call + 6) + offset != reinterpret_cast<uintptr_t>(window_slot))
+        throw std::runtime_error(std::string("routed -WINDOW ") + what + " does not use the option query import");
+    if (std::memcmp(at(branch.address), branch.signature.storage.data(), branch.signature.length) != 0)
+        throw std::runtime_error(std::string("routed -WINDOW ") + what + " guard instructions changed");
+    (void)profile;
+}
 void initialize() {
     wchar_t ini[MAX_PATH];
     GetModuleFileNameW(self, ini, MAX_PATH);
@@ -26,11 +52,43 @@ void initialize() {
         throw std::runtime_error("AnimationTiming must be 0, 1 or 2");
     if (!validate_game(game))
         throw std::runtime_error("unsupported gdxg.dll hash; no game patches installed");
-    const auto& site = target::get().font_projection_constants;
+    const auto& profile = target::get();
+    const auto& site = profile.font_projection_constants;
     if (std::memcmp(at(site.address), site.signature.storage.data(), site.signature.length) != 0)
         throw std::runtime_error("font projection signature mismatch; native rendering cannot initialize");
-    log("gd-arena-fix 0.1.10: %ux%u @ %u Hz; native main rendering", config.width, config.height, config.refresh);
+    if (!routing::load(ini))
+        throw std::runtime_error("output routing configuration rejected: " + routing::last_error());
+    std::vector<ExtraHook> extra_hooks;
+    if (routing::requested()) {
+        // Every routed guard is verified before any other patch is applied, so
+        // a mismatch fails the whole mod transaction instead of leaving timing
+        // patches installed without routing.
+        const auto& routing_profile = profile.routing;
+        if (routing_profile.window_query_ordinal != window_query_ordinal ||
+            import_ordinal(game, "avs2-core.dll", window_query_ordinal) != window_slot ||
+            window_slot != reinterpret_cast<void**>(at(routing_profile.window_query_import)))
+            throw std::runtime_error("avs2 option query import moved; routed -WINDOW bootstrap cannot be verified");
+        if (std::memcmp(at(routing_profile.window_literal), window_option, sizeof(window_option)) != 0)
+            throw std::runtime_error("native -WINDOW literal mismatch; routed mode cannot be verified");
+        verify_window_call(profile, routing_profile.window_topology_call, routing_profile.window_topology_return,
+                           routing_profile.window_topology_branch, "topology");
+        verify_window_call(profile, routing_profile.window_style_call, routing_profile.window_style_return,
+                           routing_profile.window_style_branch, "window style");
+        routing::configure_window_option(routing_profile.window_literal, routing_profile.window_topology_return,
+                                         routing_profile.window_style_return);
+        for (const auto& request : routing::hook_requests())
+            extra_hooks.push_back({request.target, request.replacement, request.original});
+        log("Routed -WINDOW bootstrap: query slot %p literal %p sites %p/%p", window_slot,
+            at(routing_profile.window_literal), at(routing_profile.window_topology_return),
+            at(routing_profile.window_style_return));
+    }
+    log("gd-arena-fix 0.1.11: %ux%u @ %u Hz; native main rendering", config.width, config.height, config.refresh);
+    set_transaction_hooks(std::move(extra_hooks));
     install_timing_and_present();
+    if (routing::requested()) {
+        routing::on_hooks_enabled();
+        routing_ready = true;
+    }
     // No hot unload: COM tables and trampolines must remain valid for process life.
     HMODULE pinned = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -40,16 +98,44 @@ void initialize() {
         "required.",
         config.width, config.height);
 }
-static HRESULT WINAPI create9ex(UINT version, IDirect3D9Ex** output) {
+static void disable() {
+    // Both bootstrap slots must return to their native implementations so a
+    // failed transaction leaves the game exactly as it started.
+    if (create_slot && original_create)
+        write_memory(create_slot, &original_create, sizeof(original_create));
+    if (window_slot && original_window_query)
+        write_memory(window_slot, &original_window_query, sizeof(original_window_query));
+    routing::clear_window_option();
+    active = false;
+    routing_ready = false;
+}
+static void ensure_initialized() {
     std::call_once(initialization, [] {
         try {
             initialize();
         } catch (const std::exception& e) {
             log("DISABLED: %s", e.what());
-            if (create_slot)
-                write_memory(create_slot, &original_create, sizeof(original_create));
+            disable();
+        } catch (...) {
+            log("DISABLED: unknown initialization failure");
+            disable();
         }
     });
+}
+static int64_t WINAPI window_query(void* object, const char* name) {
+    // Cheap, safe candidate test: the option name must live in the game image.
+    // The exact literal and return-site comparison happens after initialization
+    // through relocated addresses; no caller pointer is ever dereferenced.
+    if (routing::image_contains(name)) {
+        ensure_initialized();
+        if (active && routing_ready &&
+            routing::authorize_window_option(name, reinterpret_cast<uintptr_t>(_ReturnAddress())))
+            return 1;
+    }
+    return original_window_query(object, name);
+}
+static HRESULT WINAPI create9ex(UINT version, IDirect3D9Ex** output) {
+    ensure_initialized();
     HRESULT hr = original_create(version, output);
     if (active && SUCCEEDED(hr) && output && *output)
         wrap_factory(*output);
@@ -67,9 +153,20 @@ bool bootstrap(HMODULE module) {
         return true;
     original_create = reinterpret_cast<Create9Ex>(*create_slot);
     auto hook = &create9ex;
-    // Only this pointer swap occurs under loader lock. Hashing, allocation,
-    // logging and MinHook initialization wait for the first D3D call.
-    return write_memory(create_slot, &hook, sizeof(hook));
+    // Only these pointer swaps occur under loader lock. Hashing, allocation,
+    // logging and MinHook initialization wait for the first D3D or option call.
+    if (!write_memory(create_slot, &hook, sizeof(hook)))
+        return false;
+    window_slot = import_ordinal(game, "avs2-core.dll", window_query_ordinal);
+    if (window_slot) {
+        original_window_query = reinterpret_cast<WindowQuery>(*window_slot);
+        auto option_hook = &window_query;
+        if (!write_memory(window_slot, &option_hook, sizeof(option_hook))) {
+            write_memory(create_slot, &original_create, sizeof(original_create));
+            return false;
+        }
+    }
+    return true;
 }
 } // namespace gd
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {

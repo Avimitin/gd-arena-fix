@@ -1,0 +1,540 @@
+#include "model.h"
+#include <algorithm>
+#include <atomic>
+#include <limits>
+#include <stdexcept>
+#include <cwctype>
+
+namespace editor {
+namespace {
+struct Handle {
+    HANDLE value = INVALID_HANDLE_VALUE;
+    ~Handle() {
+        if (value != INVALID_HANDLE_VALUE)
+            CloseHandle(value);
+    }
+};
+[[noreturn]] void fail(const char* operation) {
+    throw std::runtime_error(std::string(operation) + " (Windows error " + std::to_string(GetLastError()) + ")");
+}
+std::wstring decode(const unsigned char* data, size_t size, UINT cp, DWORD flags = 0) {
+    if (!size)
+        return {};
+    int count = MultiByteToWideChar(cp, flags, reinterpret_cast<const char*>(data), int(size), nullptr, 0);
+    if (!count)
+        fail("Cannot decode configuration");
+    std::wstring result(count, 0);
+    MultiByteToWideChar(cp, flags, reinterpret_cast<const char*>(data), int(size), result.data(), count);
+    return result;
+}
+struct Line {
+    std::wstring text, ending;
+};
+std::vector<Line> lines(const std::wstring& text) {
+    std::vector<Line> result;
+    for (size_t start = 0; start < text.size();) {
+        size_t end = text.find_first_of(L"\r\n", start);
+        if (end == std::wstring::npos) {
+            result.push_back({text.substr(start), L""});
+            break;
+        }
+        size_t next = end + 1;
+        if (text[end] == L'\r' && next < text.size() && text[next] == L'\n')
+            ++next;
+        result.push_back({text.substr(start, end - start), text.substr(end, next - end)});
+        start = next;
+    }
+    return result;
+}
+std::optional<std::wstring> section(const std::wstring& line) {
+    auto s = trim(line);
+    if (s.size() >= 2 && s.front() == L'[' && s.back() == L']')
+        return lower(trim(s.substr(1, s.size() - 2)));
+    return {};
+}
+std::optional<std::pair<std::wstring, std::wstring>> key_value(const std::wstring& line) {
+    auto s = trim(line);
+    if (s.empty() || s[0] == L';')
+        return {};
+    auto eq = s.find(L'=');
+    if (eq == std::wstring::npos || !eq)
+        return {};
+    return std::pair(lower(trim(s.substr(0, eq))), trim(s.substr(eq + 1)));
+}
+bool consolidate(std::vector<Line>& data) {
+    std::map<std::wstring, bool> sections, keys;
+    bool managed = false, duplicate_section = false, changed = false;
+    for (auto& line : data) {
+        if (auto name = section(line.text)) {
+            managed = *name == L"display" || *name == L"outputs" || *name == L"output.main" ||
+                      *name == L"output.left" || *name == L"output.right" || *name == L"output.touch";
+            duplicate_section = managed && sections[*name];
+            sections[*name] = true;
+            keys.clear();
+            if (!duplicate_section)
+                continue;
+        }
+        if (!managed)
+            continue;
+        auto kv = key_value(line.text);
+        bool duplicate_key = kv && keys[kv->first];
+        if (kv)
+            keys[kv->first] = true;
+        if (duplicate_section || duplicate_key) {
+            line.text = L"; Ignored duplicate: " + line.text;
+            changed = true;
+        }
+    }
+    return changed;
+}
+void patch(std::vector<Line>& data, const Spec& spec, const std::wstring& value, const std::wstring& nl) {
+    size_t begin = data.size(), end = data.size();
+    for (size_t i = 0; i < data.size(); ++i) {
+        auto s = section(data[i].text);
+        if (!s)
+            continue;
+        if (begin != data.size()) {
+            end = i;
+            break;
+        }
+        if (*s == spec.section)
+            begin = i;
+    }
+    if (begin == data.size()) {
+        if (!data.empty() && data.back().ending.empty())
+            data.back().ending = nl;
+        data.push_back({L"[" + spec.section + L"]", nl});
+        data.push_back({spec.key + L"=" + value, nl});
+        return;
+    }
+    for (size_t i = begin + 1; i < end; ++i) {
+        auto kv = key_value(data[i].text);
+        if (kv && kv->first == lower(spec.key)) {
+            auto equal = data[i].text.find(L'=');
+            data[i].text = data[i].text.substr(0, equal + 1) + value;
+            return; // First matching section/key is the Windows profile contract.
+        }
+    }
+    if (end && data[end - 1].ending.empty())
+        data[end - 1].ending = nl;
+    data.insert(data.begin() + end, {spec.key + L"=" + value, nl});
+}
+std::vector<unsigned char> utf16(const std::wstring& s) {
+    std::vector<unsigned char> result{0xff, 0xfe};
+    for (wchar_t c : s) {
+        result.push_back(static_cast<unsigned char>(c));
+        result.push_back(static_cast<unsigned char>(c >> 8));
+    }
+    return result;
+}
+std::wstring unique_suffix() {
+    static std::atomic<unsigned> serial{};
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    wchar_t value[128]{};
+    swprintf_s(value, L"%04u%02u%02u-%02u%02u%02u-%03u-%lu-%u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
+               t.wSecond, t.wMilliseconds, GetCurrentProcessId(), ++serial);
+    return value;
+}
+void atomic_save(const Path& path, const Snapshot& expected, const std::vector<unsigned char>& bytes) {
+    if (!(read_file(path) == expected))
+        throw std::runtime_error("The file changed on disk. Reload or choose Save As.");
+    if (expected.exists && expected.bytes == bytes)
+        return;
+    Path temporary = path;
+    temporary += L".tmp-" + unique_suffix();
+    try {
+        {
+            Handle file{
+                CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr)};
+            if (file.value == INVALID_HANDLE_VALUE)
+                fail("Cannot create temporary configuration");
+            DWORD written = 0;
+            if (!WriteFile(file.value, bytes.data(), DWORD(bytes.size()), &written, nullptr) || written != bytes.size())
+                fail("Cannot write configuration");
+            if (!FlushFileBuffers(file.value))
+                fail("Cannot flush configuration");
+        }
+        if (!(read_file(path) == expected))
+            throw std::runtime_error("The file changed during Save. Reload before saving.");
+        if (expected.exists) {
+            Path backup = path;
+            backup += L".bak-" + unique_suffix();
+            if (!ReplaceFileW(path.c_str(), temporary.c_str(), backup.c_str(), 0, nullptr, nullptr))
+                fail("Cannot replace configuration; any recovery backup has been retained");
+        } else if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH)) {
+            fail("Cannot create configuration");
+        }
+    } catch (...) {
+        DeleteFileW(temporary.c_str()); // Only our uniquely created temporary file.
+        throw;
+    }
+}
+} // namespace
+std::wstring lower(std::wstring value) {
+    std::transform(value.begin(), value.end(), value.begin(), [](wchar_t c) { return wchar_t(towlower(c)); });
+    return value;
+}
+std::wstring trim(const std::wstring& value) {
+    auto first = value.find_first_not_of(L" \t\r\n");
+    if (first == std::wstring::npos)
+        return {};
+    return value.substr(first, value.find_last_not_of(L" \t\r\n") - first + 1);
+}
+std::wstring Spec::id() const {
+    return section + L"." + lower(key);
+}
+std::wstring Field::value() const {
+    return current.value_or(spec.fallback);
+}
+bool Field::changed() const {
+    return original != current;
+}
+bool number(const std::wstring& text, long long minimum, long long maximum, long long& result) {
+    if (text.empty() || text.size() > (minimum < 0 ? 11u : 10u))
+        return false;
+    size_t i = 0;
+    bool negative = text[0] == L'-';
+    if (negative || text[0] == L'+') {
+        if (minimum >= 0 || text.size() == 1)
+            return false;
+        ++i;
+    }
+    unsigned long long n = 0;
+    for (; i < text.size(); ++i) {
+        if (text[i] < L'0' || text[i] > L'9')
+            return false;
+        n = n * 10 + text[i] - L'0';
+        if (n > 4294967295ULL)
+            return false;
+    }
+    result = negative ? -static_cast<long long>(n) : static_cast<long long>(n);
+    return result >= minimum && result <= maximum;
+}
+bool selector_valid(const std::wstring& value) {
+    auto s = lower(value);
+    if (s == L"primary")
+        return true;
+    if (s.starts_with(L"\\\\?\\") && s.size() > 4)
+        return true;
+    const std::wstring prefix = L"\\\\.\\display";
+    if (!s.starts_with(prefix) || s.size() == prefix.size())
+        return false;
+    auto suffix = s.substr(prefix.size());
+    return suffix != L"0" &&
+           std::all_of(suffix.begin(), suffix.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; });
+}
+Snapshot read_file(const Path& path) {
+    Handle file{CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    if (file.value == INVALID_HANDLE_VALUE) {
+        auto error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+            return {};
+        fail("Cannot read configuration");
+    }
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file.value, &size))
+        fail("Cannot read configuration size");
+    if (size.QuadPart > 8 * 1024 * 1024)
+        throw std::runtime_error("Configuration exceeds the 8 MiB editor limit.");
+    Snapshot result{true, std::vector<unsigned char>(size_t(size.QuadPart))};
+    DWORD count = 0;
+    if (!ReadFile(file.value, result.bytes.data(), DWORD(result.bytes.size()), &count, nullptr) ||
+        count != result.bytes.size())
+        fail("Cannot read complete configuration");
+    return result;
+}
+Model Model::open(const Path& file) {
+    Model model;
+    model.path = std::filesystem::absolute(file);
+    model.loaded = read_file(model.path);
+    const auto& b = model.loaded.bytes;
+    if (b.size() >= 2 && ((b[0] == 0xff && b[1] == 0xfe) || (b[0] == 0xfe && b[1] == 0xff))) {
+        if (b.size() % 2)
+            throw std::runtime_error("Truncated UTF-16 configuration.");
+        bool little = b[0] == 0xff;
+        for (size_t i = 2; i < b.size(); i += 2)
+            model.text_ += wchar_t(little ? (b[i] | unsigned(b[i + 1]) << 8) : (unsigned(b[i]) << 8 | b[i + 1]));
+        model.encoding_ = little ? Encoding::Utf16 : Encoding::Convert;
+    } else if (b.size() >= 3 && b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf) {
+        model.text_ = decode(b.data() + 3, b.size() - 3, CP_UTF8, MB_ERR_INVALID_CHARS);
+        model.encoding_ = Encoding::Convert;
+    } else {
+        bool non_ascii = std::any_of(b.begin(), b.end(), [](auto c) { return c >= 128; });
+        if (non_ascii && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, reinterpret_cast<const char*>(b.data()),
+                                             int(b.size()), nullptr, 0)) {
+            model.text_ = decode(b.data(), b.size(), CP_UTF8, MB_ERR_INVALID_CHARS);
+            model.encoding_ = Encoding::Convert;
+        } else
+            model.text_ = decode(b.data(), b.size(), CP_ACP);
+    }
+    if (model.text_.find(L'\0') != std::wstring::npos)
+        throw std::runtime_error("Configuration contains a NUL character.");
+    if (model.encoding_ == Encoding::Convert)
+        model.encoding_warning = L"Save will convert this file to UTF-16 LE for game compatibility.";
+    auto data = lines(model.text_);
+    for (const auto& line : data)
+        if (!line.ending.empty()) {
+            model.newline_ = line.ending;
+            break;
+        }
+    model.parse();
+    if (!model.loaded.exists)
+        model.seed();
+    return model;
+}
+void Model::parse() {
+    auto add = [&](const wchar_t* section_name, const wchar_t* key, const wchar_t* fallback) {
+        Spec spec{section_name, key, fallback};
+        order_.push_back(spec.id());
+        fields.emplace(spec.id(), Field{spec, {}, {}});
+    };
+    for (auto [key, value] : {std::pair{L"Width", L"1920"},
+                              {L"Height", L"1080"},
+                              {L"Refresh", L"60"},
+                              {L"AnimationTiming", L"0"},
+                              {L"NoteSmoothing", L"1"},
+                              {L"Diagnostics", L"0"},
+                              {L"DisableLive2D", L"1"},
+                              {L"DisableSideCompositing", L"1"}})
+        add(L"display", key, value);
+    add(L"outputs", L"Enabled", L"0");
+    add(L"outputs", L"MissingMonitor", L"disable");
+    for (auto role : {L"main", L"left", L"right", L"touch"}) {
+        auto s = L"output." + std::wstring(role);
+        for (auto [key, value] : {std::pair{L"Enabled", L"0"},
+                                  {L"Monitor", L""},
+                                  {L"X", L"0"},
+                                  {L"Y", L"0"},
+                                  {L"Width", L"0"},
+                                  {L"Height", L"0"},
+                                  {L"Fit", L"contain"}})
+            add(s.c_str(), key, value);
+        if (s == L"output.left" || s == L"output.right")
+            add(s.c_str(), L"RenderLive2D", L"1");
+    }
+    std::map<std::wstring, bool> seen;
+    std::wstring current;
+    bool first = false;
+    for (const auto& line : lines(text_)) {
+        if (auto s = section(line.text)) {
+            current = *s;
+            first = !seen[current];
+            seen[current] = true;
+            continue;
+        }
+        if (!first)
+            continue;
+        auto kv = key_value(line.text);
+        if (!kv)
+            continue;
+        auto field = fields.find(current + L"." + kv->first);
+        if (field != fields.end() && !field->second.current)
+            field->second.original = field->second.current = kv->second;
+    }
+}
+void Model::seed() {
+    restore_rendering();
+    set(L"outputs.enabled", L"1");
+    set(L"outputs.missingmonitor", L"disable");
+    for (auto role : {L"main", L"left", L"right", L"touch"}) {
+        auto s = L"output." + std::wstring(role) + L".";
+        set(s + L"enabled", std::wstring(role) == L"main" ? L"1" : L"0");
+        set(s + L"monitor", L"primary");
+        for (auto key : {L"x", L"y", L"width", L"height"})
+            set(s + key, L"0");
+        set(s + L"fit", L"contain");
+    }
+    for (auto& [id, field] : fields) {
+        if (!field.current)
+            field.current = field.spec.fallback;
+        field.original = field.current;
+    }
+}
+std::wstring Model::get(const std::wstring& id) const {
+    return fields.at(lower(id)).value();
+}
+bool Model::on(const std::wstring& id) const {
+    return get(id) == L"1";
+}
+void Model::set(const std::wstring& id, const std::wstring& value) {
+    auto& f = fields.at(lower(id));
+    // Reverting an absent key to its fallback must not insert it.
+    if (!f.original && value == f.spec.fallback)
+        f.current.reset();
+    else
+        f.current = value;
+}
+bool Model::dirty() const {
+    return std::any_of(fields.begin(), fields.end(), [](const auto& p) { return p.second.changed(); });
+}
+void Model::restore_rendering() {
+    for (auto [key, value] : {std::pair{L"width", L"3840"},
+                              {L"height", L"2160"},
+                              {L"refresh", L"60"},
+                              {L"animationtiming", L"0"},
+                              {L"notesmoothing", L"0"},
+                              {L"diagnostics", L"0"},
+                              {L"disablelive2d", L"0"},
+                              {L"disablesidecompositing", L"0"}})
+        set(L"display." + std::wstring(key), value);
+    set(L"output.left.renderlive2d", L"1");
+    set(L"output.right.renderlive2d", L"1");
+}
+std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
+    std::vector<Issue> result;
+    auto issue = [&](const std::wstring& id, const std::wstring& message, bool error = true) {
+        result.push_back({id, message, error});
+    };
+    auto integer = [&](const std::wstring& id, long long lo, long long hi, bool error = true) {
+        long long n = 0;
+        if (!number(get(id), lo, hi, n)) {
+            issue(id, id + L": enter " + std::to_wstring(lo) + L" to " + std::to_wstring(hi) + L".", error);
+            return false;
+        }
+        return true;
+    };
+    auto boolean = [&](const std::wstring& id, bool error = true) {
+        if (get(id) != L"0" && get(id) != L"1")
+            issue(id, id + L": choose on or off.", error);
+    };
+    auto choice = [&](const std::wstring& id, const wchar_t* a, const wchar_t* b, bool error = true) {
+        auto value = lower(get(id));
+        if (value != a && value != b)
+            issue(id, id + L": choose a valid option.", error);
+    };
+    auto w = get(L"display.width"), h = get(L"display.height");
+    long long width = 0, height = 0;
+    if (!number(w, 0, UINT32_MAX, width) || !number(h, 0, UINT32_MAX, height) ||
+        !((width == 1280 && height == 720) || (width == 1920 && height == 1080) || (width == 2560 && height == 1440) ||
+          (width == 3840 && height == 2160)))
+        issue(L"display.width", L"Choose a supported Main render resolution.");
+    integer(L"display.refresh", 60, UINT32_MAX);
+    integer(L"display.animationtiming", 0, 2);
+    for (auto key : {L"notesmoothing", L"diagnostics"})
+        boolean(L"display." + std::wstring(key));
+    for (auto key : {L"disablelive2d", L"disablesidecompositing"})
+        boolean(L"display." + std::wstring(key), !on(L"outputs.enabled"));
+    boolean(L"outputs.enabled");
+    choice(L"outputs.missingmonitor", L"disable", L"primary", on(L"outputs.enabled"));
+    for (auto role : {L"main", L"left", L"right", L"touch"}) {
+        auto prefix = L"output." + std::wstring(role) + L".";
+        bool active = on(L"outputs.enabled") && on(prefix + L"enabled");
+        boolean(prefix + L"enabled", on(L"outputs.enabled") || fields.at(prefix + L"enabled").changed());
+        for (auto key : {L"x", L"y", L"width", L"height", L"monitor", L"fit", L"renderlive2d"}) {
+            auto id = prefix + key;
+            auto found = fields.find(id);
+            if (found == fields.end() || (!active && !found->second.current))
+                continue;
+            bool error = active || found->second.changed();
+            if (std::wstring(key) == L"x" || std::wstring(key) == L"y")
+                integer(id, -65536, 65536, error);
+            else if (std::wstring(key) == L"width" || std::wstring(key) == L"height")
+                integer(id, 0, 16384, error);
+            else if (std::wstring(key) == L"fit")
+                choice(id, L"contain", L"stretch", error);
+            else if (std::wstring(key) == L"renderlive2d")
+                boolean(id, error);
+            else if (!selector_valid(get(id)))
+                issue(id, L"Choose a monitor for " + std::wstring(role) + L".", error);
+        }
+        long long rw = 0, rh = 0;
+        if ((active || fields.at(prefix + L"width").changed() || fields.at(prefix + L"height").changed()) &&
+            number(get(prefix + L"width"), 0, 16384, rw) && number(get(prefix + L"height"), 0, 16384, rh) &&
+            ((rw == 0) != (rh == 0)))
+            issue(prefix + L"width", L"Use two positive dimensions, or Full monitor.");
+        if (active && selector_valid(get(prefix + L"monitor")) && !match_monitor(displays, get(prefix + L"monitor")))
+            issue(prefix + L"monitor",
+                  std::wstring(role) + L": monitor unavailable; " +
+                      (lower(get(L"outputs.missingmonitor")) == L"primary" ? L"primary fallback selected."
+                                                                           : L"output will remain off."),
+                  false);
+    }
+    return result;
+}
+std::vector<unsigned char> Model::serialize() const {
+    auto data = lines(text_);
+    // The routing parser rejects duplicate keys. Preserve ignored entries as
+    // comments without activating keys from a later duplicate section.
+    bool duplicates = consolidate(data);
+    if (loaded.exists && !dirty() && !duplicates && encoding_ != Encoding::Convert)
+        return loaded.bytes;
+    for (const auto& id : order_) {
+        const auto& f = fields.at(id);
+        if (f.current && (f.changed() || !loaded.exists))
+            patch(data, f.spec, *f.current, newline_);
+    }
+    std::wstring text;
+    for (const auto& line : data)
+        text += line.text + line.ending;
+    if (encoding_ != Encoding::Ansi)
+        return utf16(text);
+    BOOL replacement = FALSE;
+    int size = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, text.data(), int(text.size()), nullptr, 0, nullptr,
+                                   &replacement);
+    // UTF-8 system ACP does not accept these flags or lpUsedDefaultChar.
+    if (GetACP() == CP_UTF8) {
+        size = WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
+        replacement = FALSE;
+    }
+    if ((!size && !text.empty()) || replacement)
+        return utf16(text);
+    std::vector<unsigned char> bytes(size);
+    WideCharToMultiByte(CP_ACP, GetACP() == CP_UTF8 ? 0 : WC_NO_BEST_FIT_CHARS, text.data(), int(text.size()),
+                        reinterpret_cast<char*>(bytes.data()), size, nullptr,
+                        GetACP() == CP_UTF8 ? nullptr : &replacement);
+    return bytes;
+}
+void Model::save(const Path& destination, const Snapshot& expected) {
+    for (const auto& issue : validate())
+        if (issue.error)
+            throw std::runtime_error("Correct the invalid settings before saving.");
+    atomic_save(destination, expected, serialize());
+    *this = open(destination);
+}
+std::wstring Monitor::selector() const {
+    return target.empty() ? device : target;
+}
+const Monitor* match_monitor(const std::vector<Monitor>& list, const std::wstring& selector) {
+    for (const auto& m : list)
+        if ((lower(selector) == L"primary" && m.primary) || lower(selector) == lower(m.device) ||
+            (!m.target.empty() && lower(selector) == lower(m.target)))
+            return &m;
+    return nullptr;
+}
+std::vector<Monitor> monitors() {
+    std::vector<Monitor> result;
+    EnumDisplayMonitors(
+        nullptr, nullptr,
+        [](HMONITOR handle, HDC, LPRECT, LPARAM data) -> BOOL {
+            MONITORINFOEXW info{};
+            info.cbSize = sizeof(info);
+            if (!GetMonitorInfoW(handle, &info))
+                return TRUE;
+            Monitor m{info.szDevice, L"", info.szDevice, info.rcMonitor, (info.dwFlags & MONITORINFOF_PRIMARY) != 0};
+            DISPLAY_DEVICEW device{};
+            device.cb = sizeof(device);
+            if (EnumDisplayDevicesW(info.szDevice, 0, &device, EDD_GET_DEVICE_INTERFACE_NAME)) {
+                m.target = device.DeviceID;
+                m.name = device.DeviceString;
+            }
+            reinterpret_cast<std::vector<Monitor>*>(data)->push_back(m);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&result));
+    std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) { return a.device < b.device; });
+    return result;
+}
+std::vector<std::wstring> environment_overrides() {
+    std::vector<std::wstring> result;
+    auto block = GetEnvironmentStringsW();
+    if (!block)
+        return result;
+    for (auto p = block; *p; p += wcslen(p) + 1)
+        if (lower(p).starts_with(L"gdmod_"))
+            result.emplace_back(p);
+    FreeEnvironmentStringsW(block);
+    return result;
+}
+} // namespace editor
