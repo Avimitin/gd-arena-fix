@@ -82,7 +82,7 @@ void initialize() {
             at(routing_profile.window_literal), at(routing_profile.window_topology_return),
             at(routing_profile.window_style_return));
     }
-    log("gd-arena-fix 0.1.11: %ux%u @ %u Hz; native main rendering", config.width, config.height, config.refresh);
+    log("gd-arena-fix 0.1.12: %ux%u @ %u Hz; native main rendering", config.width, config.height, config.refresh);
     set_transaction_hooks(std::move(extra_hooks));
     install_timing_and_present();
     if (routing::requested()) {

@@ -2,11 +2,10 @@
 from pathlib import Path
 import argparse
 import hashlib
-import shutil
 import zipfile
 
 NAME = "gd-arena-fix"
-VERSION = "0.1.11"
+VERSION = "0.1.12"
 root = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output-dir", type=Path, default=root,
@@ -34,14 +33,6 @@ for notice in (root / "LICENSE", root / "third_party/minhook/LICENSE.txt"):
         raise RuntimeError(f"Rebuild the DLL: embedded notice missing: {notice.relative_to(root)}")
 expected_hashes = {name: hashlib.sha256(path.read_bytes()).hexdigest()
                    for name, path in payload.items()}
-# Publish the same three files individually and in the ZIP. The INI always
-# comes from the checked-in defaults, never a machine's active configuration.
-for name, path in payload.items():
-    destination = output / name
-    if destination != path.resolve():
-        shutil.copyfile(path, destination)
-    if hashlib.sha256(destination.read_bytes()).hexdigest() != expected_hashes[name]:
-        raise RuntimeError(f"Standalone checksum mismatch: {name}")
 binary_archive = output / f"{NAME}-{VERSION}-binary.zip"
 with zipfile.ZipFile(binary_archive, "w", zipfile.ZIP_DEFLATED) as archive:
     for name, path in payload.items():
@@ -61,7 +52,6 @@ with zipfile.ZipFile(binary_archive) as archive:
 digest = hashlib.sha256(binary_archive.read_bytes()).hexdigest()
 print(f"{binary_archive.name}: {binary_archive.stat().st_size:,} bytes, SHA256 {digest}")
 (output / "SHA256SUMS.txt").write_text(
-    f"{digest}  {binary_archive.name}\n" + "".join(
-        f"{expected_hashes[name]}  {name}\n" for name in sorted(payload)), encoding="utf-8")
+    f"{digest}  {binary_archive.name}\n", encoding="utf-8")
 for name in sorted(payload):
     print(f"  {name}")

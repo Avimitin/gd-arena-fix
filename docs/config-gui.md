@@ -10,9 +10,8 @@ To edit a different file:
 .\gd-arena-config.exe --config "D:\path with spaces\gd-arena-fix.ini"
 ```
 
-`-ConfigPath` is also accepted for compatibility with the former launcher.
-The old PowerShell editor remains in the source tree for reference, but the
-binary ZIP ships only the DLL, default INI and native editor executable.
+The native editor is the only configuration frontend. The binary ZIP ships
+only the DLL, default INI and native editor executable.
 
 ## Setup
 

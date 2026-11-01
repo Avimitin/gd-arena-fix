@@ -36,7 +36,7 @@ The mod changes memory only; the original game DLL stays intact.
 2. Extract the archive contents into your game's
    `contents\modules` directory, keeping the files together:
    `gd-arena-fix.dll`, `gd-arena-fix.ini` and `gd-arena-config.exe`.
-   These three files are also available individually on the release page.
+   The release provides these three files together in one ZIP.
    Keep your existing INI when upgrading unless you want to restore defaults.
 3. Append this argument to your existing spice2x launch command, keeping your
    other arguments and DLL hooks:

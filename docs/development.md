@@ -12,8 +12,8 @@ Run `ctest --test-dir build --output-on-failure` for model and runtime checks.
 The `config-editor` test covers INI compatibility and file safety. In an
 interactive Windows session, run `dist\gd-arena-config.exe --test-ui
 build\native-ui-check` for actual-control checks and screenshots. See
-[config-gui.md](config-gui.md) for details. The former PowerShell implementation
-and its test script remain reference sources and are not shipped in the ZIP.
+[config-gui.md](config-gui.md) for details. The native C++ editor is the only
+configuration frontend in the source tree and release package.
 
 ## Build
 

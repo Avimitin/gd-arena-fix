@@ -69,7 +69,3 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             artifacts/gd-arena-fix-*-binary.zip
-            artifacts/gd-arena-fix.ini
-            artifacts/gd-arena-fix.dll
-            artifacts/gd-arena-config.exe
-            artifacts/SHA256SUMS.txt
