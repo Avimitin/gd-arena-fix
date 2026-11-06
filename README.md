@@ -22,9 +22,10 @@ A GITADORA Delta display and frame-rate mod loaded through spice2x.
   characters and side compositing copies automatically.
 - Standalone native C++ configuration editor (`gd-arena-config.exe`) with
   Main, Left, Right, Touch and General tabs. No PowerShell dependency.
-- Physical output routing on by default: the game's main, left, right and touch
-  outputs can be presented in independent borderless windows on any monitors and
-  rectangles you choose. Switch `[outputs] Enabled=0` for legacy presentation;
+- Physical output routing on by default: main, left, right and touch can each
+  use a borderless window or exclusive fullscreen on a chosen monitor. Enable
+  any subset for one-, two-, three- or four-monitor layouts; exclusive outputs
+  each need a separate monitor. Switch `[outputs] Enabled=0` for legacy presentation;
   see [docs/output-routing.md](docs/output-routing.md).
 
 The mod changes memory only; the original game DLL stays intact.
@@ -120,7 +121,7 @@ Diagnostics=0
 | --- | --- | --- |
 | `Width` | `3840` | Game default: the main-screen render width and, in legacy mode, output width. Use one of the resolution pairs below. In routed mode this is the main source resolution; destination rectangles scale that image separately. `1920`/`2560`/`1280` reduce GPU work. |
 | `Height` | `2160` | Game default: the main-screen render height and, in legacy mode, output height. Use one of the resolution pairs below. |
-| `Refresh` | `60` | Game default: the rate the game's timing is built for. Requested display rate in Hz, at least `60`. Above `60`, enables high-refresh timing fixes. Fullscreen requires display support; in windowed mode match the desktop rate. The physical refresh rate still comes from Windows. In routed mode the Windows desktop refresh controls scanout on each monitor. Actual FPS depends on hardware and spice2x settings. |
+| `Refresh` | `60` | Game timing rate in Hz, at least `60`. Above `60`, enables high-refresh timing fixes. Borderless scanout follows the desktop; exclusive routes have their own `Refresh` setting and require a supported display mode. Match game timing to the cadence output's refresh. Actual FPS depends on hardware and spice2x settings. |
 | `DisableLive2D` | `0` | **Legacy presentation only.** `1` disables the optional left/right cabinet characters in the game's own windows. Ignored while output routing is on; use `RenderLive2D` on the left/right routes instead. `0` is the game default. |
 | `DisableSideCompositing` | `0` | **Legacy presentation only.** `1` skips video/effect compositing for the game's left/right windows and also disables their optional characters. Ignored while output routing is on. `0` is the game default. |
 | `AnimationTiming` | `0` | Game default: original timing. Above 60 Hz: `0` leaves the game's original animation speed unchanged; `1` corrects supported animation and sprite-effect speed; `2` also smooths supported movement and fades. Sprite artwork retains its original frame count. |
@@ -137,9 +138,11 @@ file in memory (nothing is written until **Save**).
 
 ### Physical output routing (on by default)
 
-The packaged INI presents the main output on the primary display and keeps the
-left, right and touch outputs off. Each `[output.*]` section ships with a
-complete `Monitor`/geometry seed, so setting `Enabled=1` works immediately.
+The packaged INI presents Main in exclusive fullscreen on the primary display,
+using that monitor's current size and refresh, and keeps Left, Right and Touch
+off. All four routes default to exclusive fullscreen in new configurations;
+choose a separate monitor before enabling another output. Existing saved modes
+are preserved, and older files without `Mode` retain borderless presentation.
 Set `[outputs] Enabled=0` to use the game's own windows (legacy presentation);
 the `[display]` values then apply exactly as before. Routed mode requires a
 windowed game device, ignores `DisableLive2D`/`DisableSideCompositing`, and
@@ -155,6 +158,8 @@ MissingMonitor=disable
 [output.main]
 Enabled=1
 Monitor=primary
+Mode=exclusive
+Refresh=0
 X=0
 Y=0
 Width=0

@@ -482,15 +482,15 @@ static HRESULT STDMETHODCALLTYPE get_chain(IDirect3DDevice9Ex* object, UINT inde
     }
     return hr;
 }
-// Routed mode presents every visible output from mod-owned borderless windows,
-// which requires a windowed device: D3D9 cannot create additional swapchains on
-// an exclusive-fullscreen device. Legacy mode is untouched.
+// The hidden game device retains four windowed logical sources. Borderless
+// destinations use its additional swapchains; exclusive destinations use
+// separate native devices. Legacy mode is untouched.
 static void force_windowed_presentation(D3DPRESENT_PARAMETERS* parameters, const char* where) {
     if (!parameters || !routing::requested() || parameters->Windowed)
         return;
     parameters->Windowed = TRUE;
     parameters->FullScreen_RefreshRateInHz = 0;
-    log("Routed mode forces windowed presentation at %s; the desktop governs scanout", where);
+    log("Routed mode forces the hidden source device windowed at %s; destinations own scanout", where);
 }
 struct MainParameters {
     D3DPRESENT_PARAMETERS* pp;

@@ -103,7 +103,22 @@ try:
     def check_controls(image, stage):
         for c in controls:
             if visible(c["hwnd"]) and c["cls"] in ("ComboBox", "Button"):
-                ink(image, rect(c["hwnd"]), f"{stage}: {c['cls']} {c['id']} {c['text']}",
+                region = rect(c["hwnd"])
+                ancestor_window = parent_of(c["hwnd"])
+                clipped = False
+                while ancestor_window:
+                    ax, ay, ar, ab = rect(ancestor_window)
+                    if region[0] < ax or region[1] < ay or region[2] > ar or region[3] > ab:
+                        clipped = True
+                        break
+                    if ancestor_window == hwnd:
+                        break
+                    ancestor_window = parent_of(ancestor_window)
+                # IsWindowVisible includes controls clipped below a scrollable
+                # page. Those are checked after scrolling them into view below.
+                if clipped:
+                    continue
+                ink(image, region, f"{stage}: {c['cls']} {c['id']} {c['text']}",
                     100 if enabled(c["hwnd"]) else 180)
         for i in range(2):
             r = W.RECT()
@@ -111,6 +126,33 @@ try:
             ink(image, (r.left, r.top, r.right, r.bottom), f"{stage}: menu {i}")
     initial = capture("first-launch")
     check_controls(initial, "launch without hover")
+    def choices(control):
+        result = []
+        for index in range(send(control, 0x146, 0, 0)):  # CB_GETCOUNT
+            buffer = C.create_unicode_buffer(1024)
+            send(control, 0x148, index, C.cast(buffer, C.c_void_p).value)  # CB_GETLBTEXT
+            result.append(buffer.value)
+        return result
+    presentation = next(c for c in controls if c["cls"] == "ComboBox" and visible(c["hwnd"])
+                        and "Exclusive fullscreen" in choices(c["hwnd"]))
+    original_presentation = send(presentation["hwnd"], 0x147, 0, 0)  # CB_GETCURSEL
+    assert original_presentation == 1, "New configurations must default to exclusive fullscreen"
+    send(presentation["hwnd"], 0x14E, 0, 0)
+    send(hwnd, 0x111, presentation["id"] | (1 << 16), presentation["hwnd"])
+    time.sleep(0.2)
+    edit_states = {c["hwnd"]: bool(enabled(c["hwnd"])) for c in controls
+                   if c["cls"] == "Edit" and visible(c["hwnd"])}
+    send(presentation["hwnd"], 0x14E, 1, 0)
+    send(hwnd, 0x111, presentation["id"] | (1 << 16), presentation["hwnd"])
+    time.sleep(0.2)
+    assert sum(not was and bool(enabled(control)) for control, was in edit_states.items()) == 1, \
+        "Exclusive mode must enable display refresh"
+    assert sum(was and not enabled(control) for control, was in edit_states.items()) == 2, \
+        "Exclusive mode must disable X and Y"
+    check_controls(capture("exclusive-mode"), "exclusive mode")
+    send(presentation["hwnd"], 0x14E, original_presentation, 0)
+    send(hwnd, 0x111, presentation["id"] | (1 << 16), presentation["hwnd"])
+    time.sleep(0.2)
     # Compare the naturally painted interface against a complete repaint.
     redraw(hwnd, None, None, 0x1 | 0x4 | 0x80 | 0x100 | 0x400)
     time.sleep(0.25)
@@ -167,6 +209,9 @@ try:
     time.sleep(0.25)
     bounds = rect(hwnd)
     check_controls(capture("resized"), "resized")
+    send(page["hwnd"], 0x115, 7, 0)  # WM_VSCROLL / SB_BOTTOM
+    time.sleep(0.2)
+    check_controls(capture("scrolled-bottom"), "scrolled bottom")
     report = "\n".join(checks + failures) + "\n"
     (artifacts / "paint-results.txt").write_text(report, encoding="utf-8")
     assert not failures, "\n".join(failures)

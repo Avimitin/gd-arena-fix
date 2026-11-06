@@ -193,8 +193,8 @@ class App {
                 y += 38;
                 label(i, L"Refresh rate", 20, y);
                 add(i, Kind::Edit, L"", 174, y, 90, 26, L"display.refresh", {}, 0,
-                    L"Game default: 60 Hz. Controls game timing; Windows controls the physical refresh of custom "
-                    L"outputs.");
+                    L"Game default: 60 Hz. Controls game timing. Exclusive outputs have their own display refresh "
+                    L"setting below; borderless outputs follow the desktop.");
                 label(i, L"Hz", 274, y, 30);
                 y += 38;
                 row_combo(i, L"Animation timing", L"display.animationtiming", y,
@@ -214,8 +214,21 @@ class App {
             y += 38;
             row_combo(i, L"Monitor", prefix + L"monitor", y, {});
             y += 38;
-            row_combo(i, L"Placement", prefix + L"placement", y,
-                      {{L"Full monitor", L"full"}, {L"Custom rectangle", L"custom"}});
+            row_combo(i, L"Presentation", prefix + L"mode", y,
+                      {{L"Borderless window", L"borderless"}, {L"Exclusive fullscreen", L"exclusive"}},
+                      L"Exclusive fullscreen claims only this monitor. Each enabled exclusive output needs a "
+                      L"different monitor. Changes apply after restart.");
+            y += 38;
+            label(i, L"Display refresh", 20, y);
+            add(i, Kind::Edit, L"", 174, y, 90, 26, prefix + L"refresh", {}, 0,
+                L"Exclusive display refresh in Hz. 0 uses the current desktop refresh. The selected monitor must "
+                L"support this rate at the output size. Game timing is configured separately.");
+            label(i, L"Hz (0 = desktop)", 274, y, 260);
+            y += 38;
+            row_combo(i, L"Output size", prefix + L"placement", y,
+                      {{L"Current monitor size", L"full"}, {L"Custom size", L"custom"}},
+                      L"For exclusive fullscreen, custom size selects a supported display mode. For borderless, "
+                      L"it sets the window size.");
             y += 38;
             label(i, L"Position", 20, y);
             label(i, L"X", 174, y, 20);
@@ -358,8 +371,13 @@ class App {
             bool enabled = true, visible = true;
             if (c->field.starts_with(L"output.")) {
                 enabled = custom;
+                auto prefix = c->field.substr(0, c->field.rfind(L'.') + 1);
+                const bool exclusive = lower(model.get(prefix + L"mode")) == L"exclusive";
+                if (c->field.ends_with(L".x") || c->field.ends_with(L".y"))
+                    enabled = custom && !exclusive;
+                if (c->field.ends_with(L".refresh"))
+                    enabled = custom && exclusive;
                 if (c->field.ends_with(L".width") || c->field.ends_with(L".height")) {
-                    auto prefix = c->field.substr(0, c->field.rfind(L'.') + 1);
                     auto* placement = find(prefix + L"placement");
                     enabled = custom && placement && value(*placement) != L"full";
                 }
@@ -605,6 +623,21 @@ class App {
             fill(*find(prefix + L"width"));
             fill(*find(prefix + L"height"));
             populating = false;
+        } else if (c.field.ends_with(L".mode")) {
+            model.set(c.field, selected);
+            if (selected == L"exclusive") {
+                auto prefix = c.field.substr(0, c.field.rfind(L'.') + 1);
+                model.set(prefix + L"x", L"0");
+                model.set(prefix + L"y", L"0");
+                // Switching from a window rectangle to fullscreen starts with
+                // the monitor's supported current size, not a tiny rectangle.
+                model.set(prefix + L"width", L"0");
+                model.set(prefix + L"height", L"0");
+                populating = true;
+                for (auto key : {L"x", L"y", L"width", L"height", L"placement"})
+                    fill(*find(prefix + key));
+                populating = false;
+            }
         } else
             model.set(c.field, selected);
         state();

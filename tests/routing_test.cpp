@@ -2,6 +2,7 @@
 #include "../src/routing.h"
 #include "../src/routing_input.h"
 #include "../src/routing_present.h"
+#include "../src/routing_exclusive.h"
 #include <cstdio>
 #include <stdexcept>
 #include <string>
@@ -60,6 +61,30 @@ void expect_rejected(const wchar_t* section, const wchar_t* key, const wchar_t* 
     check(!error.empty(), "rejected configuration explains itself");
 }
 void parse_test() {
+    {
+        File file{temporary_ini()};
+        write_value(file.path, L"outputs", L"Enabled", L"1");
+        write_value(file.path, L"output.main", L"Enabled", L"1");
+        write_value(file.path, L"output.main", L"Monitor", L"primary");
+        write_value(file.path, L"output.main", L"Mode", L"exclusive");
+        write_value(file.path, L"output.main", L"Refresh", L"144");
+        gd::routing::Config config;
+        std::string error;
+        check(gd::routing::parse_config(file.path.c_str(), config, error), "exclusive config parses");
+        check(config.routes[0].mode == gd::routing::OutputMode::Exclusive && config.routes[0].refresh == 144,
+              "exclusive display refresh is independent of game timing");
+        write_value(file.path, L"output.main", L"X", L"1");
+        check(!gd::routing::parse_config(file.path.c_str(), config, error), "exclusive rejects offsets");
+        write_value(file.path, L"output.main", L"X", L"0");
+        write_value(file.path, L"output.main", L"Refresh", L"1001");
+        check(!gd::routing::parse_config(file.path.c_str(), config, error), "exclusive rejects invalid refresh");
+        write_value(file.path, L"output.main", L"Mode", L"borderless");
+        check(gd::routing::parse_config(file.path.c_str(), config, error), "borderless refresh key is inert");
+        write_value(file.path, L"output.main", L"Mode", L"fullscreen-ish");
+        check(!gd::routing::parse_config(file.path.c_str(), config, error), "unknown mode rejected");
+        write_value(file.path, L"output.main", L"Enabled", L"0");
+        check(gd::routing::parse_config(file.path.c_str(), config, error), "disabled exclusive keys inert");
+    }
     {
         File file{temporary_ini()};
         gd::routing::Config config;
@@ -390,6 +415,57 @@ gd::routing::Config single(const wchar_t* selector, int x, int y, unsigned width
     return config;
 }
 void resolve_test() {
+    {
+        using namespace gd::routing;
+        std::vector<MonitorInfo> inventory;
+        for (unsigned i = 0; i < 4; ++i)
+            inventory.push_back(make_monitor((L"\\\\.\\DISPLAY" + std::to_wstring(i + 1)).c_str(), L"", int(i) * 1920,
+                                             0, int(i + 1) * 1920, 1080, i == 0));
+        // Every subset, including main-off and all-off; assignments deliberately
+        // reverse monitor order so role index cannot stand in for adapter index.
+        for (unsigned mask = 0; mask < 16; ++mask) {
+            gd::routing::Config config;
+            config.enabled = true;
+            unsigned expected = 0;
+            for (unsigned role = 0; role < 4; ++role) {
+                auto& route = config.routes[role];
+                route.enabled = (mask & (1u << role)) != 0;
+                route.monitor = inventory[3 - role].device;
+                route.mode = OutputMode::Exclusive;
+                route.refresh = 120;
+                expected += route.enabled;
+            }
+            Resolution resolution;
+            resolve(config, inventory, resolution);
+            check(resolution.routed_count() == expected, "all exclusive output subsets supported");
+            for (unsigned role = 0; role < 4; ++role)
+                if (resolution.routed[role])
+                    check(resolution.monitor[role].device == inventory[3 - role].device &&
+                              resolution.placement[role].mode == OutputMode::Exclusive &&
+                              resolution.placement[role].refresh == 120,
+                          "exclusive assignment follows identity");
+        }
+        gd::routing::Config config;
+        config.enabled = true;
+        config.routes[0] = {true, L"primary"};
+        config.routes[0].mode = OutputMode::Exclusive;
+        config.routes[3] = {true, inventory[0].device};
+        Resolution resolution;
+        resolve(config, inventory, resolution);
+        check(!resolution.routed[0] && !resolution.routed[3] && resolution.issues[0] == RouteIssue::ExclusiveConflict,
+              "exclusive and borderless cannot share head");
+        config.routes[3].monitor = L"\\\\.\\DISPLAY99";
+        config.missing_monitor_primary = true;
+        resolve(config, inventory, resolution);
+        check(resolution.routed_count() == 0, "primary fallback cannot steal an exclusive head");
+        config.missing_monitor_primary = false;
+        resolve(config, inventory, resolution);
+        check(resolution.routed_count() == 1 && resolution.routed[0], "missing route leaves valid exclusive head live");
+        config.routes[3].monitor = inventory[1].device;
+        inventory[1].desktop = inventory[0].desktop;
+        resolve(config, inventory, resolution);
+        check(resolution.routed_count() == 0, "clone surfaces cannot host independent exclusive routes");
+    }
     using gd::routing::RouteIssue;
     check(gd::routing::role_count == 4, "four roles");
     const gd::routing::MonitorInfo primary =
@@ -872,6 +948,172 @@ void fill_source(IDirect3DDevice9Ex* device, Source& source, IDirect3DSurface9* 
     check(SUCCEEDED(device->Clear(0, nullptr, D3DCLEAR_TARGET, source.color, 1.0f, 0)), "clear source");
     check(SUCCEEDED(device->SetRenderTarget(0, previous)), "restore render target");
 }
+// Opt-in: changes real display ownership briefly. Not part of unattended CTest.
+void exclusive_d3d_test() {
+    using namespace gd::routing;
+    using namespace gd::routing::detail;
+    using Microsoft::WRL::ComPtr;
+    const auto inventory = enumerate_monitors();
+    check(!inventory.empty(), "exclusive test requires an attached monitor");
+    const ScopedDpiAwareness dpi;
+    HWND host = CreateWindowExW(0, L"STATIC", L"exclusive source", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr,
+                                GetModuleHandleW(nullptr), nullptr);
+    check(host != nullptr, "exclusive source window");
+    struct Cleanup {
+        HWND window;
+        ~Cleanup() {
+            gd::routing::detail::release();
+            DestroyWindow(window);
+        }
+    } cleanup{host};
+    ComPtr<IDirect3D9Ex> factory;
+    check(SUCCEEDED(Direct3DCreate9Ex(D3D_SDK_VERSION, &factory)), "exclusive fixture factory");
+    D3DPRESENT_PARAMETERS pp{};
+    pp.Windowed = TRUE;
+    pp.hDeviceWindow = host;
+    pp.BackBufferWidth = pp.BackBufferHeight = 64;
+    pp.BackBufferFormat = D3DFMT_X8R8G8B8;
+    pp.BackBufferCount = 1;
+    pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
+    ComPtr<IDirect3DDevice9Ex> source_device;
+    check(SUCCEEDED(factory->CreateDeviceEx(0, D3DDEVTYPE_HAL, host,
+                                            D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_MULTITHREADED, &pp, nullptr,
+                                            &source_device)),
+          "exclusive fixture source device");
+    // Production's factory hook recognizes 3840x2160 game devices. Exclusive
+    // destinations must bypass it even when their fullscreen mode is also 4K.
+    gd::wrap_factory(factory.Get());
+    std::array<ComPtr<IDirect3DSurface9>, 4> owned_sources;
+    std::array<IDirect3DSurface9*, 4> sources{};
+    const DWORD colors[]{0xffcc3311, 0xff22bb44, 0xff3366dd, 0xffddbb33};
+    for (unsigned i = 0; i < 4; ++i) {
+        check(SUCCEEDED(source_device->CreateRenderTarget(64, 64, D3DFMT_X8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE,
+                                                          &owned_sources[i], nullptr)),
+              "exclusive fixture role surface");
+        sources[i] = owned_sources[i].Get();
+    }
+    std::string error;
+    const unsigned count = unsigned((std::min)(inventory.size(), size_t(4)));
+    for (unsigned enabled = 1; enabled <= count; ++enabled) {
+        for (unsigned rotation = 0; rotation < 4; ++rotation) {
+            gd::routing::Config config;
+            config.enabled = true;
+            for (unsigned i = 0; i < enabled; ++i) {
+                auto& route = config.routes[(i + rotation) % 4];
+                route.enabled = true;
+                route.mode = OutputMode::Exclusive;
+                route.monitor = inventory[count - 1 - i].device;
+                route.stretch = true;
+            }
+            Resolution resolution;
+            resolve(config, inventory, resolution);
+            check(prepare(source_device.Get(), resolution, error), error.c_str());
+            const HWND focus = destination_window(cadence_role(resolution));
+            check(focus != nullptr, "exclusive cadence window exists without requiring main");
+            SetForegroundWindow(focus);
+            pump_window_messages();
+            // Verify that the source device can still render AFTER exclusive
+            // ownership is acquired, not merely copy a pre-existing allocation.
+            for (unsigned i = 0; i < 4; ++i)
+                check(SUCCEEDED(source_device->ColorFill(sources[i], nullptr, colors[i])), "source remains renderable");
+            auto frame = copy(sources, resolution);
+            check(frame.copied == enabled && frame.failed == 0, "every exclusive role copies");
+            for (unsigned i = 0; i < 4; ++i) {
+                auto* chain = destination_chain(Role(i));
+                if (!resolution.routed[i]) {
+                    check(chain == nullptr && destination_window(Role(i)) == nullptr, "disabled role claims nothing");
+                    continue;
+                }
+                check(chain != nullptr, "exclusive route has a swapchain");
+                D3DPRESENT_PARAMETERS actual{};
+                check(SUCCEEDED(chain->GetPresentParameters(&actual)) && !actual.Windowed,
+                      "actual exclusive swapchain, not borderless fallback");
+                ComPtr<IDirect3DDevice9> owner;
+                ComPtr<IDirect3DDevice9Ex> owner_ex;
+                ComPtr<IDirect3DSurface9> back;
+                chain->GetDevice(&owner);
+                owner.As(&owner_ex);
+                chain->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &back);
+                check(read_pixel(owner_ex.Get(), back.Get(), actual.BackBufferWidth / 2, actual.BackBufferHeight / 2) ==
+                          (colors[i] & 0xffffff),
+                      "exclusive output contains its assigned role pixels");
+            }
+            frame = present_copies();
+            check(frame.presented == enabled && !frame.failed, "all enabled exclusive outputs display");
+            // A second frame exercises the consumer fence before overwrite.
+            frame = present(sources, resolution);
+            check(frame.presented == enabled && !frame.failed, "exclusive frame reuse is synchronized");
+            release();
+        }
+    }
+    {
+        Resolution failure;
+        failure.routed[0] = failure.routed[3] = true;
+        failure.monitor[0] = failure.monitor[3] = inventory.front();
+        failure.monitor[0].device = L"\\\\.\\DISPLAY999";
+        for (unsigned role : {0u, 3u}) {
+            failure.placement[role].mode = OutputMode::Exclusive;
+            failure.placement[role].destination = inventory.front().desktop;
+            failure.placement[role].stretch = true;
+        }
+        check(prepare(source_device.Get(), failure, error), "unavailable native adapter is isolated");
+        check(!destination_chain(Role::Main) && destination_chain(Role::Touch),
+              "failed main leaves touch fullscreen available");
+        ComPtr<IDirect3DDevice9> owner;
+        destination_chain(Role::Touch)->GetDevice(&owner);
+        D3DDEVICE_CREATION_PARAMETERS creation{};
+        owner->GetCreationParameters(&creation);
+        check(creation.hFocusWindow == destination_window(Role::Touch), "surviving touch becomes common focus");
+        SetForegroundWindow(destination_window(Role::Touch));
+        auto frame = present(sources, failure);
+        check(frame.presented == 1 && frame.cadence, "surviving touch becomes cadence after main failure");
+        owner.Reset();
+        release();
+    }
+    // Exercise the cross-adapter fallback on one GPU by disabling sharing in
+    // the fixture. This proves pixel transfer, not physical cross-GPU ownership.
+    const auto& monitor = inventory.front();
+    HWND output = CreateWindowExW(0, L"STATIC", L"exclusive CPU transfer", WS_POPUP | WS_VISIBLE, monitor.desktop.left,
+                                  monitor.desktop.top, monitor.desktop.right - monitor.desktop.left,
+                                  monitor.desktop.bottom - monitor.desktop.top, nullptr, nullptr,
+                                  GetModuleHandleW(nullptr), nullptr);
+    Cleanup output_cleanup{output};
+    {
+        ExclusiveOutput destination;
+        const unsigned width = unsigned(monitor.desktop.right - monitor.desktop.left);
+        const unsigned height = unsigned(monitor.desktop.bottom - monitor.desktop.top);
+        check(destination.create(source_device.Get(), output, output, monitor, width, height, 0, true, error, false),
+              error.c_str());
+        SetForegroundWindow(output);
+        check(!destination.shared(), "CPU transfer fixture does not share allocations");
+        check(destination.copy(source_device.Get(), sources[3], RECT{0, 0, LONG(width), LONG(height)}) == S_OK,
+              "CPU transfer copies role pixels");
+        ComPtr<IDirect3DSurface9> back;
+        ComPtr<IDirect3DDevice9> owner;
+        ComPtr<IDirect3DDevice9Ex> owner_ex;
+        destination.chain()->GetDevice(&owner);
+        owner.As(&owner_ex);
+        destination.chain()->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &back);
+        check(read_pixel(owner_ex.Get(), back.Get(), width / 2, height / 2) == (colors[3] & 0xffffff),
+              "CPU readback/upload reaches the fullscreen backbuffer");
+        check(destination.present() == S_OK, "CPU transfer presents exclusive");
+    }
+    {
+        ExclusiveOutput unsupported;
+        check(!unsupported.create(source_device.Get(), output, output, monitor, 13, 17, 999, true, error),
+              "unsupported fullscreen mode fails without a borderless fallback");
+    }
+    Resolution none;
+    check(prepare(source_device.Get(), none, error), "all-off exclusive layout prepares");
+    check(present(sources, none).presented == 0, "all-off layout claims no screen");
+    release();
+    check(SUCCEEDED(source_device->ResetEx(&pp, nullptr)), "source resets after exclusive resources release");
+    const auto restored = enumerate_monitors();
+    check(inventory_signature(restored) == inventory_signature(inventory), "desktop geometry restored after release");
+    printf("PASS: exclusive D3D9Ex, 1..%u physical outputs, each role as cadence, disabled roles, GPU and CPU "
+           "pixel transfer, frame reuse, invalid mode, all-off, source reset and desktop restoration\n",
+           count);
+}
 void d3d_test() {
     using gd::routing::Role;
     using gd::routing::detail::destination_chain;
@@ -1058,6 +1300,10 @@ int wmain(int argc, wchar_t** argv) {
         }
         if (argc == 2 && !wcscmp(argv[1], L"--test-routing-d3d")) {
             d3d_test();
+            return 0;
+        }
+        if (argc == 2 && !wcscmp(argv[1], L"--test-exclusive-d3d")) {
+            exclusive_d3d_test();
             return 0;
         }
         fprintf(stderr,

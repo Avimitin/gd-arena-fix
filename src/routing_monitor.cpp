@@ -119,6 +119,8 @@ bool place_route(const MonitorInfo& monitor, const RouteConfig& route, Placement
         return false;
     }
     placement.stretch = route.stretch;
+    placement.mode = route.mode;
+    placement.refresh = route.refresh;
     placement.destination = {LONG(left), LONG(top), LONG(left + width), LONG(top + height)};
     return true;
 }
@@ -174,21 +176,37 @@ void resolve(const Config& config, const std::vector<MonitorInfo>& monitors, Res
     }
     // Cloned monitors (or one monitor used by several routes) share a single
     // desktop surface; independent images need an extended desktop.
+    std::array<bool, role_count> conflicts{};
     for (unsigned first = 0; first < role_count; ++first) {
         if (!out.routed[first])
             continue;
         for (unsigned second = first + 1; second < role_count; ++second) {
             if (!out.routed[second] || !out.has_monitor[second])
                 continue;
-            if (_wcsicmp(out.monitor[first].device.c_str(), out.monitor[second].device.c_str()) == 0)
+            const bool same_device =
+                _wcsicmp(out.monitor[first].device.c_str(), out.monitor[second].device.c_str()) == 0;
+            const bool same_surface = same_desktop(out.monitor[first].desktop, out.monitor[second].desktop);
+            if ((same_device || same_surface) && (out.placement[first].mode == OutputMode::Exclusive ||
+                                                  out.placement[second].mode == OutputMode::Exclusive)) {
+                conflicts[first] = conflicts[second] = true;
+                add_log(out, "%s and %s conflict: an exclusive output needs its own monitor; both routes stay off",
+                        role_name(Role(first)), role_name(Role(second)));
+            }
+            if (same_device)
                 continue;
-            if (same_desktop(out.monitor[first].desktop, out.monitor[second].desktop)) {
+            if (same_surface) {
                 out.issues[second] = RouteIssue::CloneSharedDesktop;
                 add_log(out, "%s and %s share desktop %ld,%ld-%ld,%ld; cloned monitors show one surface",
                         role_name(Role(first)), role_name(Role(second)), out.monitor[first].desktop.left,
                         out.monitor[first].desktop.top, out.monitor[first].desktop.right,
                         out.monitor[first].desktop.bottom);
             }
+        }
+    }
+    for (unsigned index = 0; index < role_count; ++index) {
+        if (conflicts[index]) {
+            out.routed[index] = false;
+            out.issues[index] = RouteIssue::ExclusiveConflict;
         }
     }
 }

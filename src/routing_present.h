@@ -4,8 +4,8 @@
 
 namespace gd::routing {
 namespace detail {
-// Creates the destination windows and their real swapchains on the native
-// device. Must only be called after the game's source acquisition returned.
+// Creates borderless swapchains on the native source device, or separate
+// fullscreen devices on selected adapters. Called after source acquisition.
 // An all-off configuration prepares successfully with no destination.
 bool prepare(IDirect3DDevice9Ex* native_device, const Resolution& resolution, std::string& error);
 void release();

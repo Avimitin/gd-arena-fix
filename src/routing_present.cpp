@@ -1,10 +1,11 @@
 #include "routing_present.h"
+#include "routing_exclusive.h"
 #include <cstdio>
+#include <memory>
 
-// Destination presentation. Sources are the game's own surfaces (real or
-// real-surfaced Spice fake chains); destinations are mod-owned borderless
-// windows with real additional swapchains created on the native device
-// obtained from a source surface. Nothing here touches Spice wrapper objects.
+// Sources are native surfaces from the game's real or Spice-emulated chains.
+// Borderless destinations use same-device additional swapchains. Exclusive
+// destinations use independent native devices and synchronized image transfer.
 namespace gd::routing {
 namespace {
 using Acquire = uintptr_t(__fastcall*)();
@@ -19,6 +20,7 @@ struct Destination {
     unsigned width = 0, height = 0;
     bool cadence = false;
     unsigned failures = 0;
+    std::unique_ptr<detail::ExclusiveOutput> exclusive;
 };
 struct State {
     bool installed = false;
@@ -42,6 +44,7 @@ struct State {
     bool sources_reported = false;
     std::wstring inventory_signature;
     double last_scan = 0;
+    double last_rebuild = 0;
 };
 State state;
 
@@ -68,7 +71,10 @@ bool same_resolution(const Resolution& a, const Resolution& b) {
         const auto& left = a.placement[index].destination;
         const auto& right = b.placement[index].destination;
         if (left.left != right.left || left.top != right.top || left.right != right.right ||
-            left.bottom != right.bottom || a.placement[index].stretch != b.placement[index].stretch)
+            left.bottom != right.bottom || a.placement[index].stretch != b.placement[index].stretch ||
+            a.placement[index].mode != b.placement[index].mode ||
+            a.placement[index].refresh != b.placement[index].refresh ||
+            a.monitor[index].device != b.monitor[index].device || a.monitor[index].target != b.monitor[index].target)
             return false;
     }
     return true;
@@ -540,7 +546,10 @@ bool prepare(IDirect3DDevice9Ex* native_device, const Resolution& resolution, st
     state.resolution = resolution;
     state.prepared = true; // a deliberate all-off configuration is a valid mode.
     ensure_input_bridge();
-    const Role cadence = cadence_role(resolution);
+    Role cadence = cadence_role(resolution);
+    // All device windows must exist before any exclusive device is created.
+    // Every fullscreen device uses the same focus window, with its own device
+    // window and its own physical adapter (no ADAPTERGROUP_DEVICE).
     for (unsigned index = 0; index < role_count; ++index) {
         const auto role = Role(index);
         auto& destination = state.destinations[index];
@@ -565,23 +574,78 @@ bool prepare(IDirect3DDevice9Ex* native_device, const Resolution& resolution, st
         target.native_width = native_touch_width;
         target.native_height = native_touch_height;
         attach_window(destination.window, target);
-        if (!create_destination_chain(native_device, destination, role == cadence, error)) {
-            log("ERROR: %s", error.c_str());
-            detach_window(destination.window);
-            DestroyWindow(destination.window);
-            destination.window = nullptr;
-            continue;
-        }
-        log("Routed %s: window %p %ux%u at %ld,%ld cadence=%d", role_name(role), destination.window, destination.width,
-            destination.height, rectangle.left, rectangle.top, int(destination.cadence));
-        if (game) {
-            auto table = *reinterpret_cast<const int* const*>(at(target::get().routing.role_table));
-            if (table)
-                log("Routed source %s: role slot %d", role_name(role), table[index]);
-        }
     }
-    if (const HWND focus = destination_window(cadence); routed_mode() && focus)
+    Resolution viable = resolution;
+    for (unsigned index = 0; index < role_count; ++index)
+        viable.routed[index] = resolution.routed[index] && state.destinations[index].window;
+    HWND focus = nullptr;
+    // If the cadence route fails, re-elect from the surviving routes and
+    // recreate their devices with that visible common focus window. A bad main
+    // mode must not leave a valid touch/side fullscreen device tied to a hidden
+    // failed main window. At least one candidate is removed on each retry.
+    for (unsigned attempt = 0; attempt < role_count && viable.routed_count(); ++attempt) {
+        cadence = cadence_role(viable);
+        focus = destination_window(cadence);
+        for (unsigned index = 0; index < role_count; ++index) {
+            auto& destination = state.destinations[index];
+            if (!viable.routed[index])
+                continue;
+            const auto role = Role(index);
+            LONG_PTR style = GetWindowLongPtrW(destination.window, GWL_EXSTYLE);
+            style = role == cadence ? style & ~LONG_PTR(WS_EX_NOACTIVATE) : style | WS_EX_NOACTIVATE;
+            SetWindowLongPtrW(destination.window, GWL_EXSTYLE, style);
+            const RECT rectangle = resolution.placement[index].destination;
+            bool created;
+            if (resolution.placement[index].mode == OutputMode::Exclusive) {
+                destination.exclusive = std::make_unique<ExclusiveOutput>();
+                created = destination.exclusive->create(
+                    native_device, destination.window, focus, resolution.monitor[index], destination.width,
+                    destination.height, resolution.placement[index].refresh, role == cadence, error);
+                if (created) {
+                    destination.chain = destination.exclusive->chain();
+                    destination.chain->AddRef();
+                    destination.cadence = role == cadence;
+                } else {
+                    destination.exclusive.reset();
+                }
+            } else {
+                created = create_destination_chain(native_device, destination, role == cadence, error);
+            }
+            if (!created) {
+                viable.routed[index] = false;
+                log("ERROR: routed %s: %s", role_name(role), error.c_str());
+                // Keep a failed route's HWND alive: it may be the common focus
+                // window used by another fullscreen device. It displays nothing.
+                ShowWindow(destination.window, SW_HIDE);
+                continue;
+            }
+            log("Routed %s: window %p %ux%u at %ld,%ld cadence=%d", role_name(role), destination.window,
+                destination.width, destination.height, rectangle.left, rectangle.top, int(destination.cadence));
+            if (game) {
+                auto table = *reinterpret_cast<const int* const*>(at(target::get().routing.role_table));
+                if (table)
+                    log("Routed source %s: role slot %d", role_name(role), table[index]);
+            }
+        }
+        if (state.destinations[size_t(cadence)].chain)
+            break;
+        for (auto& destination : state.destinations) {
+            if (destination.chain) {
+                destination.chain->Release();
+                destination.chain = nullptr;
+            }
+            destination.exclusive.reset();
+            destination.cadence = false;
+        }
+        focus = nullptr;
+    }
+    if (routed_mode() && focus && IsWindowVisible(focus))
         SetForegroundWindow(focus); // keyboard and Alt+F4 keep working through the output window.
+    // Fullscreen mode switches generate WM_DISPLAYCHANGE. Snapshot the final
+    // inventory so our own switch does not cause an endless destroy/recreate.
+    state.inventory_signature = inventory_signature(enumerate_monitors());
+    state.last_scan = now_seconds();
+    state.last_rebuild = state.last_scan;
     return true;
 }
 void release() {
@@ -597,6 +661,13 @@ void release() {
             destination.chain->Release();
             destination.chain = nullptr;
         }
+        destination.exclusive.reset();
+    }
+    // Destroy the common focus window only after every fullscreen device has
+    // released ownership and restored its display mode.
+    for (auto& destination : state.destinations) {
+        if (!destination.window)
+            continue;
         DestroyWindow(destination.window);
         destination.window = nullptr;
         destination.failures = 0;
@@ -633,6 +704,25 @@ FrameResult copy(const std::array<IDirect3DSurface9*, role_count>& sources, cons
         IDirect3DSurface9* source = sources[index];
         if (!source)
             continue;
+        if (destination.exclusive) {
+            D3DSURFACE_DESC description{};
+            HRESULT hr = source->GetDesc(&description);
+            if (SUCCEEDED(hr)) {
+                const RECT content = content_rect(destination.width, destination.height, description.Width,
+                                                  description.Height, resolution.placement[index].stretch);
+                hr = destination.exclusive->copy(state.device, source, content);
+            }
+            if (hr != S_OK) {
+                if (FAILED(hr) && hr != E_PENDING) {
+                    report_failure(destination, "exclusive copy", hr);
+                    result.failed++;
+                }
+                continue;
+            }
+            state.pending[state.pending_count++] = &destination;
+            result.copied++;
+            continue;
+        }
         IDirect3DSurface9* target = nullptr;
         HRESULT step = destination.chain->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &target);
         if (FAILED(step) || !target) {
@@ -676,13 +766,16 @@ FrameResult present_copies() {
             auto* destination = state.pending[index];
             if ((pass == 0) == destination->cadence)
                 continue;
-            const HRESULT hr = destination->chain->Present(nullptr, nullptr, nullptr, nullptr, 0);
+            const HRESULT hr = destination->exclusive
+                                   ? destination->exclusive->present()
+                                   : destination->chain->Present(nullptr, nullptr, nullptr, nullptr, 0);
             if (FAILED(hr)) {
                 report_failure(*destination, "Present", hr);
                 result.failed++;
                 continue;
             }
-            result.presented++;
+            if (displayed(hr))
+                result.presented++;
             if (destination->cadence && displayed(hr))
                 result.cadence = true;
         }
@@ -731,6 +824,25 @@ FrameResult present_frame() {
     // flag; a periodic inventory scan is the fallback so a reconnection is
     // noticed even when routing started with no destination window at all.
     const double now = now_seconds();
+    bool rebuild = false;
+    for (const auto& destination : state.destinations)
+        rebuild |= destination.exclusive && destination.exclusive->needs_rebuild();
+    // Alt+Tab alone returns OCCLUDED and does not recreate devices. Recover
+    // actual mode/device changes on the owning thread, with a bounded retry
+    // rate and only while this process is foreground.
+    DWORD foreground_process = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &foreground_process);
+    if (rebuild && state.device && now - state.last_rebuild >= 1.0 && foreground_process == GetCurrentProcessId()) {
+        IDirect3DDevice9Ex* source_device = state.device;
+        source_device->AddRef();
+        detail::release();
+        Resolution resolution;
+        resolve(config(), enumerate_monitors(), resolution);
+        std::string error;
+        if (!detail::prepare(source_device, resolution, error))
+            log("ERROR: exclusive output recovery failed: %s", error.c_str());
+        source_device->Release();
+    }
     const bool scan = state.prepared && state.device && (!state.last_scan || now - state.last_scan >= 2.0);
     if (scan)
         state.last_scan = now;

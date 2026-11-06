@@ -308,6 +308,22 @@ bool parse_config(const wchar_t* ini_path, Config& out, std::string& error) {
             return false; // an explicit empty value is rejected, never defaulted.
         if (!route.enabled)
             continue; // disabled routes are inert, including stale rectangles.
+        if (!lookup(section_name, values, L"Mode", text, present, error))
+            return false;
+        if (present) {
+            if (!_wcsicmp(text.c_str(), L"exclusive"))
+                route.mode = OutputMode::Exclusive;
+            else if (_wcsicmp(text.c_str(), L"borderless")) {
+                error = name("Mode") + " must be borderless or exclusive";
+                return false;
+            }
+        }
+        if (route.mode == OutputMode::Exclusive) {
+            if (!lookup(section_name, values, L"Refresh", text, present, error))
+                return false;
+            if (present && !parse_unsigned(text, 1000, route.refresh, name("Refresh"), error))
+                return false;
+        }
         if (!required_value(section_name, values, L"Monitor", name("Monitor"), route.monitor, error))
             return false;
         if (classify_selector(route.monitor) == SelectorKind::Invalid) {
@@ -322,6 +338,10 @@ bool parse_config(const wchar_t* ini_path, Config& out, std::string& error) {
             return false;
         if (present && !parse_signed(text, -65536, 65536, route.y, name("Y"), error))
             return false;
+        if (route.mode == OutputMode::Exclusive && (route.x || route.y)) {
+            error = name("X/Y") + " must be zero for exclusive fullscreen";
+            return false;
+        }
         if (!lookup(section_name, values, L"Width", text, present, error))
             return false;
         if (present && !parse_unsigned(text, 16384, route.width, name("Width"), error))

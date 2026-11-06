@@ -40,8 +40,13 @@ primary display. All-off, main-off and touch-only layouts are allowed.
 
 Main rendering settings stay editable in either mode, including when the main
 output is off. Render resolution and destination rectangle size are independent.
-The refresh setting controls requested game timing. Windows desktop settings
-still control physical monitor refresh in Custom layout.
+The Main refresh setting controls game timing. Each output has a Presentation
+choice: **Borderless window** follows desktop refresh; **Exclusive fullscreen**
+claims the selected monitor and uses its per-output Display refresh (`0` uses
+the desktop rate). Output size selects a display mode in exclusive fullscreen;
+the monitor must support that size and refresh. Position is disabled and reset
+to zero when switching to exclusive mode. Each exclusive output needs its own
+monitor. Enable any subset of Main, Left, Right and Touch, then save and restart.
 
 The Left and Right Live2D checkboxes remain editable in Custom layout while
 their outputs are off. Saving this preference does not turn on either output.
@@ -63,8 +68,11 @@ disables off, and per-side Live2D on. Resolution and animation choices mark
 their game defaults; other controls explain defaults in their tooltips.
 60 Hz is the original timing baseline, not a measurement of cabinet panel refresh.
 
-The initial machine layout enables Main on the primary monitor, with Left,
-Right and Touch off. This layout is separate from game rendering defaults.
+The initial machine layout enables Main in exclusive fullscreen on the primary
+monitor at its current size and refresh, with Left, Right and Touch off. All four
+routes start with Exclusive fullscreen selected; choose a different monitor for
+each additional output. Existing files keep their saved modes (absent `Mode`
+means borderless for compatibility). This layout is separate from game rendering defaults.
 **Restore game rendering defaults** updates rendering preferences in memory
 and preserves monitor management mode, output enablement and all placements.
 Click Save to write them.

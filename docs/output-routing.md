@@ -1,6 +1,7 @@
 # Physical output routing
 
-The mod can present the game's four logical outputs as independent windows:
+The mod can present the game's four logical outputs independently, using either
+borderless windows or exclusive fullscreen on selected monitors:
 
 | Role | Native logical content | Notes |
 | --- | --- | --- |
@@ -11,9 +12,10 @@ The mod can present the game's four logical outputs as independent windows:
 
 Routing is **restart-applied**. The packaged configuration and the editor's
 new-configuration seed start from a *main-only* routed layout: `[outputs]
-Enabled=1`, `[output.main]` on `primary` with the full monitor extent and
-`Fit=contain`, and `[output.left]`, `[output.right]`, `[output.touch]` off (their
-rectangles are already seeded so enabling one works immediately). The `[display]`
+Enabled=1`, `[output.main]` on `primary` in exclusive fullscreen at the monitor's
+current size and refresh, with `Fit=contain`. All four routes are seeded with
+`Mode=exclusive`; left, right and touch start off. Choose a separate monitor
+before enabling an additional output. The `[display]`
 block keeps the game's own rendering values (3840x2160, 60 Hz,
 `AnimationTiming=0`, `NoteSmoothing=0`, `Diagnostics=0`, both legacy side
 disables `0`).
@@ -42,12 +44,20 @@ records, render-target wrapper + native surface), never from window titles,
 dimensions or monitor counts, because spice2x can supply fake swapchains even in
 windowed mode.
 
-Presentation uses dedicated borderless windows owned by the mod and real
-additional swapchains created on the **native** D3D9Ex device obtained from a
-native source surface. Sources are copied with the same-device `StretchRect` and
-the destination is flipped once per enabled route. The native source windows are
-hidden; routed mode never calls the game's present-all, and the legacy main
-`compose()` step is skipped.
+Borderless presentation uses additional swapchains on the **native** D3D9Ex
+device obtained from a source surface. Exclusive presentation creates a separate
+native D3D9Ex device for each selected monitor, using its implicit fullscreen
+swapchain. It does not use an adapter group or reserve disabled outputs. The
+hidden game device stays windowed so all four logical sources remain available.
+Routed mode never calls the game's present-all, and the legacy main `compose()`
+step is skipped.
+
+Exclusive devices share the same native factory and focus window. Images are
+scaled into shared GPU textures with producer/consumer event fences. If the
+destination cannot share an allocation (for example, another GPU), a CPU
+readback/upload path is used and logged; this can substantially reduce frame
+rate. An exclusive request is verified with `GetPresentParameters` and never
+silently falls back to borderless.
 
 ## Configuration
 
@@ -73,6 +83,8 @@ MissingMonitor=disable
 [output.main]
 Enabled=1
 Monitor=primary
+Mode=exclusive
+Refresh=0
 X=0
 Y=0
 ; Width=0 with Height=0 means the whole monitor extent.
@@ -80,10 +92,12 @@ Width=0
 Height=0
 Fit=contain
 
-; The three routes below are seeded but off: set Enabled=1 to use one.
+; Choose separate monitors before enabling the three routes below.
 [output.left]
 Enabled=0
 Monitor=primary
+Mode=exclusive
+Refresh=0
 X=0
 Y=0
 Width=0
@@ -94,6 +108,8 @@ RenderLive2D=1
 [output.right]
 Enabled=0
 Monitor=primary
+Mode=exclusive
+Refresh=0
 X=0
 Y=0
 Width=0
@@ -104,6 +120,8 @@ RenderLive2D=1
 [output.touch]
 Enabled=0
 Monitor=primary
+Mode=exclusive
+Refresh=0
 X=0
 Y=0
 Width=0
@@ -117,7 +135,7 @@ as before. `Enabled=0` written by hand has the same effect. The four route
 sections are independent, so main-off, touch-only, one side only and all-off
 are all valid configurations.
 
-The same seven keys (`Enabled`, `Monitor`, `X`, `Y`, `Width`, `Height`, `Fit`)
+The same route keys (`Enabled`, `Monitor`, `Mode`, `Refresh`, `X`, `Y`, `Width`, `Height`, `Fit`)
 exist in `[output.left]`, `[output.right]` and `[output.touch]`; the two side
 sections additionally accept `RenderLive2D`. Comments must be on their own line:
 the Windows profile API keeps anything after a value, so an inline `; comment`
@@ -138,16 +156,74 @@ opening an existing file never adds or migrates keys. See
 | `outputs.Enabled` | Strict `0`/`1`. The packaged file ships `1` (main output only). A file with no `[outputs]` section, or `0`, keeps legacy presentation. |
 | `outputs.MissingMonitor` | `disable` (default) keeps a route off when its monitor is missing; `primary` resolves it to the primary display and logs that fallback. |
 | `Enabled` | Strict `0`/`1`. While `0` the rest of the section is inert. |
+| `Mode` | `exclusive` in packaged and new configurations, or `borderless`. Existing files without this key retain borderless presentation. Exclusive creates a fullscreen device on the selected monitor only. |
+| `Refresh` | Exclusive display refresh, `0..1000` Hz. `0` or absent uses the current desktop rate. The exact size/rate must be supported. Inert for borderless. Independent of `[display] Refresh`, which controls game timing. |
 | `Monitor` | `primary`, an exact Windows device name (`\\.\DISPLAY2`), or a display interface path (`\\?\DISPLAY#...`). Required for an enabled route. |
 | `X`, `Y` | Signed monitor-relative physical pixels. Negative values are allowed. |
 | `Width`, `Height` | Destination size in physical pixels, or both `0` for the full monitor extent. A half-zero pair is rejected. |
 | `Fit` | `contain` (default, preserves aspect and adds black bars) or `stretch`. |
 | `RenderLive2D` | `[output.left]`/`[output.right]` only. Strict `0`/`1`, absent means `1`. `0` skips that side's Live2D character draw while the route keeps presenting everything else. Inert while the route is `Enabled=0`. |
 
-Routing applies the *destination* geometry only. `[display] Width/Height` keep
-their meaning as the **main source render resolution**, and `Refresh` keeps its
-timing meaning. The desktop refresh rate governs scanout because routed mode
-uses windowed presentation.
+`[display] Width/Height` keep their meaning as the **main source render
+resolution**, and `[display] Refresh` keeps its timing meaning. Borderless routes
+follow the desktop refresh. Exclusive routes select a supported progressive
+display mode: route `Width/Height` choose its resolution (both `0` use the current
+monitor size), and route `Refresh` chooses its physical refresh rate. `Fit` still
+scales the logical image inside that fullscreen backbuffer. `X/Y` must be `0`
+for exclusive routes.
+
+### One, two, three or four exclusive outputs
+
+Choose **Exclusive fullscreen** under Presentation in each output's editor tab,
+select a different monitor for each enabled output, save, and restart the game.
+Any subset is valid, including touch-only, main-off and all-off. Unselected
+monitors are not claimed. For example, main plus touch:
+
+```ini
+[outputs]
+Enabled=1
+MissingMonitor=disable
+
+[output.main]
+Enabled=1
+Monitor=\\.\DISPLAY1
+Mode=exclusive
+X=0
+Y=0
+Width=0
+Height=0
+Refresh=0
+Fit=contain
+
+[output.touch]
+Enabled=1
+Monitor=\\.\DISPLAY2
+Mode=exclusive
+X=0
+Y=0
+Width=0
+Height=0
+Refresh=0
+Fit=contain
+
+[output.left]
+Enabled=0
+
+[output.right]
+Enabled=0
+```
+
+These monitor names are examples; use the editor to choose the actual displays.
+To add a third or fourth output, enable a side and assign another monitor with
+`Mode=exclusive`. The mapping is independent of connector type and enumeration
+order. No HDMI/DP role convention is required.
+
+An exclusive route cannot share its monitor with any other enabled route,
+including a borderless route. The editor rejects such conflicts. If aliases,
+cloning or a missing-monitor primary fallback create a conflict at runtime, all
+conflicting routes stay off and the log explains why. An unsupported mode leaves
+that route off. Successful fullscreen devices release ownership before their
+windows are destroyed; normal shutdown restores the previous desktop modes.
 
 ### Environment overrides
 
@@ -198,7 +274,7 @@ display interface path is the more durable identity when it is available.
 
 - 1, 2, 3, 4 and 6 monitor inventories are supported; the number of monitors
   never decides how many outputs exist.
-- Several routes may share one monitor with independent rectangles.
+- Several borderless routes may share one monitor with independent rectangles.
 - Cloned monitors share one desktop surface; the mod logs a warning rather than
   pretending two independent images exist.
 - A missing monitor disables only that route unless `MissingMonitor=primary`.
@@ -322,9 +398,8 @@ process default. Mixed DPI hardware has not been validated.
   reverting to native windows. Setting `[outputs] Enabled=0` in `gd-arena-fix.ini`
   returns to the game's own presentation with every `[display]` setting
   unchanged.
-- Routed mode requires a windowed game device; the mod forces windowed
-  presentation at device creation/reset when routing is enabled. Exclusive
-  fullscreen is not used.
+- The hidden game device remains windowed. Visible exclusive routes have their
+  own native fullscreen devices. Configuration changes require a restart.
 - Four logical outputs require the game itself to expose four native output
   records: the published role table must contain all four roles as unique
   in-range slots. It is validated after every acquisition and after every
@@ -332,12 +407,24 @@ process default. Mixed DPI hardware has not been validated.
   the source windows hidden, logs the reason, paces the frame and presents
   nothing, instead of showing a wrong-role image or silently reverting to native
   windows.
-- Destination chains are created on the device that owns the source surfaces.
-  Presenting to another GPU relies on the D3D9 driver's windowed
-  cross-adapter behaviour and may fail per route; failures are logged with the
-  role and HRESULT and never count as displayed.
-- Several routes on one monitor are separate windows; overlapping rectangles are
-  honoured as configured.
+- Borderless chains use the source device and depend on driver cross-adapter
+  windowed presentation when assigned to another GPU. Exclusive routes use GPU
+  sharing when available and a slower CPU transfer otherwise. Failures are
+  logged per route and never count as displayed.
+- Overlapping borderless rectangles are honoured as configured. Exclusive routes
+  require a separate monitor each.
+- Exclusive hardware validation on this development host: one RTX 2070 SUPER
+  output at 3840x2160/120 Hz, each of the four roles individually, actual
+  `Windowed=FALSE`, pixel readback, synchronized subsequent frames, forced CPU
+  transfer, factory-hook bypass, cadence/focus takeover after main failure,
+  unsupported-mode rejection, all-off, source reset and desktop
+  geometry restoration. Run `gd-routing-test --test-exclusive-d3d` explicitly to
+  exercise 1 through the available number of physical displays (up to four).
+  This test temporarily takes fullscreen ownership and is not in normal CTest.
+- **Exclusive validation still required:** simultaneous two/three/four physical
+  monitors, physical cross-GPU transfer, Alt+Tab/reconnection on other drivers,
+  and gameplay under spice2x. Synthetic tests cover all 16 enabled-role subsets
+  and conflicts; they do not establish hardware compatibility or performance.
 - **Not yet validated on hardware:** four physical displays, a real touch panel,
   mixed refresh/DPI, cross-GPU output and in-game menus/gameplay/Live2D with
   routing enabled. Synthetic inventories, real D3D readback and the binary

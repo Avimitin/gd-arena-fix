@@ -305,6 +305,8 @@ void Model::parse() {
         auto s = L"output." + std::wstring(role);
         for (auto [key, value] : {std::pair{L"Enabled", L"0"},
                                   {L"Monitor", L""},
+                                  {L"Mode", L"borderless"},
+                                  {L"Refresh", L"0"},
                                   {L"X", L"0"},
                                   {L"Y", L"0"},
                                   {L"Width", L"0"},
@@ -342,6 +344,7 @@ void Model::seed() {
         auto s = L"output." + std::wstring(role) + L".";
         set(s + L"enabled", std::wstring(role) == L"main" ? L"1" : L"0");
         set(s + L"monitor", L"primary");
+        set(s + L"mode", L"exclusive");
         for (auto key : {L"x", L"y", L"width", L"height"})
             set(s + key, L"0");
         set(s + L"fit", L"contain");
@@ -422,7 +425,7 @@ std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
         auto prefix = L"output." + std::wstring(role) + L".";
         bool active = on(L"outputs.enabled") && on(prefix + L"enabled");
         boolean(prefix + L"enabled", on(L"outputs.enabled") || fields.at(prefix + L"enabled").changed());
-        for (auto key : {L"x", L"y", L"width", L"height", L"monitor", L"fit", L"renderlive2d"}) {
+        for (auto key : {L"x", L"y", L"width", L"height", L"monitor", L"fit", L"renderlive2d", L"mode", L"refresh"}) {
             auto id = prefix + key;
             auto found = fields.find(id);
             if (found == fields.end() || (!active && !found->second.current))
@@ -434,12 +437,23 @@ std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
                 integer(id, 0, 16384, error);
             else if (std::wstring(key) == L"fit")
                 choice(id, L"contain", L"stretch", error);
-            else if (std::wstring(key) == L"renderlive2d")
+            else if (std::wstring(key) == L"mode")
+                choice(id, L"borderless", L"exclusive", error);
+            else if (std::wstring(key) == L"refresh") {
+                if (lower(get(prefix + L"mode")) == L"exclusive")
+                    integer(id, 0, 1000, error);
+            } else if (std::wstring(key) == L"renderlive2d")
                 boolean(id, error);
             else if (!selector_valid(get(id)))
                 issue(id, L"Choose a monitor for " + std::wstring(role) + L".", error);
         }
         long long rw = 0, rh = 0;
+        if (active && lower(get(prefix + L"mode")) == L"exclusive") {
+            long long x = 0, y = 0;
+            if (number(get(prefix + L"x"), -65536, 65536, x) && number(get(prefix + L"y"), -65536, 65536, y) &&
+                (x || y))
+                issue(prefix + L"x", L"Exclusive fullscreen requires X and Y to be zero.");
+        }
         if ((active || fields.at(prefix + L"width").changed() || fields.at(prefix + L"height").changed()) &&
             number(get(prefix + L"width"), 0, 16384, rw) && number(get(prefix + L"height"), 0, 16384, rh) &&
             ((rw == 0) != (rh == 0)))
@@ -450,6 +464,33 @@ std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
                       (lower(get(L"outputs.missingmonitor")) == L"primary" ? L"primary fallback selected."
                                                                            : L"output will remain off."),
                   false);
+    }
+    if (on(L"outputs.enabled")) {
+        const std::wstring roles[]{L"main", L"left", L"right", L"touch"};
+        for (unsigned a = 0; a < 4; ++a) {
+            const auto first = L"output." + roles[a] + L".";
+            if (!on(first + L"enabled"))
+                continue;
+            const Monitor* ma = match_monitor(displays, get(first + L"monitor"));
+            if (!ma && lower(get(L"outputs.missingmonitor")) == L"primary")
+                ma = match_monitor(displays, L"primary");
+            for (unsigned b = a + 1; b < 4; ++b) {
+                const auto second = L"output." + roles[b] + L".";
+                if (!on(second + L"enabled") ||
+                    (lower(get(first + L"mode")) != L"exclusive" && lower(get(second + L"mode")) != L"exclusive"))
+                    continue;
+                const Monitor* mb = match_monitor(displays, get(second + L"monitor"));
+                if (!mb && lower(get(L"outputs.missingmonitor")) == L"primary")
+                    mb = match_monitor(displays, L"primary");
+                const bool same_selector = lower(get(first + L"monitor")) == lower(get(second + L"monitor"));
+                const bool same_monitor =
+                    ma && mb && (lower(ma->device) == lower(mb->device) || EqualRect(&ma->bounds, &mb->bounds));
+                if (same_selector || same_monitor)
+                    issue(second + L"monitor",
+                          roles[a] + L" and " + roles[b] +
+                              L": exclusive fullscreen needs a separate monitor for each enabled output.");
+            }
+        }
     }
     return result;
 }

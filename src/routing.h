@@ -5,7 +5,7 @@
 #include <vector>
 
 // Physical output routing: four independent logical outputs (main, left,
-// right, touch) presented through mod-owned borderless destination windows.
+// right, touch) presented through borderless or exclusive fullscreen outputs.
 // Configuration is restart-applied; the game keeps all four native logical
 // sources regardless of how many of them are routed.
 namespace gd::routing {
@@ -35,6 +35,7 @@ const wchar_t* role_section(Role role);
 
 enum class SelectorKind { Invalid, Primary, Device, Target };
 SelectorKind classify_selector(const std::wstring& text);
+enum class OutputMode { Borderless, Exclusive };
 
 struct RouteConfig {
     bool enabled = false;
@@ -46,6 +47,8 @@ struct RouteConfig {
     // Absent in the INI means true (today's full-content behaviour). Kept last so
     // existing positional initialisers keep their meaning.
     bool render_live2d = true;
+    OutputMode mode = OutputMode::Borderless;
+    unsigned refresh = 0; // exclusive scanout Hz; 0 follows the current desktop
 };
 struct Config {
     bool enabled = false;
@@ -64,12 +67,15 @@ enum class RouteIssue {
     MonitorMissing,
     PrimaryFallback,
     CloneSharedDesktop,
-    DestinationOverflow
+    DestinationOverflow,
+    ExclusiveConflict
 };
 struct Placement {
     RECT destination{}; // desktop window rectangle (physical pixels)
     RECT content{};     // source image area in client/backbuffer space
     bool stretch = false;
+    OutputMode mode = OutputMode::Borderless;
+    unsigned refresh = 0;
 };
 struct Resolution {
     // Owned monitor copies: re-enumeration must not leave dangling pointers.

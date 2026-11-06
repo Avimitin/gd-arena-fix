@@ -34,6 +34,7 @@ add_library(gd-core OBJECT
     src/routing_monitor.cpp
     src/routing_input.cpp
     src/routing_present.cpp
+    src/routing_exclusive.cpp
     src/timers.cpp
     src/scene_timing.cpp
     src/result_timing.cpp

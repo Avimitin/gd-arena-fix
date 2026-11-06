@@ -47,12 +47,44 @@ int main() {
     try {
         check(std::filesystem::create_directory(directory), "unique test directory");
         auto path = directory / L"设置 with spaces.ini";
+        {
+            auto exclusive_path = directory / L"exclusive.ini";
+            auto exclusive = Model::open(exclusive_path);
+            exclusive.set(L"output.main.mode", L"exclusive");
+            exclusive.set(L"output.main.refresh", L"144");
+            check(!errors(exclusive), "exclusive output model accepts independent refresh");
+            exclusive.save(exclusive_path, exclusive.loaded);
+            auto reopened = Model::open(exclusive_path);
+            check(reopened.get(L"output.main.mode") == L"exclusive" && reopened.get(L"output.main.refresh") == L"144",
+                  "exclusive settings round trip");
+            reopened.set(L"output.touch.enabled", L"1");
+            check(errors(reopened), "exclusive duplicate selectors rejected");
+            reopened.set(L"output.touch.monitor", LR"(\\.\DISPLAY2)");
+            check(!errors(reopened), "two distinct output selectors accepted");
+            reopened.set(L"output.main.x", L"10");
+            check(errors(reopened), "exclusive offset rejected");
+            reopened.set(L"output.main.x", L"0");
+            reopened.set(L"output.main.refresh", L"1001");
+            check(errors(reopened), "exclusive unsupported refresh range rejected");
+            reopened.set(L"output.main.mode", L"borderless");
+            check(!errors(reopened), "borderless ignores stale exclusive refresh");
+            reopened.set(L"output.main.mode", L"exclusive");
+            reopened.set(L"output.main.refresh", L"0");
+            std::vector<Monitor> monitors{{LR"(\\.\DISPLAY1)", L"", L"first", {0, 0, 1920, 1080}, true},
+                                          {LR"(\\.\DISPLAY2)", L"", L"second", {0, 0, 1920, 1080}, false}};
+            auto issues = reopened.validate(monitors);
+            check(std::any_of(issues.begin(), issues.end(), [](const Issue& issue) { return issue.error; }),
+                  "cloned monitors rejected for exclusive outputs");
+        }
         auto model = Model::open(path);
         check(!model.loaded.exists && !model.dirty() && !std::filesystem::exists(path), "load must not create file");
         check(model.get(L"display.width") == L"3840" && model.get(L"display.height") == L"2160",
               "fresh native resolution");
         check(model.get(L"display.refresh") == L"60" && !model.on(L"display.notesmoothing"), "fresh game timing");
         check(model.on(L"outputs.enabled") && model.on(L"output.main.enabled"), "fresh main routing");
+        for (auto role : {L"main", L"left", L"right", L"touch"})
+            check(model.get(L"output." + std::wstring(role) + L".mode") == L"exclusive",
+                  "new configurations default all routes to exclusive fullscreen");
         check(!model.on(L"output.left.enabled") && !model.on(L"output.right.enabled") &&
                   !model.on(L"output.touch.enabled"),
               "fresh other outputs off");
@@ -68,6 +100,7 @@ int main() {
         model.set(L"outputs.enabled", L"1");
         check(!model.on(L"output.left.renderlive2d"), "mode preserves preference");
         model.set(L"output.main.monitor", LR"(\\.\DISPLAY99)");
+        model.set(L"output.main.mode", L"borderless");
         model.set(L"output.main.x", L"-160");
         model.set(L"output.main.width", L"800");
         model.set(L"output.main.height", L"600");
@@ -88,6 +121,7 @@ int main() {
         auto empty = directory / L"empty.ini";
         write(empty, "");
         auto legacy = Model::open(empty);
+        check(legacy.get(L"output.main.mode") == L"borderless", "existing files without Mode retain borderless");
         check(!legacy.on(L"outputs.enabled") && legacy.get(L"display.width") == L"1920" &&
                   legacy.on(L"display.notesmoothing") && legacy.on(L"display.disablelive2d"),
               "existing empty retains fallbacks");
