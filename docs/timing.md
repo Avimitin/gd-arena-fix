@@ -17,7 +17,7 @@ may still contain per-frame assumptions.
 
 ## Scope and evidence
 
-Supported `gdxg.dll` SHA-256:
+Reference `gdxg.dll` SHA-256 for the analysis below:
 `0ed4aabc75f5bd997c237759d5fcf17143aa69073110b5c9235d1515cf0fd32c`.
 Addresses below use the preferred image base `0x180000000`. Critical control
 flow was checked in IDA disassembly because the decompiler loses parts of

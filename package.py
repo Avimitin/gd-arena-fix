@@ -8,14 +8,14 @@ NAME = "gd-arena-fix"
 VERSION = "0.1.13"
 root = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--output-dir", type=Path, default=root,
-                    help="ZIP/checksum destination (default: source directory)")
-parser.add_argument("--dist-dir", type=Path, default=root / "dist",
-                    help="directory containing the built DLL (default: dist)")
+parser.add_argument("--output-dir", type=Path,
+                    help="ZIP/checksum destination (defaults to the built DLL directory)")
+parser.add_argument("--dist-dir", type=Path, default=root / "build/release/dist",
+                    help="directory containing the built DLL and editor (default: build/release/dist)")
 args = parser.parse_args()
-output = args.output_dir.resolve()
-output.mkdir(parents=True, exist_ok=True)
 dist = args.dist_dir.resolve()
+output = args.output_dir.resolve() if args.output_dir else dist
+output.mkdir(parents=True, exist_ok=True)
 
 # The user archive contains these files, with no wrapper folder. Always ship
 # the public default INI rather than a developer's active profile. The GUI is

@@ -6,24 +6,26 @@ Addresses, byte guards and native layout offsets are maintained in
 [`src/game_profile.h`](../src/game_profile.h). See
 [Game build profiles](development.md#game-build-profiles) for the porting workflow.
 
-The supported `gdxg.dll` has SHA-256:
+The unmodified reference `gdxg.dll` has this SHA-256 digest:
 
 ```text
 0ed4aabc75f5bd997c237759d5fcf17143aa69073110b5c9235d1515cf0fd32c
 ```
 
-Initialization checks the on-disk hash and expected instruction bytes.
-An unsupported image or a conflicting patch disables initialization and
-records the reason in `gd-arena-fix.log`. Other patches can coexist if they
-leave these sites intact. Use the matching game's AFP/AVS libraries.
+Initialization checks the loaded build identity and the expected bytes at
+guarded sites. A custom patch elsewhere in the same build can change the file
+digest while preserving these checks. An unrecognized build or a conflicting
+change to a guarded site stops initialization and records the reason in
+`gd-arena-fix.log`. Use the matching game's AFP/AVS libraries.
 Preferred addresses below assume image base `0x180000000`; the mod relocates
 them through `gd::at()`.
 
 ## Initialization and display
 
-DllMain swaps only the game's Direct3DCreate9Ex import. Configuration,
-hashing, allocation, and hook installation run on the first D3D call outside
-loader lock. The original factory is retained to preserve spice2x's wrapper.
+DllMain temporarily redirects the game's Direct3DCreate9Ex and AVS option-query
+imports. Configuration, profile selection, and hook installation run on the
+first qualifying option query or D3D factory call outside loader lock. The
+original factory is retained to preserve spice2x's wrapper.
 The DLL is pinned once active; hot unloading is unsupported.
 
 The main canvas and presentation use the configured output dimensions while

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>GITADORA Display Studio</title><link rel="stylesheet" href="studio.css"></head>
+<body>
+<header><strong>GITADORA</strong><select id="instrument" aria-label="Cabinet"><option value="drum">DrumMania</option><option value="guitar">GuitarFreaks</option></select>
+<span class="spacer"></span><select id="language" aria-label="Language"><option value="en">English</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option></select></header>
+<div class="workspace">
+<main><div id="scene"></div><svg id="leaders" aria-hidden="true"></svg><div id="shortcuts"></div><button id="reset" class="round">⟲</button><span id="hint"></span></main>
+<aside id="sheet" aria-labelledby="panel-title"><div class="sheethead"><h1 id="panel-title" tabindex="-1"></h1><button id="close" class="round" hidden>×</button></div>
+<div id="fields"></div><section id="save-panel"><label id="path-label" for="file"></label><output id="file"></output><button id="save" class="primary"></button></section>
+<div id="notice" role="status"></div></aside></div>
+<script type="module" src="app.js"></script></body></html>

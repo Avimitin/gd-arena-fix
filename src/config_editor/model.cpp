@@ -338,6 +338,9 @@ void Model::parse() {
 }
 void Model::seed() {
     restore_rendering();
+    set(L"display.refresh", L"120");
+    set(L"display.animationtiming", L"2");
+    set(L"display.notesmoothing", L"1");
     set(L"outputs.enabled", L"1");
     set(L"outputs.missingmonitor", L"disable");
     for (auto role : {L"main", L"left", L"right", L"touch"}) {
@@ -387,6 +390,9 @@ void Model::restore_rendering() {
 }
 std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
     std::vector<Issue> result;
+    // Switching the plugin off must also work with a broken, inactive layout.
+    if (get(L"outputs.enabled") == L"0")
+        return result;
     auto issue = [&](const std::wstring& id, const std::wstring& message, bool error = true) {
         result.push_back({id, message, error});
     };
@@ -417,8 +423,6 @@ std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
     integer(L"display.animationtiming", 0, 2);
     for (auto key : {L"notesmoothing", L"diagnostics"})
         boolean(L"display." + std::wstring(key));
-    for (auto key : {L"disablelive2d", L"disablesidecompositing"})
-        boolean(L"display." + std::wstring(key), !on(L"outputs.enabled"));
     boolean(L"outputs.enabled");
     choice(L"outputs.missingmonitor", L"disable", L"primary", on(L"outputs.enabled"));
     for (auto role : {L"main", L"left", L"right", L"touch"}) {

@@ -1,4 +1,6 @@
 ﻿GD ARENA FIX: OUTPUT ROUTING CODING PLAN
+Historical design, November 2026. See output-routing.md for current defaults,
+exclusive fullscreen, plugin enablement, build compatibility and validation results.
 Supervisor: Codex. Binary analysis and all implementation: DeepSeek through Meka.
 Date: 2026-11-01. Baseline: 08406fe. Status: approved architecture for implementation; runtime acceptance still required.
 

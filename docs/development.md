@@ -2,18 +2,17 @@
 
 ## Native configuration editor
 
-The normal build also produces `gd-arena-config.exe`, a standalone C++20
-Win32 editor with a statically linked runtime. `src/config_editor/model.cpp`
-handles configuration parsing, validation and safe saving; `editor.cpp` owns
-the standard Windows controls. The manifest and embedded project license are
-compiled through `editor.rc`.
+The C++20 Win32 executable hosts the local cabinet UI in WebView2. CMake downloads the pinned WebView2 SDK at configure time and statically links its loader. The runtime is installed on the user's system. The resource build embeds the UI from `src/config_editor/ui`, its Three.js scene and textures, and license notices. The desktop executable reads monitors and uses `src/config_editor/model.cpp` for INI validation and safe writes.
 
-Run `ctest --test-dir build --output-on-failure` for model and runtime checks.
-The `config-editor` test covers INI compatibility and file safety. In an
-interactive Windows session, run `dist\gd-arena-config.exe --test-ui
-build\native-ui-check` for actual-control checks and screenshots. See
-[config-gui.md](config-gui.md) for details. The native C++ editor is the only
-configuration frontend in the source tree and release package.
+Run the `config-editor` CTest for file and model coverage. For the end-to-end desktop test, install Playwright Core in a build directory and run from PowerShell:
+
+```powershell
+npm install --prefix build/ui-tools playwright-core@1.55.0
+$env:NODE_PATH = (Resolve-Path build/ui-tools/node_modules).Path
+node tests/config_editor_ui.cjs
+```
+
+The test opens the desktop editor with a disposable WebView2 profile and INI. It exercises both a screen and a clickable output label, all three languages, save, reload, backups and validation. To refresh the cabinet screenshots used in both READMEs, run `node tests/config_editor_ui.cjs build/release/dist/gd-arena-config.exe --screenshots`. See [Configuration editor](config-gui.md) for the user controls.
 
 ## Build
 
@@ -34,9 +33,10 @@ debug symbols. `build.cmd` is a convenience wrapper that sets up the x64 compile
 environment and invokes the same CMake preset. For IDE or local overrides, use
 an ignored `CMakeUserPresets.json`.
 
-The build produces `dist/gd-arena-fix.dll`, its default INI, a PDB, and
-`dist/gd-arena-fix-test.exe`. The test executable is a development tool and
-is excluded from the binary distribution.
+The release preset places the DLL, default INI and editor in `build/release/dist/`.
+The packaging target writes its ZIP and checksum alongside them. Developer test
+executables and their disposable INI live in `build/release/tests/`. Linker
+symbols live in `build/release/symbols/`.
 
 For a portable SDK installation, set these environment variables before
 running `build.cmd`:
@@ -66,9 +66,8 @@ With Python 3.10 or newer, run:
 cmake --build --preset windows-release --target dist-zip
 ```
 
-Alternatively, run `python package.py --output-dir artifacts`; `--dist-dir`
-selects a custom CMake output directory. The binary ZIP contains exactly two
-files at its root: `gd-arena-fix.dll` and `gd-arena-fix.ini`.
+Alternatively, run `python package.py` after building. For a different CMake
+build tree, pass its distribution folder with `--dist-dir`. The binary ZIP contains the DLL, default INI and editor executable at its root.
 Packaging always takes the INI from the source root,
 so a developer's active `dist` settings cannot change the shipped defaults.
 The packager checks embedded license text, archive integrity, the exact
@@ -76,15 +75,18 @@ binary file list, and the archived payload hashes.
 
 GitHub provides source downloads automatically. `SHA256SUMS.txt` lists the
 binary ZIP hash. The package version is set in `package.py`.
-Omit `--output-dir` to place these outputs in the source directory.
 
 ## Game build profiles
 
 [`src/game_profile.h`](../src/game_profile.h) is the single source for game
 addresses, instruction signatures, replacement bytes and native layout offsets.
 Addresses use IDA's preferred virtual addresses; `at()` relocates them against
-the selected profile's image base. The DLL selects a profile once by SHA-256
-before installing any game hooks. Unknown images are rejected.
+the selected profile's image base. At startup, the DLL identifies the linked game
+build from its loaded PE header fields, section layout, CodeView GUID and age,
+and AVS entry export addresses. It then verifies the instructions and data used
+by its hooks. The stock file digest remains available to analysis tools that
+need the original bytes. Run `gd-arena-fix-test.exe --verify-game-profile <dll-path>`
+to test a patched copy against the runtime build checks.
 
 For a new game build, verify the corresponding routines in IDA, add a named
 `Profile` in that header, and register it in `supported`. Keep version checks out
@@ -106,11 +108,9 @@ coverage, remaining paths and the reproducible scanner.
 `.github/workflows/build.yml` runs only on tag pushes using `windows-2022`.
 It checks formatting, builds with CMake, runs CTest, packages the binary ZIP,
 and uploads it with the checksum as separate artifacts with 30-day retention.
-After all checks pass, it also uploads the binary ZIP and
-`SHA256SUMS.txt` to the pushed tag's GitHub Release, creating the release if
-needed. Actions are pinned to commits. The workflow uses the built-in
-`GITHUB_TOKEN` with `contents: write` permission to publish the binary ZIP and
-checksum; no additional secret is needed.
+After all checks pass, it publishes the binary ZIP to the pushed tag's GitHub
+Release. The checksum is available among the workflow artifacts. Actions are
+pinned to commits and use the built-in `GITHUB_TOKEN` with `contents: write`.
 
 Before tagging a release, update `VERSION` in `package.py` to match the
 release version, since that value determines the ZIP filenames.
@@ -125,10 +125,10 @@ the supported game image or a suitable graphics environment.
 Routing has its own headless checks and one Direct3D fixture:
 
 ```powershell
-.\dist\gd-routing-test.exe --test-parse     # strict INI/environment parsing
-.\dist\gd-routing-test.exe --test-resolve   # monitors, geometry, pointer mapping
-.\dist\gd-routing-test.exe --test-input     # tracker + production window path
-.\dist\gd-routing-test.exe --test-routing-d3d
+.\build\release\tests\gd-routing-test.exe --test-parse     # strict INI/environment parsing
+.\build\release\tests\gd-routing-test.exe --test-resolve   # monitors, geometry, pointer mapping
+.\build\release\tests\gd-routing-test.exe --test-input     # tracker + production window path
+.\build\release\tests\gd-routing-test.exe --test-routing-d3d
 ```
 
 `--test-routing-d3d` needs a Direct3D 9Ex adapter. It builds four distinguishable
@@ -145,18 +145,18 @@ call site and device-object load, a relocated role table/record-vector fixture
 (including malformed slots and bounds), and that a corrupted seam or a failing
 registered hook rolls the whole installation transaction back.
 
-On a fresh build, check the shipped 60 Hz Refresh default and supported
+On a fresh build, check the shipped 120 Hz Refresh default and supported
 output sizes without starting the game:
 
 ```powershell
-.\dist\gd-arena-fix-test.exe --check-config 60 0 0
-.\dist\gd-arena-fix-test.exe --test-output-resolutions
+.\build\release\tests\gd-arena-fix-test.exe --check-config 120 0 0
+.\build\release\tests\gd-arena-fix-test.exe --test-output-resolutions
 ```
 
 The check-config arguments after the command are expected Refresh in Hz,
 `DisableLive2D`, and `DisableSideCompositing`. The resolution check covers
 1280x720, 1920x1080, 2560x1440, and 3840x2160, and rejects unsupported sizes.
-Both use the same configuration validation as the DLL. The packaged INI ships the game's own rendering values (3840x2160, 60 Hz, original `AnimationTiming=0`/`NoteSmoothing=0`, legacy side disables `0`); 144 Hz stays covered as a custom setting through the two `GDMOD_Refresh=144` override tests. `GDMOD_<field>`
+Both use the same configuration validation as the DLL. The packaged INI uses 3840x2160 at 120 Hz with `AnimationTiming=2`, `NoteSmoothing=1` and both legacy side disables set to `0`. The two `GDMOD_Refresh=144` override tests cover a custom rate. `GDMOD_<field>`
 environment variables override corresponding INI values; clear them when
 checking file-only defaults.
 
@@ -164,11 +164,11 @@ Run the graphics checks on a machine with a Direct3D 9Ex adapter. Use one
 invocation for each output size:
 
 ```powershell
-.\dist\gd-arena-fix-test.exe
-.\dist\gd-arena-fix-test.exe --rendering 1280 720 discard
-.\dist\gd-arena-fix-test.exe --rendering 1920 1080 discard
-.\dist\gd-arena-fix-test.exe --rendering 2560 1440 discard
-.\dist\gd-arena-fix-test.exe --rendering 3840 2160 discard
+.\build\release\tests\gd-arena-fix-test.exe
+.\build\release\tests\gd-arena-fix-test.exe --rendering 1280 720 discard
+.\build\release\tests\gd-arena-fix-test.exe --rendering 1920 1080 discard
+.\build\release\tests\gd-arena-fix-test.exe --rendering 2560 1440 discard
+.\build\release\tests\gd-arena-fix-test.exe --rendering 3840 2160 discard
 ```
 
 These checks cover fractional timing, unsupported-image rejection, logical 4K
@@ -184,7 +184,7 @@ The game-image check maps file-backed sections without loading the game's
 dependencies. Supply your own supported `gdxg.dll`:
 
 ```powershell
-.\dist\gd-arena-fix-test.exe --verify-image 'C:\path\to\gdxg.dll' 1 120
+.\build\release\tests\gd-arena-fix-test.exe --verify-image 'C:\path\to\gdxg.dll' 1 120
 ```
 
 The trailing arguments are `DisableLive2D` (`0`/`1`), Refresh in Hz

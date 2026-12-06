@@ -80,7 +80,9 @@ int main() {
         check(!model.loaded.exists && !model.dirty() && !std::filesystem::exists(path), "load must not create file");
         check(model.get(L"display.width") == L"3840" && model.get(L"display.height") == L"2160",
               "fresh native resolution");
-        check(model.get(L"display.refresh") == L"60" && !model.on(L"display.notesmoothing"), "fresh game timing");
+        check(model.get(L"display.refresh") == L"120" && model.get(L"display.animationtiming") == L"2" &&
+                  model.on(L"display.notesmoothing"),
+              "fresh plugin timing");
         check(model.on(L"outputs.enabled") && model.on(L"output.main.enabled"), "fresh main routing");
         for (auto role : {L"main", L"left", L"right", L"touch"})
             check(model.get(L"output." + std::wstring(role) + L".mode") == L"exclusive",
@@ -205,10 +207,12 @@ int main() {
         check(errors(inert), "active invalid values must block");
         for (auto bad : {L"", L"59", L"4294967296", L"-60", L"60; comment", L"00000000060"}) {
             auto m = Model::open(empty);
+            m.set(L"outputs.enabled", L"1");
             m.set(L"display.refresh", bad);
             check(errors(m), "strict refresh validation");
         }
         auto m = Model::open(empty);
+        m.set(L"outputs.enabled", L"1");
         m.set(L"display.refresh", L"4294967295");
         check(!errors(m), "refresh unsigned boundary");
         m.set(L"outputs.enabled", L"invalid");
@@ -221,7 +225,7 @@ int main() {
         m.set(L"display.disablelive2d", L"invalid");
         check(!errors(m), "ignored legacy render flag does not block custom layout");
         m.set(L"outputs.enabled", L"0");
-        check(errors(m), "legacy flag is validated when used");
+        check(!errors(m), "disabled plugin ignores inactive settings");
         std::vector<Monitor> displays{{LR"(\\.\DISPLAY1)", LR"(\\?\one)", L"One", {-1920, 0, 0, 1080}, false},
                                       {LR"(\\.\DISPLAY2)", LR"(\\?\two)", L"Two", {0, 0, 2560, 1440}, true}};
         check(match_monitor(displays, L"primary") == &displays[1], "primary selected independently of order");

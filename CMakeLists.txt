@@ -9,10 +9,11 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-set(GD_OUTPUT_DIR "${CMAKE_SOURCE_DIR}/dist" CACHE PATH "DLL, INI and test output directory")
+set(GD_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/dist")
+set(GD_TEST_DIR "${CMAKE_CURRENT_BINARY_DIR}/tests")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${GD_OUTPUT_DIR}/$<0:>")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${GD_OUTPUT_DIR}/$<0:>")
-set(CMAKE_PDB_OUTPUT_DIRECTORY "${GD_OUTPUT_DIR}/$<0:>")
+set(CMAKE_PDB_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/symbols/$<0:>")
 
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 include(CTest)
@@ -78,17 +79,32 @@ add_library(config-editor-model STATIC src/config_editor/model.cpp)
 target_compile_definitions(config-editor-model PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_compile_options(config-editor-model PRIVATE /W4 /EHsc /utf-8)
 target_link_libraries(config-editor-model PUBLIC user32)
-add_executable(gd-arena-config WIN32 src/config_editor/editor.cpp src/config_editor/editor.rc)
+include(FetchContent)
+FetchContent_Declare(webview2
+    URL https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg
+    URL_HASH SHA256=ef128016dd1e51c59178c827ed5b8aa3322c57afa8675d930f8109505542ad74
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(webview2)
+set(studio_dir "${CMAKE_CURRENT_BINARY_DIR}/studio")
+file(GLOB_RECURSE studio_assets CONFIGURE_DEPENDS src/config_editor/ui/*)
+add_custom_command(OUTPUT "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_editor.py" "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}"
+    DEPENDS tools/embed_editor.py ${studio_assets} "${webview2_SOURCE_DIR}/LICENSE.txt" "${webview2_SOURCE_DIR}/NOTICE.txt"
+    VERBATIM)
+add_executable(gd-arena-config WIN32 src/config_editor/editor.cpp src/config_editor/editor.rc "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc")
 target_compile_options(gd-arena-config PRIVATE /W4 /EHsc /utf-8)
-target_include_directories(gd-arena-config PRIVATE "${CMAKE_SOURCE_DIR}")
-target_link_libraries(gd-arena-config PRIVATE config-editor-model comctl32 comdlg32 shell32 gdi32 gdiplus)
-target_link_options(gd-arena-config PRIVATE /MANIFEST:NO)
+target_include_directories(gd-arena-config PRIVATE "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}/build/native/include")
+target_link_libraries(gd-arena-config PRIVATE config-editor-model comdlg32 shell32 shlwapi ole32 version advapi32
+    "${webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib")
+target_link_options(gd-arena-config PRIVATE /MANIFEST:NO /INCREMENTAL:NO)
 set_property(TARGET gd-arena-config APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/src/config_editor/editor.manifest")
 set_property(SOURCE src/config_editor/editor.rc PROPERTY OBJECT_DEPENDS
     "${CMAKE_SOURCE_DIR}/LICENSE;${CMAKE_SOURCE_DIR}/src/config_editor/editor.manifest;${CMAKE_SOURCE_DIR}/assets/config-editor/guitar-wrench-v2.ico")
 add_dependencies(gd-arena-fix default-ini gd-arena-config)
 
 if(BUILD_TESTING)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${GD_TEST_DIR}/$<0:>")
+    configure_file(gd-arena-fix.ini "${GD_TEST_DIR}/gd-arena-fix.ini" COPYONLY)
     add_executable(gd-config-editor-test tests/config_editor_test.cpp)
     target_compile_options(gd-config-editor-test PRIVATE /W4 /EHsc /utf-8)
     target_link_libraries(gd-config-editor-test PRIVATE config-editor-model)
@@ -96,13 +112,9 @@ if(BUILD_TESTING)
 
     add_executable(gd-arena-fix-test tests/smoke.cpp tests/inline_fixture.asm tests/note_fixture.asm)
     target_link_libraries(gd-arena-fix-test PRIVATE gd-core)
-    target_link_options(gd-arena-fix-test PRIVATE "/MAP:${GD_OUTPUT_DIR}/gd-arena-fix-test.map")
-    add_dependencies(gd-arena-fix-test default-ini)
+    target_link_options(gd-arena-fix-test PRIVATE "/MAP:${GD_TEST_DIR}/gd-arena-fix-test.map")
 
-    # The packaged INI ships the game's own rendering values: 60 Hz with the
-    # legacy side disables off. 144 Hz custom settings stay covered by the two
-    # env-override tests below (both set GDMOD_Refresh=144).
-    add_test(NAME config-default COMMAND gd-arena-fix-test --check-config 60 0 0)
+    add_test(NAME config-default COMMAND gd-arena-fix-test --check-config 120 0 0)
     add_test(NAME config-high-refresh COMMAND gd-arena-fix-test --check-config 144 0 0)
     set_tests_properties(config-default PROPERTIES
         ENVIRONMENT "GDMOD_Refresh=;GDMOD_DisableLive2D=;GDMOD_DisableSideCompositing=")
@@ -127,20 +139,19 @@ if(BUILD_TESTING)
 
     add_executable(gd-routing-test tests/routing_test.cpp)
     target_link_libraries(gd-routing-test PRIVATE gd-core)
-    add_dependencies(gd-routing-test default-ini)
     add_test(NAME output-config COMMAND gd-routing-test --test-parse)
     add_test(NAME output-policy COMMAND gd-routing-test --test-policy)
     add_test(NAME output-resolve COMMAND gd-routing-test --test-resolve)
     add_test(NAME output-input COMMAND gd-routing-test --test-input)
     set_tests_properties(output-config output-policy output-resolve output-input PROPERTIES
-        WORKING_DIRECTORY "${GD_OUTPUT_DIR}")
+        WORKING_DIRECTORY "${GD_TEST_DIR}")
     set_tests_properties(config-default config-high-refresh config-side-compositing output-resolutions animation-clock method-lookup timing note-clock note-config note-rendering dm-note-rendering inline-hook
-        PROPERTIES WORKING_DIRECTORY "${GD_OUTPUT_DIR}")
+        PROPERTIES WORKING_DIRECTORY "${GD_TEST_DIR}")
 endif()
 
 add_custom_target(dist-zip
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/package.py"
-        --dist-dir "${GD_OUTPUT_DIR}" --output-dir "${CMAKE_SOURCE_DIR}/artifacts"
+        --dist-dir "${GD_OUTPUT_DIR}"
     DEPENDS gd-arena-fix
     VERBATIM
 )

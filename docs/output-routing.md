@@ -16,21 +16,64 @@ Enabled=1`, `[output.main]` on `primary` in exclusive fullscreen at the monitor'
 current size and refresh, with `Fit=contain`. All four routes are seeded with
 `Mode=exclusive`; left, right and touch start off. Choose a separate monitor
 before enabling an additional output. The `[display]`
-block keeps the game's own rendering values (3840x2160, 60 Hz,
-`AnimationTiming=0`, `NoteSmoothing=0`, `Diagnostics=0`, both legacy side
+block uses the plugin rendering defaults (3840x2160, 120 Hz,
+`AnimationTiming=2`, `NoteSmoothing=1`, `Diagnostics=0`, both legacy side
 disables `0`).
 
 That layout is machine specific and is not part of the game defaults. The
-game's own values are the rendering ones above; the main render size is
+main render size is
 independent of where a route presents, so the default main output on the primary
 display scales the 4K image to that monitor. Lower `[display]` resolutions stay
 available to reduce GPU work.
 
-Legacy presentation remains the runtime fallback for existing files: an INI with
-no `[outputs]` section at all is never migrated, and absent `outputs.Enabled`
-still means the game presents through its own windows with every `[display]`
-setting unchanged. Writing `[outputs] Enabled=0` in a new file does the same and
-is the documented escape if a machine cannot present routed outputs.
+The master plugin switch is `[outputs] Enabled`. If it is absent or zero, the
+DLL restores its bootstrap imports and skips display, rendering and timing changes.
+Enable the plugin and restart the game to use the saved custom assignments.
+
+### Exclusive fullscreen with spice2x
+
+Use `-gdalayout 4 -k gd-arena-fix.dll` in the existing launch command. Leave
+spice2x's Windowed Mode (`-w`) and Force Single Adapter options off. In the
+editor, choose **Exclusive fullscreen** and a distinct monitor for each enabled
+output. For three monitors, one example is Main, Left and Right with Touch off.
+The four-window setting gives the game all four logical sources independently
+of which monitors the DLL uses. Check the effective layout in spice2x's log for
+`arena model: four-window mode`. [Upstream layout selection](https://github.com/spice2x/spice2x.github.io/blob/c371a45b91a6163567a9c313778965c0d1b9173a/src/spice2x/games/gitadora/gitadora.cpp#L319-L373)
+
+#### How many monitors do I need?
+
+Each enabled exclusive fullscreen output needs its own monitor. You can choose
+any combination of Main, Left, Right and Touch. The table assumes each chosen
+monitor supports the requested display mode.
+
+| Connected monitors | 1 output enabled | 2 outputs enabled | 3 outputs enabled | 4 outputs enabled |
+| --- | --- | --- | --- | --- |
+| 1 | 1 shown | Need 1 more monitor | Need 2 more monitors | Need 3 more monitors |
+| 2 | 1 shown, 1 monitor free | 2 shown | Need 1 more monitor | Need 2 more monitors |
+| 3 | 1 shown, 2 monitors free | 2 shown, 1 monitor free | 3 shown | Need 1 more monitor |
+| 4 | 1 shown, 3 monitors free | 2 shown, 2 monitors free | 3 shown, 1 monitor free | 4 shown |
+
+“Need more” means the full selection cannot display simultaneously in exclusive
+fullscreen. The editor rejects assigning two outputs to the same monitor when
+either requests exclusive fullscreen. If a manual configuration creates that
+conflict, all outputs assigned to the contested monitor stay off. Outputs with
+their own valid assignments can still display. With the default missing-monitor
+policy, an output assigned to a disconnected monitor stays off.
+
+To show multiple outputs on one monitor, set every output sharing that monitor
+to **Borderless window** and give each its own rectangle. Outputs on other
+monitors can still use exclusive fullscreen.
+
+For a latency comparison, start with only Main enabled on a physical 120 Hz
+monitor. Set Main to exclusive fullscreen at 120 Hz and set the game refresh
+to 120 Hz. The router hides the source windows and presents Main with its own
+fullscreen device. In `gd-arena-fix.log`, match the Main monitor to the
+`Exclusive output` line and check for `@ 120 Hz Windowed=0 transfer=shared GPU texture`.
+The CPU readback/upload fallback adds a copy through system memory. Even the
+shared-texture path copies and synchronizes each frame, so measure input-to-display
+latency in play. Repeat the same scene after adding Left and Right to measure
+the additional output cost. Check for one verified exclusive output per enabled
+monitor.
 
 ## How it works (verified seams)
 
@@ -67,10 +110,10 @@ The packaged file (and the editor's new-configuration seed) is main-only:
 [display]
 Width=3840
 Height=2160
-Refresh=60
-AnimationTiming=0
+Refresh=120
+AnimationTiming=2
 Diagnostics=0
-NoteSmoothing=0
+NoteSmoothing=1
 ; Legacy presentation only: ignored while output routing is on.
 DisableLive2D=0
 DisableSideCompositing=0
@@ -144,8 +187,8 @@ would become part of the value and be rejected.
 ### Configuration GUI
 
 `gd-arena-config.exe` provides a native Windows editor for these sections,
-monitor selection, identify overlays and rendering settings, using separate
-Main, Left, Right, Touch and General tabs. It preserves comments and
+monitor selection, identify overlays and rendering settings. Select a screen on
+the cabinet to open its settings in the right panel. It preserves comments and
 unknown settings, backs up changed files, validates strictly and never
 starts the game. Creating a new configuration seeds the main-only layout above;
 opening an existing file never adds or migrates keys. See
@@ -153,7 +196,7 @@ opening an existing file never adds or migrates keys. See
 
 | Key | Meaning |
 | --- | --- |
-| `outputs.Enabled` | Strict `0`/`1`. The packaged file ships `1` (main output only). A file with no `[outputs]` section, or `0`, keeps legacy presentation. |
+| `outputs.Enabled` | Strict `0`/`1`. The packaged file ships `1` (main output only). A file with no `[outputs]` section, or `0`, disables the entire plugin. |
 | `outputs.MissingMonitor` | `disable` (default) keeps a route off when its monitor is missing; `primary` resolves it to the primary display and logs that fallback. |
 | `Enabled` | Strict `0`/`1`. While `0` the rest of the section is inert. |
 | `Mode` | `exclusive` in packaged and new configurations, or `borderless`. Existing files without this key retain borderless presentation. Exclusive creates a fullscreen device on the selected monitor only. |
@@ -174,7 +217,7 @@ for exclusive routes.
 
 ### One, two, three or four exclusive outputs
 
-Choose **Exclusive fullscreen** under Presentation in each output's editor tab,
+Choose **Exclusive fullscreen** under Presentation in each output's settings,
 select a different monitor for each enabled output, save, and restart the game.
 Any subset is valid, including touch-only, main-off and all-off. Unselected
 monitors are not claimed. For example, main plus touch:
@@ -255,7 +298,7 @@ working-looking default):
 - half-zero size pairs and unrepresentable destination rectangles;
 - duplicate keys in a section.
 
-Unknown keys are ignored. In legacy mode (`outputs.Enabled=0`, or no `[outputs]`
+Unknown keys are ignored. With the plugin off (`outputs.Enabled=0`, or no `[outputs]`
 section at all) no new-mode key is interpreted, so an old INI cannot break
 because of a stale routing section.
 
@@ -291,10 +334,9 @@ display interface path is the more durable identity when it is available.
   failing destination, or `S_PRESENT_OCCLUDED`/`S_PRESENT_MODE_CHANGED`), the
   mod performs an explicit bounded wait above 60 Hz, because the engine's own
   frame sleep is patched out there. At 60 Hz the native wait is retained.
-- Destination creation happens only after the game's source-acquisition
-  function returns; destinations are released before any re-acquisition and
-  before `ResetEx`. A failed reset leaves routing suspended and it rebuilds on
-  the next successful acquisition.
+- The first frame with a published role table and source surfaces initializes
+  the visible destinations. The router releases them before re-acquisition and
+  `ResetEx`, and prepares them again when the sources become available.
 - In routed mode the auxiliary `GetSwapChain(i)` answer is denied **only** for
   the verified acquisition caller, forcing the game's own
   `CreateAdditionalSwapChain` fallback per role. Unrelated callers are
@@ -334,10 +376,8 @@ destination size.
 
 ## Side content and characters
 
-`DisableLive2D` and `DisableSideCompositing` from `[display]` are **legacy-mode
-only**. In routed mode they are ignored (the log says so) and two per-route keys
-decide instead: the side route itself `Enabled=0`, and `RenderLive2D=0` on an
-enabled side route.
+The current DLL uses the side route's `Enabled` and `RenderLive2D` settings.
+The INI retains `DisableLive2D` and `DisableSideCompositing` for older DLLs.
 
 - A side that is configured off skips its own compositing copies (its edge
   blit and its 645x1126 tile) and its own Live2D character draw. The other side,
@@ -365,8 +405,7 @@ that callback return without drawing:
   the wrong screen.
 
 The game's own character preferences still choose *which* character is shown;
-`RenderLive2D` only decides whether that side draws one at all. Legacy mode keeps
-both `[display]` settings exactly as before.
+`RenderLive2D` decides whether that side draws one.
 
 ## Overlays and screenshots
 
@@ -396,17 +435,14 @@ process default. Mixed DPI hardware has not been validated.
   or role-table validation failing), the mod fails closed: it keeps the source
   windows hidden, logs the reason and presents nothing instead of silently
   reverting to native windows. Setting `[outputs] Enabled=0` in `gd-arena-fix.ini`
-  returns to the game's own presentation with every `[display]` setting
-  unchanged.
+  disables the entire plugin after restart.
 - The hidden game device remains windowed. Visible exclusive routes have their
   own native fullscreen devices. Configuration changes require a restart.
 - Four logical outputs require the game itself to expose four native output
   records: the published role table must contain all four roles as unique
-  in-range slots. It is validated after every acquisition and after every
-  output-initialisation rebuild; if a role is missing or duplicated the mod keeps
-  the source windows hidden, logs the reason, paces the frame and presents
-  nothing, instead of showing a wrong-role image or silently reverting to native
-  windows.
+  in-range slots. The first present after startup or an output rebuild checks
+  this mapping. An incomplete mapping suspends presentation until the game
+  publishes valid records.
 - Borderless chains use the source device and depend on driver cross-adapter
   windowed presentation when assigned to another GPU. Exclusive routes use GPU
   sharing when available and a slower CPU transfer otherwise. Failures are
@@ -421,6 +457,10 @@ process default. Mixed DPI hardware has not been validated.
   geometry restoration. Run `gd-routing-test --test-exclusive-d3d` explicitly to
   exercise 1 through the available number of physical displays (up to four).
   This test temporarily takes fullscreen ownership and is not in normal CTest.
+- A real GuitarFreaks Delta boot using spice2x 2026-09-01, `-gdalayout 4` and
+  windowed mode off presented Main, Left, Right and Touch in separate runs on
+  one physical 3840x2160/120 Hz monitor. The log confirmed exclusive mode,
+  shared GPU transfer, the selected source slot, and frames presented for each.
 - **Exclusive validation still required:** simultaneous two/three/four physical
   monitors, physical cross-GPU transfer, Alt+Tab/reconnection on other drivers,
   and gameplay under spice2x. Synthetic tests cover all 16 enabled-role subsets
