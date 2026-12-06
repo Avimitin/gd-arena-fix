@@ -20,7 +20,7 @@ std::array<uint32_t, 3> shared_counter_snapshot();
 void finish_shared_counters(const std::array<uint32_t, 3>& before);
 std::vector<DiagnosticHook> scene_timing_hooks();
 std::vector<const target::Patch*> scene_timing_patches();
-std::vector<InlineHook> scene_inline_hooks();
+std::vector<InlineHook> scene_inline_hooks(bool autoplay = false);
 template <class T, size_t N> size_t site_index(const std::array<T, N>& sites, const InlineContext& c) {
     for (size_t i = 0; i < N; ++i) {
         const target::Site* site;

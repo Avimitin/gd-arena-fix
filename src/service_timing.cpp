@@ -175,12 +175,12 @@ void card_release_end(InlineContext& c) {
     c.cmp32(due ? 601 : age, 600);
 }
 } // namespace
-std::vector<InlineHook> service_inline_hooks() {
+std::vector<InlineHook> service_inline_hooks(bool autoplay) {
     const auto& p = target::get();
-    std::vector<InlineHook> hooks{{&p.judgment_cooldown_step, cooldown},
-                                  {&p.judgment_hold_step, held},
-                                  {&p.judgment_feedback_step, feedback},
-                                  {&p.service_light_step, light}};
+    std::vector<InlineHook> hooks{
+        {&p.judgment_cooldown_step, cooldown}, {&p.judgment_hold_step, held}, {&p.service_light_step, light}};
+    if (!autoplay)
+        hooks.push_back({&p.judgment_feedback_step, feedback});
     for (const auto& site : p.service_dialog_steps)
         hooks.push_back({&site, dialog});
     for (const auto& site : p.service_io_steps)

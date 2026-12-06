@@ -560,7 +560,7 @@ std::vector<const target::Patch*> scene_timing_patches() {
         result.push_back(&patch);
     return result;
 }
-std::vector<InlineHook> scene_inline_hooks() {
+std::vector<InlineHook> scene_inline_hooks(bool autoplay) {
     const auto& p = target::get();
     std::vector<InlineHook> result{{&p.secondary_at20, secondary_cross20},
                                    {&p.secondary_age_step, secondary_age},
@@ -588,7 +588,7 @@ std::vector<InlineHook> scene_inline_hooks() {
     result.insert(result.end(), effects.begin(), effects.end());
     const auto song = song_inline_hooks();
     result.insert(result.end(), song.begin(), song.end());
-    const auto service = service_inline_hooks();
+    const auto service = service_inline_hooks(autoplay);
     result.insert(result.end(), service.begin(), service.end());
     const auto system = system_inline_hooks();
     result.insert(result.end(), system.begin(), system.end());

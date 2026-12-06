@@ -27,6 +27,7 @@ add_library(minhook STATIC
 target_compile_options(minhook PRIVATE /W3)
 
 add_library(gd-core OBJECT
+    src/autoplay.cpp
     src/platform.cpp
     src/frame_profile.cpp
     src/graphics.cpp
@@ -154,6 +155,12 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:gd-frame-profile-test>")
     add_test(NAME backgrounds COMMAND gd-background-test "${CMAKE_SOURCE_DIR}/src/config_editor/ui/textures/result.png")
     configure_file(gd-arena-fix.ini "${GD_TEST_DIR}/gd-arena-fix.ini" COPYONLY)
+    add_executable(gd-autoplay-clock-test tests/autoplay_clock_test.cpp)
+    add_test(NAME autoplay-clock COMMAND gd-autoplay-clock-test)
+    add_executable(gd-autoplay-integration-test tests/autoplay_integration_test.cpp)
+    target_link_libraries(gd-autoplay-integration-test PRIVATE gd-core)
+    add_test(NAME autoplay-integration COMMAND gd-autoplay-integration-test)
+
     add_executable(gd-config-editor-test tests/config_editor_test.cpp)
     target_compile_options(gd-config-editor-test PRIVATE /W4 /EHsc /utf-8)
     target_link_libraries(gd-config-editor-test PRIVATE config-editor-model)

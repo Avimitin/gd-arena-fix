@@ -1,6 +1,7 @@
 #include "mod.h"
 #include "frame_profile.h"
 #include "guitar_two_player.h"
+#include "autoplay.h"
 #include "timing_math.h"
 #include "note_diagnostics.h"
 #include "selection_diagnostics.h"
@@ -321,7 +322,8 @@ void install_timing_and_present() {
         require_bytes(hook.address, hook.signature);
     auto scenes = timing ? scene_timing_hooks() : std::vector<DiagnosticHook>{};
     auto scene_patches = timing ? scene_timing_patches() : std::vector<const target::Patch*>{};
-    auto inline_hooks = timing ? scene_inline_hooks() : std::vector<InlineHook>{};
+    const auto autoplay = detect_autoplay(config.autoplay);
+    auto inline_hooks = timing ? scene_inline_hooks(autoplay != AutoplayMode::Off) : std::vector<InlineHook>{};
     guitar::configure(inline_hooks);
     if (config.guitar_two_player)
         scenes.push_back(bind_hook(profile.guitar_song_menu, reinterpret_cast<void*>(guitar::song_menu),
@@ -380,6 +382,9 @@ void install_timing_and_present() {
             ranges.push_back({patch->address, patch->before.length});
         ranges.push_back({profile.afp_import, sizeof(void*)});
     }
+    if (autoplay != AutoplayMode::Off)
+        for (const auto& patch : profile.autoplay_patches)
+            ranges.push_back({patch.address, patch.before.length});
     require_disjoint_patches(std::move(ranges));
     std::vector<Patch> patches;
     for (const auto& patch : optional_render_patches)
@@ -392,6 +397,19 @@ void install_timing_and_present() {
         auto bridge = prepare_inline_hook(hook);
         patches.push_back({at(hook.site->address), hook.site->signature.copy(), bridge.replacement});
         inline_bridges.push_back(std::move(bridge));
+    }
+    if (autoplay != AutoplayMode::Off) {
+        for (size_t i = 0; i < profile.autoplay_patches.size(); ++i) {
+            const auto& patch = profile.autoplay_patches[i];
+            if (timing && i == target::autoplay_feedback_index) {
+                auto bridge = prepare_autoplay_feedback(autoplay);
+                const auto& original = autoplay == AutoplayMode::External ? patch.after : patch.before;
+                patches.push_back({at(patch.address), original.copy(), std::move(bridge.replacement)});
+                inline_bridges.push_back(std::move(bridge));
+            } else if (autoplay == AutoplayMode::BuiltIn) {
+                patches.push_back({at(patch.address), patch.before.copy(), patch.after.copy()});
+            }
+        }
     }
     void* cursor_bridge = nullptr;
     if (timing) {
@@ -480,6 +498,9 @@ void install_timing_and_present() {
     }
     for (auto& bridge : inline_bridges)
         (void)bridge.memory.release(); // Pinned for process lifetime.
+    if (autoplay != AutoplayMode::Off)
+        log("AUTOPLAY: %s; Wailing uses %s", autoplay == AutoplayMode::External ? "detected patches.json" : "built in",
+            timing ? "15 elapsed 60 Hz ticks" : "the native 15-frame queue");
     log("Timing mode: %s",
         timing ? "elapsed-time menu/play timers, audio-anchored song clock, measured AFP delta; no fixed-FPS filter"
                : "original 60 Hz logic retained");

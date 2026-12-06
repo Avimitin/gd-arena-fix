@@ -29,6 +29,7 @@ inline Config read_config(const wchar_t* path) {
     result.disable_side_compositing = read_setting(L"DisableSideCompositing", 1, path) != 0;
     result.animation_timing = read_setting(L"AnimationTiming", 0, path);
     result.note_smoothing = read_setting(L"NoteSmoothing", 1, path) != 0;
+    result.autoplay = read_setting(L"AutoPlay", 0, path) == 1;
     result.guitar_two_player = read_setting(L"ExperimentalGuitar2P", 0, path) == 1;
     result.keyboard_navigation = read_setting(L"KeyboardNavigation", 0, path) == 1;
     result.fast_login = read_setting(L"FastLogin", 0, path) == 1;

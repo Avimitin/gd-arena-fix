@@ -20,6 +20,7 @@ struct Config {
     bool disable_side_compositing = true;
     unsigned animation_timing = 0;
     bool note_smoothing = true;
+    bool autoplay = false;
     bool guitar_two_player = false;
     bool keyboard_navigation = false;
     bool fast_login = false;

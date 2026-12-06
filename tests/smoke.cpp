@@ -1,4 +1,5 @@
 #include "../src/mod.h"
+#include "../src/autoplay.h"
 #include "../src/backgrounds.h"
 #include "../src/timing_math.h"
 #include "../src/config.h"
@@ -1463,7 +1464,8 @@ static int verify_routed_image(const wchar_t* path, const wchar_t* mode) {
     return 0;
 }
 static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, unsigned animations,
-                        bool disable_side_compositing, bool note_smoothing, bool guitar_two_player) {
+                        bool disable_side_compositing, bool note_smoothing, bool guitar_two_player,
+                        gd::AutoplayMode autoplay) {
     const auto image_hash = gd::sha256_file(path);
     check(gd::target::select(image_hash), "supported game file selects one central address profile");
     std::ifstream file(path, std::ios::binary);
@@ -1500,6 +1502,18 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
     std::vector<gd::InlineHook> guitar_hooks;
     gd::guitar::configure(guitar_hooks);
     gd::config.guitar_two_player = guitar_two_player;
+    const auto& autoplay_sites = gd::target::get().autoplay_patches;
+    const bool automatic = autoplay != gd::AutoplayMode::Off;
+    gd::config.autoplay = autoplay == gd::AutoplayMode::BuiltIn;
+    if (autoplay == gd::AutoplayMode::External) {
+        // Simulate Spice applying the full patch before loading Arena Fix.
+        for (const auto& site : autoplay_sites) {
+            check(!memcmp(gd::at(site.address), site.before.storage.data(), site.before.length),
+                  "stock AUTOPLAY site matches the selected game build");
+            memcpy(gd::at(site.address), site.after.storage.data(), site.after.length);
+        }
+    }
+    check(gd::detect_autoplay(gd::config.autoplay) == autoplay, "selected AUTOPLAY mode");
     const auto& entry = gd::target::get().entry_single_store;
     const auto* store = static_cast<const uint8_t*>(gd::at(entry.address));
     int32_t displacement;
@@ -1581,8 +1595,11 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
                                            gd::target::get().play_decrement.address};
         for (const auto* patch : gd::scene_timing_patches())
             patch_sites.push_back(patch->address);
-        for (const auto& hook : gd::scene_inline_hooks())
+        for (const auto& hook : gd::scene_inline_hooks(automatic))
             patch_sites.push_back(hook.site->address);
+        if (automatic)
+            for (const auto& site : autoplay_sites)
+                patch_sites.push_back(site.address);
         if (guitar_two_player) {
             patch_sites.push_back(gd::target::get().guitar_song_menu.address);
             for (const auto& hook : guitar_hooks)
@@ -1638,6 +1655,21 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
     verify_entry_count(false);
     verify_guitar_lanes(false);
     gd::install_timing_and_present();
+    for (size_t i = 0; i < autoplay_sites.size(); ++i) {
+        const auto& site = autoplay_sites[i];
+        const auto& expected = automatic ? site.after : site.before;
+        const auto* actual = static_cast<const uint8_t*>(gd::at(site.address));
+        if (i == gd::target::autoplay_feedback_index && fps > 60) {
+            if (automatic)
+                check(actual[0] == 0xe9 && !memcmp(actual + 5, expected.storage.data() + 5, expected.length - 5),
+                      "elapsed AUTOPLAY feedback keeps the native tail");
+            else
+                check(*static_cast<uint8_t*>(gd::at(gd::target::get().judgment_feedback_step.address)) == 0xe9,
+                      "manual play retains the original elapsed feedback hook");
+        } else
+            check(!memcmp(actual, expected.storage.data(), expected.length), "AUTOPLAY patch matches selected mode");
+    }
+    printf("PASS: AUTOPLAY %s at %u Hz\n", automatic ? (gd::config.autoplay ? "built-in" : "external") : "off", fps);
     const auto verify_guitar_site = [&](const gd::target::Site& site) {
         const bool unchanged = memcmp(gd::at(site.address), site.signature.storage.data(), site.signature.length) == 0;
         check(unchanged != guitar_two_player, "Guitar 2P switch controls each hook site");
@@ -1869,7 +1901,8 @@ int wmain(int argc, wchar_t** argv) {
                 argv[2], argc >= 4 && wcstoul(argv[3], nullptr, 10) != 0,
                 argc >= 5 ? wcstoul(argv[4], nullptr, 10) : 120, argc >= 6 ? wcstoul(argv[5], nullptr, 10) : 2,
                 argc >= 7 && wcstoul(argv[6], nullptr, 10) != 0, argc >= 8 && wcstoul(argv[7], nullptr, 10) != 0,
-                argc < 9 || wcstoul(argv[8], nullptr, 10) != 0);
+                argc < 9 || wcstoul(argv[8], nullptr, 10) != 0,
+                argc >= 10 ? static_cast<gd::AutoplayMode>(wcstoul(argv[9], nullptr, 10)) : gd::AutoplayMode::Off);
         if (argc >= 2 && wcscmp(argv[1], L"--rendering") == 0) {
             check(argc == 4 || argc == 5, "usage: --rendering WIDTH HEIGHT [discard|copy|flip]");
             output_width = gd::config.width = wcstoul(argv[2], nullptr, 10);
