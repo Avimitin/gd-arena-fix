@@ -1,4 +1,5 @@
 #include "model.h"
+#include "diagnose.h"
 #include <objbase.h>
 #include <WebView2.h>
 #include <commdlg.h>
@@ -7,6 +8,7 @@
 #include <shlwapi.h>
 #include <wrl.h>
 #include <algorithm>
+#include <future>
 #include <sstream>
 #include <stdexcept>
 
@@ -30,6 +32,8 @@ Model model;
 bool dirty = false;
 std::wstring language;
 std::vector<HWND> labels;
+std::future<DiagnosticFacts> report;
+Path selected_log;
 std::wstring tr(const wchar_t* en, const wchar_t* cn, const wchar_t* tw) {
     return language == L"zh-CN" ? cn : language == L"zh-TW" ? tw : en;
 }
@@ -140,6 +144,27 @@ void message(const std::wstring& body) {
             identify();
             return;
         }
+        if (command == L"diagnose" || command == L"chooseLog") {
+            if (report.valid())
+                return;
+            if (command == L"chooseLog") {
+                wchar_t name[32768]{};
+                OPENFILENAMEW dialog{sizeof(dialog)};
+                dialog.hwndOwner = window;
+                dialog.lpstrFile = name;
+                dialog.nMaxFile = std::size(name);
+                dialog.lpstrFilter = L"spice2x (*.txt, *.log)\0*.txt;*.log\0\0";
+                dialog.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+                if (!GetOpenFileNameW(&dialog)) {
+                    post(L"{\"type\":\"diagnoseCancelled\"}");
+                    return;
+                }
+                selected_log = name;
+            }
+            report = std::async(std::launch::async, diagnose, model.path, selected_log);
+            SetTimer(window, 2, 80, nullptr);
+            return;
+        }
         if (command == L"open") {
             ShellExecuteW(window, L"open", L"notepad.exe", (L"\"" + model.path.wstring() + L"\"").c_str(), nullptr,
                           SW_SHOW);
@@ -191,6 +216,8 @@ void message(const std::wstring& body) {
             }
         }
         next.save(path, expected);
+        if (path != model.path)
+            selected_log.clear();
         model = std::move(next);
         dirty = false;
         state(true);
@@ -322,6 +349,24 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (msg == WM_TIMER && wp == 1) {
         clear_labels();
+        return 0;
+    }
+    if (msg == WM_TIMER && wp == 2 && report.valid() &&
+        report.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        KillTimer(hwnd, 2);
+        std::wstring data = L"{\"type\":\"diagnosis\",\"facts\":{";
+        try {
+            bool first = true;
+            for (const auto& [key, value] : report.get()) {
+                if (!first)
+                    data += L",";
+                first = false;
+                data += quote(key) + L":" + quote(value);
+            }
+        } catch (const std::exception&) {
+            data += L"\"failed\":\"1\"";
+        }
+        post(data + L"}}");
         return 0;
     }
     if (msg == WM_CLOSE && !discard())

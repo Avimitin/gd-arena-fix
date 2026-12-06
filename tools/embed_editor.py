@@ -2,9 +2,10 @@
 from pathlib import Path
 import sys
 
-root, out, sdk = map(Path, sys.argv[1:])
+root, out, sdk, nvapi = map(Path, sys.argv[1:])
 ui = root / "src/config_editor/ui"
 assets = {p.relative_to(ui).as_posix(): p for p in ui.rglob("*") if p.is_file()}
+assets["nvapi-license.txt"] = nvapi / "License.txt"
 for name in ("LICENSE.txt", "NOTICE.txt"):
     assets["webview2-" + name] = sdk / name
 types = {".js": "text/javascript", ".html": "text/html", ".css": "text/css",

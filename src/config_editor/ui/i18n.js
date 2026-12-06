@@ -1,4 +1,5 @@
 const entries = {
+  diagnose:["Display diagnostics","显示诊断","顯示診斷"],
   outputOn:["Enabled","已启用","已啟用"], outputOff:["Disabled","已停用","已停用"],
   plugin:["Enable plugin","启用插件","啟用外掛程式"], path:["Configuration file","配置文件路径","設定檔路徑"],
   pluginOff:["Plugin is off. Your output assignments are retained.","插件已关闭，输出配置将保留。","外掛程式已停用，輸出配置將保留。"],
@@ -11,7 +12,7 @@ const entries = {
   fit:["Image fit","画面缩放","畫面縮放"], contain:["Keep aspect ratio","保持宽高比","保持長寬比"], stretch:["Stretch to fill","拉伸填满","延展填滿"], desktop:["Use desktop refresh rate","使用桌面刷新率","使用桌面更新率"], refresh:["Output refresh rate","输出刷新率","輸出更新率"], timing:["Game refresh rate","游戏刷新率","遊戲更新率"],
   size:["Game render size","游戏渲染分辨率","遊戲算繪解析度"], animation:["Animation timing","动画时序","動畫時序"], original:["Original","原始","原始"], speed:["Correct speed","校正速度","校正速度"], smooth:["Interpolate movement","运动插值","動作插值"], smoothing:["Smooth note movement","平滑音符移动","平滑音符移動"],
   characters:["Render Live2D characters","显示 Live2D 角色","顯示 Live2D 角色"], geometry:["Output geometry","输出区域","輸出區域"], width:["Width (0 = auto)","宽度（0 为自动）","寬度（0 為自動）"], height:["Height (0 = auto)","高度（0 为自动）","高度（0 為自動）"], x:["Horizontal offset (px)","水平偏移（像素）","水平位移（像素）"], y:["Vertical offset (px)","垂直偏移（像素）","垂直位移（像素）"],
-  rendering:["Game rendering","游戏渲染","遊戲算繪"], routing:["Output routing","输出路由","輸出路由"], custom:["Custom layout","自定义布局","自訂配置"], game:["Game controlled","由游戏控制","由遊戲控制"], missing:["When a monitor is missing","显示器断开时","螢幕中斷連線時"], off:["Disable output","关闭输出","停用輸出"], diagnostics:["Diagnostics","诊断日志","診斷記錄"], disable2d:["Disable side characters","关闭侧屏角色","停用側螢幕角色"], disableCopies:["Disable side compositing","关闭侧屏合成","停用側螢幕合成"],
+  rendering:["Game rendering","游戏渲染","遊戲算繪"], routing:["Output routing","输出路由","輸出路由"], custom:["Custom layout","自定义布局","自訂配置"], game:["Game controlled","由游戏控制","由遊戲控制"], missing:["When a monitor is missing","显示器断开时","螢幕中斷連線時"], off:["Disable output","关闭输出","停用輸出"], diagnostics:["Diagnostic logging","诊断日志","診斷記錄"], disable2d:["Disable side characters","关闭侧屏角色","停用側螢幕角色"], disableCopies:["Disable side compositing","关闭侧屏合成","停用側螢幕合成"],
   restore:["Restore game rendering defaults","恢复游戏渲染默认值","還原遊戲算繪預設值"], inventory:["Refresh displays","刷新显示器列表","重新偵測螢幕"], identify:["Identify displays","识别显示器","識別螢幕"], previous:["Current file value","文件中的当前值","檔案中的目前值"], choose:["Choose a monitor","选择显示器","選取螢幕"],
   inactive:["Game controls output placement. Choose Custom layout in Settings to edit routing.","输出位置由游戏控制。在设置中选择「自定义布局」可编辑输出。","輸出位置由遊戲控制。在設定中選取「自訂配置」即可編輯輸出。"],
   conflict:["The file changed on disk. Reload or use Save as.","文件已被其他程序更改。请重新加载或另存为。","檔案已被其他程式變更。請重新載入或另存新檔。"],

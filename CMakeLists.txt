@@ -85,18 +85,25 @@ FetchContent_Declare(webview2
     URL_HASH SHA256=ef128016dd1e51c59178c827ed5b8aa3322c57afa8675d930f8109505542ad74
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(webview2)
+FetchContent_Declare(nvapi
+    URL https://codeload.github.com/NVIDIA/nvapi/zip/51e5aae4bc40c3ccd3fb7d4dfd94256e7bfc496e
+    URL_HASH SHA256=7f3b786c35734df2572ef92f1346a5459c180446b32850026e0208a5eefa6cd5
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(nvapi)
 set(studio_dir "${CMAKE_CURRENT_BINARY_DIR}/studio")
 file(GLOB_RECURSE studio_assets CONFIGURE_DEPENDS src/config_editor/ui/*)
 add_custom_command(OUTPUT "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_editor.py" "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}"
-    DEPENDS tools/embed_editor.py ${studio_assets} "${webview2_SOURCE_DIR}/LICENSE.txt" "${webview2_SOURCE_DIR}/NOTICE.txt"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_editor.py" "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}" "${nvapi_SOURCE_DIR}"
+    DEPENDS tools/embed_editor.py ${studio_assets} "${webview2_SOURCE_DIR}/LICENSE.txt" "${webview2_SOURCE_DIR}/NOTICE.txt" "${nvapi_SOURCE_DIR}/License.txt"
     VERBATIM)
-add_executable(gd-arena-config WIN32 src/config_editor/editor.cpp src/config_editor/editor.rc "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc")
+add_executable(gd-arena-config WIN32 src/config_editor/editor.cpp src/config_editor/diagnose.cpp src/config_editor/editor.rc "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc")
 target_compile_options(gd-arena-config PRIVATE /W4 /EHsc /utf-8)
 target_include_directories(gd-arena-config PRIVATE "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}/build/native/include")
 target_link_libraries(gd-arena-config PRIVATE config-editor-model comdlg32 shell32 shlwapi ole32 version advapi32
     "${webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib")
 target_link_options(gd-arena-config PRIVATE /MANIFEST:NO /INCREMENTAL:NO)
+target_include_directories(gd-arena-config SYSTEM PRIVATE "${nvapi_SOURCE_DIR}")
+target_link_libraries(gd-arena-config PRIVATE "${nvapi_SOURCE_DIR}/amd64/nvapi64.lib")
 set_property(TARGET gd-arena-config APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/src/config_editor/editor.manifest")
 set_property(SOURCE src/config_editor/editor.rc PROPERTY OBJECT_DEPENDS
     "${CMAKE_SOURCE_DIR}/LICENSE;${CMAKE_SOURCE_DIR}/src/config_editor/editor.manifest;${CMAKE_SOURCE_DIR}/assets/config-editor/guitar-wrench-v2.ico")

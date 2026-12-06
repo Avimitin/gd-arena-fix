@@ -4,6 +4,8 @@
 
 The C++20 Win32 executable hosts the local cabinet UI in WebView2. CMake downloads the pinned WebView2 SDK at configure time and statically links its loader. The runtime is installed on the user's system. The resource build embeds the UI from `src/config_editor/ui`, its Three.js scene and textures, and license notices. The desktop executable reads monitors and uses `src/config_editor/model.cpp` for INI validation and safe writes.
 
+The editor also builds against a pinned NVIDIA NVAPI SDK. Diagnostics query the driver settings database on a worker thread. The game DLL has no dependency on NVAPI. The native collector in `diagnose.cpp` returns readings to the editor. The UI’s `diagnostic-report.js` interprets those readings independently of the DOM, and both the dialog and clipboard use the resulting report. Settings controls emit edits to `app.js`, which owns the draft and native commands.
+
 Run the `config-editor` CTest for file and model coverage. For the end-to-end desktop test, install Playwright Core in a build directory and run from PowerShell:
 
 ```powershell

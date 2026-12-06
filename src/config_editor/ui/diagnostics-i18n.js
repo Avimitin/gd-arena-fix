@@ -1,0 +1,46 @@
+const strings = {
+  check:["Checking this PC…","正在检查本机…","正在檢查本機…"],
+  choose:["Choose spice2x log…","选择 spice2x 日志…","選擇 spice2x 記錄…"],
+  rerun:["Check again","重新检查","重新檢查"], copy:["Copy report","复制报告","複製報告"], copied:["Copied","已复制","已複製"],
+  sample:["Last plugin sample","插件最近一次采样","外掛最近一次取樣"],
+  cadence:["Present callbacks","呈现回调频率","呈現回呼頻率"], ready:["Frames ready","准备就绪的帧数","就緒影格數"],
+  none:["No presentation sample found for this run.","未找到本次运行的呈现采样。","找不到本次執行的呈現取樣。"],
+  older:["The plugin log predates this spice2x launch.","插件日志早于此次 spice2x 启动。","外掛記錄早於此次 spice2x 啟動。"],
+  stopped:["The plugin was disabled or stopped during initialization. Check its INI and log.","插件已关闭或初始化中止，请检查配置和插件日志。","外掛已停用或初始化中止，請檢查設定和外掛記錄。"],
+  config:["Saved configuration and Windows","已保存的配置与 Windows","已儲存的設定與 Windows"],
+  missingIni:["The editor could not read a saved INI at this path.","无法读取此路径下的配置文件。","無法讀取此路徑下的設定檔。"],
+  off:["Custom output routing is disabled in the saved configuration.","已保存的配置关闭了自定义输出路由。","已儲存的設定已停用自訂輸出路由。"],
+  timing:["Saved game refresh","已保存的游戏刷新率","已儲存的遊戲更新率"], actual:["Last logged game refresh request","日志中的游戏请求刷新率","記錄中的遊戲要求更新率"],
+  desktop:["Current Windows desktop","当前 Windows 桌面","目前 Windows 桌面"], mode:["Configured output","已配置的输出","已設定的輸出"],
+  routed:["Last exclusive mode on this display","此屏日志中的独占模式","此螢幕記錄中的獨佔模式"],
+  unknown:["Unavailable","无法读取","無法讀取"], missing:["File not found or unreadable","文件不存在或无法读取","檔案不存在或無法讀取"],
+  layout:["Arena layout","机台布局","機台配置"], layoutFix:["For custom routing, use -gdalayout 4 and check the effective layout after restarting.","自定义路由请使用 -gdalayout 4，重启后检查实际布局。","自訂路由請使用 -gdalayout 4，重新啟動後檢查實際配置。"],
+  dll:["DLL load recorded","已记录 DLL 加载","已記錄 DLL 載入"], yes:["Yes","是","是"], absent:["No matching entry","未找到相关记录","找不到相關記錄"],
+  force:["Forced refresh","强制刷新率","強制更新率"],
+  sourceMode:["Logged D3D9 adapter 0 fullscreen rate","日志中的 D3D9 适配器 0 全屏刷新率","記錄中的 D3D9 配接器 0 全螢幕更新率"],
+  flags:["Launch options","启动参数","啟動參數"], driverRequest:["spice2x requested that NVIDIA disable its frame limiter.","spice2x 曾请求 NVIDIA 关闭帧率限制。","spice2x 曾要求 NVIDIA 關閉影格率限制。"],
+  flagsFix:["For exclusive routing, turn off Windowed Mode and Force Single Adapter in spice2x.","使用独占路由时，请关闭 spice2x 的窗口模式和强制单适配器。","使用獨佔路由時，請關閉 spice2x 的視窗模式及強制單一配接器。"],
+  nv:["Current NVIDIA driver profile","当前 NVIDIA 驱动配置","目前 NVIDIA 驅動設定"], global:["Global profile (spice64.exe)","全局配置（spice64.exe）","全域設定（spice64.exe）"],
+  cap:["Max Frame Rate","最大帧速率","最大畫面播放速率"], unlimited:["Limiter off","未启用限制","未啟用限制"],
+  sync:["Vertical sync","垂直同步","垂直同步"], app:["Application controlled","由应用程序控制","由應用程式控制"],
+  on:["Forced on","强制开启","強制開啟"], disabled:["Forced off","强制关闭","強制關閉"], fast:["Fast","快速","快速"],
+  interval:["The driver requests a fraction of the refresh rate. Check Vertical sync for spice64.exe.","驱动设置为刷新率的一个分数，请检查 spice64.exe 的垂直同步设置。","驅動設定為更新率的一部分，請檢查 spice64.exe 的垂直同步設定。"],
+  failed:["Could not complete the local check.","无法完成本机检查。","無法完成本機檢查。"],
+
+  sampleScope:["A callback counts once when any output is ready. Individual screens can present at different rates.","任一输出就绪时，该次回调记作一帧。各屏幕的实际呈现帧率可能不同。","任一輸出就緒時，該次回呼計為一格。各螢幕的實際呈現影格率可能不同。"],
+  estimate:["Estimated ready-frame rate","估算的就绪帧率","估算的就緒影格率"],
+  belowLogged:["This sample was below the game's logged request of {rate} Hz.","此采样的就绪帧率低于游戏日志中请求的 {rate} Hz。","此取樣的就緒影格率低於遊戲記錄中要求的 {rate} Hz。"],
+  belowSaved:["This sample was below the currently saved rate of {rate} Hz.","此采样的就绪帧率低于当前保存的 {rate} Hz。","此取樣的就緒影格率低於目前儲存的 {rate} Hz。"],
+  desktopFix:["This output follows a desktop running below the saved game rate of {rate} Hz.","此输出跟随桌面，桌面刷新率低于已保存的游戏刷新率 {rate} Hz。","此輸出跟隨桌面，桌面更新率低於已儲存的遊戲更新率 {rate} Hz。"],
+  routeFix:["The exclusive output requests a lower rate than the saved game rate of {rate} Hz.","此独占输出请求的刷新率低于已保存的游戏刷新率 {rate} Hz。","此獨佔輸出要求的更新率低於已儲存的遊戲更新率 {rate} Hz。"],
+  forceFix:["The launcher forced a lower refresh rate than the game's logged request of {rate} Hz.","启动器强制的刷新率低于游戏日志中请求的 {rate} Hz。","啟動器強制的更新率低於遊戲記錄中要求的 {rate} Hz。"],
+  capFix:["The driver frame limit is below the saved game rate of {rate} Hz.","驱动帧率上限低于已保存的游戏刷新率 {rate} Hz。","驅動程式的影格率上限低於已儲存的遊戲更新率 {rate} Hz。"],
+  fallback:["Configured monitor {device} is disconnected. This output uses the primary monitor.","配置的显示器 {device} 未连接，此输出使用主显示器。","設定的螢幕 {device} 未連線，此輸出使用主螢幕。"],
+  unresolved:["Configured monitor is disconnected","配置的显示器未连接","設定的螢幕未連線"],
+  desktopRate:["Desktop refresh","桌面刷新率","桌面更新率"],
+};
+
+export function diagnosticText(locale, key, values = {}) {
+  const index = ["en", "zh-CN", "zh-TW"].indexOf(locale);
+  return strings[key][Math.max(0, index)].replace(/{(\w+)}/g, (_, name) => values[name]);
+}

@@ -33,6 +33,57 @@ async function test() {
         await page.waitForFunction(() => document.getElementById("file")?.textContent.includes(".ini"));
         assert.equal(await page.locator("#scene canvas").count(),1);
         await page.locator("#language").selectOption("en");
+        const report=page.locator("#report");
+        await page.getByRole("button",{name:"Display diagnostics"}).click();
+        await report.getByText("log.txt · File not found or unreadable",{exact:true}).waitFor();
+        const spiceFile=path.join(dir,"log.txt"), pluginFile=path.join(dir,"gd-arena-fix.log");
+        fs.writeFileSync(spiceFile,"[2025/03/01 12:00:00] I:launcher: SpiceTools Bootstrap (x64) (spice2x)\n  -graphics-force-refresh 60\nI:gitadora: arena model: four-window mode\nI:launcher: loading hook DLL gd-arena-fix.dll\n");
+        fs.writeFileSync(pluginFile,"[3] Present callbacks 120.00 Hz; output ready 600/600; max gap 9 ms\n");
+        await page.locator("#rerun").click();
+        await report.getByText("Forced refresh · 60 Hz",{exact:true}).waitFor();
+        assert.match(await report.innerText(),/Estimated ready-frame rate · 120\.00 FPS/);
+        assert.match(await report.innerText(),/Arena layout · four-window/);
+        assert.match(await report.innerText(),/Current NVIDIA driver profile/);
+        fs.appendFileSync(pluginFile,"[4] Present callbacks 120.00 Hz; output ready 250/600; max gap 9 ms\n");
+        await page.locator("#rerun").click();
+        await report.getByText("Estimated ready-frame rate · 50.00 FPS",{exact:true}).waitFor();
+        assert.match(await report.innerText(), /below the currently saved rate of 60 Hz/);
+        fs.appendFileSync(pluginFile,"[5] Source; requested output 1920x1080 @ 144 Hz\n[6] Present callbacks 144.00 Hz; output ready 450/600\n");
+        await page.locator("#rerun").click();
+        await report.getByText("Estimated ready-frame rate · 108.00 FPS",{exact:true}).waitFor();
+        assert.match(await report.innerText(), /below the game's logged request of 144 Hz/);
+        assert.match(await report.innerText(), /launcher forced a lower refresh rate/);
+        fs.utimesSync(pluginFile,new Date(2024,0,1),new Date(2024,0,1));
+        await page.locator("#rerun").click();
+        await report.getByText(/predates this spice2x launch/).waitFor();
+        assert.doesNotMatch(await report.innerText(),/250 \/ 600/);
+        fs.appendFileSync(spiceFile,"I:debughook: Present callbacks 121.00 Hz; output ready 605/605; max gap 8 ms\n");
+        await page.locator("#rerun").click();
+        await report.getByText("Present callbacks · 121.00 Hz",{exact:true}).waitFor();
+        await page.locator("#dismiss-diagnosis").click();
+        // Interpretation also works with missing host data and mixed monitor rates.
+        const cases = await page.evaluate(async () => {
+            const {buildDiagnosticReport} = await import("./diagnostic-report.js");
+            const {diagnosticText} = await import("./diagnostics-i18n.js");
+            const reportText = (facts, locale = "en") => buildDiagnosticReport(facts,
+                (key, values) => diagnosticText(locale, key, values), key => key).map(line => line.value).join("\n");
+            const sample = {callback:"59.94", ready:"60", frames:"60"};
+            const routes = {enabled:"1", target:"240", cap:"90", vsync:"1/2",
+                "route.main.device":"DISPLAY1", "route.main.connected":"1", "route.main.mode":"exclusive", "route.main.hz":"240",
+                "route.touch.device":"DISPLAY2", "route.touch.connected":"1", "route.touch.mode":"borderless", "route.touch.desktop":"90"};
+            return {unknown:reportText(sample), fractional:reportText({...sample, requested:"60"}),
+                routes:reportText(routes), localized:["zh-CN","zh-TW"].map(locale => reportText(routes, locale))};
+        });
+        assert.match(cases.unknown, /59\.94 FPS/);
+        assert.doesNotMatch(cases.unknown, /below|120/);
+        assert.doesNotMatch(cases.fractional, /below/);
+        assert.match(cases.routes, /main · DISPLAY1 · exclusive · 240 Hz/);
+        assert.match(cases.routes, /touch · DISPLAY2 · borderless · Desktop refresh · 90 Hz/);
+        assert.match(cases.routes, /driver frame limit is below the saved game rate of 240 Hz/);
+        for (const localized of cases.localized) {
+            assert.match(localized, /240 Hz/);
+            assert.doesNotMatch(localized, /\{rate\}|undefined|driver frame limit/);
+        }
         assert.equal(await page.locator("#pick-main small").textContent(),"Disabled");
         await page.getByLabel("Enable plugin",{exact:true}).check();
         assert.equal(await page.locator("#pick-main small").textContent(),"Enabled");
@@ -85,17 +136,22 @@ async function test() {
         await page.reload();
         await page.waitForFunction(()=>document.getElementById("file").textContent.includes(".ini"));
         const metrics = await context.newCDPSession(page);
-        for (const [width,height] of [[1280,620],[1024,560]]) {
+        for (const [width,height] of [[1920,1080],[1440,900],[1280,720],[1280,620],[1024,560]]) {
             await metrics.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
             const overflow = await page.evaluate(() => {
                 const sheet = document.getElementById("sheet");
                 const language = document.getElementById("language");
                 const issues = [];
+                if(sheet.clientWidth>368 || sheet.clientWidth>innerWidth/3)
+                    issues.push({panelWidth:sheet.clientWidth,windowWidth:innerWidth});
                 for (const locale of ["en","zh-CN","zh-TW"]) {
                     language.value = locale;
                     language.dispatchEvent(new Event("change"));
                     for (const role of ["general","main","left","right","touch"]) {
                         if (role !== "general") document.getElementById("pick-"+role).click();
+                        const controls=[...sheet.querySelectorAll("#fields > .grid:first-of-type > label")];
+                        if(controls.some((control,i)=>i && control.offsetTop < controls[i-1].offsetTop+controls[i-1].offsetHeight-1))
+                            issues.push({locale,role,layout:"overlapping setting rows"});
                         sheet.querySelectorAll("details").forEach(section => section.open = true);
                         if (sheet.scrollHeight > sheet.clientHeight + 1 || sheet.scrollWidth > sheet.clientWidth + 1)
                             issues.push({locale,role,needed:sheet.scrollHeight,available:sheet.clientHeight});

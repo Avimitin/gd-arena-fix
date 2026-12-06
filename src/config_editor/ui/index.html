@@ -8,6 +8,8 @@
 <div class="workspace">
 <main><div id="scene"></div><svg id="leaders" aria-hidden="true"></svg><div id="shortcuts"></div><button id="reset" class="round">⟲</button><span id="hint"></span></main>
 <aside id="sheet" aria-labelledby="panel-title"><div class="sheethead"><h1 id="panel-title" tabindex="-1"></h1><button id="close" class="round" hidden>×</button></div>
-<div id="fields"></div><section id="save-panel"><label id="path-label" for="file"></label><output id="file"></output><button id="save" class="primary"></button></section>
+<div id="fields"></div><section id="save-panel"><label id="path-label" for="file"></label><output id="file"></output><button id="save" class="primary"></button><div id="file-actions" class="actions"></div></section>
 <div id="notice" role="status"></div></aside></div>
+<dialog id="diagnosis" aria-labelledby="diagnosis-title"><div class="sheethead"><h2 id="diagnosis-title"></h2><button class="round" id="dismiss-diagnosis">×</button></div>
+<div id="report" role="status"></div><footer><button id="choose-log"></button><button id="rerun"></button><button id="copy-report"></button></footer></dialog>
 <script type="module" src="app.js"></script></body></html>

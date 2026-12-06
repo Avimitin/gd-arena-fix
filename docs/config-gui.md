@@ -16,4 +16,12 @@ Select the center monitor and expand **Game rendering** to set game resolution, 
 
 Changes preview immediately. **Save** or Ctrl+S validates the settings and writes the INI. Closing a sheet keeps pending edits. Closing the application or reloading the file prompts before discarding them. Settings also includes Save as, Reload, Open INI in Notepad, diagnostics, missing-monitor policy and Restore game rendering defaults. Restart the game after saving.
 
+### Display diagnostics
+
+After playing, open **Settings → Display diagnostics**. The report shows the latest logged presentation interval, the saved INI, the configured destination and mode for each enabled output, current Windows display modes, and the NVIDIA frame limit and vertical sync policy for `spice64.exe`. It uses the active global NVIDIA profile if the driver has no application profile. Missing readings appear as unavailable.
+
+The editor reads `gd-arena-fix.log` beside the INI. It finds the newest `log.txt`, `spice2x.log`, or `spice.log` there or in the parent game directory when the INI is under `modules`. **Choose spice2x log** opens a log from another location. The report distinguishes the launcher’s requested refresh and D3D9 display mode from the plugin’s callback rate and frames ready. A missing, incomplete, or older plugin log can still yield a timing sample if spice2x captured one for that launch. A sample taken during startup or pause can be slower than gameplay. The estimated ready-frame rate is the callback rate multiplied by the fraction of callbacks with output ready. With multiple routed screens, a callback counts once if any output presented. Individual monitors’ delivered FPS and input latency are outside this measurement. The report compares the sample with the refresh requested during that run when available, and labels comparisons against the saved configuration when the log omits the request.
+
+**Copy report** copies the displayed findings, including the local log paths, for a support request. The check reads logs and driver settings locally and does not change them.
+
 The C++ file model preserves comments, unknown fields, missing-key fallbacks and compatible encodings. Changed existing files receive a sibling backup before replacement. Concurrent edits on disk block saving. A missing file is created only on Save. See [Development](development.md) for verification.

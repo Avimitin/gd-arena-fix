@@ -83,6 +83,8 @@ If the mod does not activate, check `gd-arena-fix.log` beside the DLL for
 unsupported settings, an unsupported game build, or a conflicting patch.
 Remove this DLL's `-k` argument to stop loading the mod.
 
+To investigate refresh rate or output FPS, play a song and open **Settings → Display diagnostics**. Compare the game's sampled ready-frame rate with the requested refresh, each enabled output's mode, spice2x launch settings and NVIDIA driver limits. Use **Copy report** to share the readings. [Reading the report](docs/config-gui.md#display-diagnostics)
+
 ## Configuration GUI (optional)
 
 Click a screen on the cabinet or its **Enabled / Disabled** label to zoom in
