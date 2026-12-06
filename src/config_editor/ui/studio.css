@@ -24,7 +24,9 @@ label select, label input[type=number] { width: 100%; min-width: 0; height: 34px
 .check input { margin: 0; accent-color: #196b54; width: 17px; height: 17px; }
 #left-character-note, .grid > .output-owner { margin: -6px 0 0 25px; color: #40584d; font-size: 13px; }
 details, #save-panel, .actions { margin-top: 16px; border-top: 1px solid #d2dcd6; }
-details .grid label:not(.check) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: center; gap: 8px; }
+.game-rendering { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #d2dcd6; }
+.game-rendering h2 { margin: 0 0 6px; font-size: 16px; color: #165d4b; }
+:where(details, .game-rendering) .grid label:not(.check) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: center; gap: 8px; }
 summary { padding-block: 8px; color: #165d4b; font-weight: 600; cursor: pointer; }
 .actions { display: grid; gap: 0; padding-top: 4px; }
 .actions button {
@@ -61,6 +63,8 @@ button:disabled, select:disabled { cursor: default; }
   summary { padding-block: 5px; }
 }
 @media (max-height: 760px) {
+  .game-rendering { padding-bottom: 4px; margin-bottom: 4px; }
+  .game-rendering h2 { margin-bottom: 3px; }
   #sheet { padding-block: 8px; }
   .grid { gap: 3px; }
   .check, .actions button { min-height: 24px; }

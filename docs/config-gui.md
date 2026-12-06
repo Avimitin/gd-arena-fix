@@ -14,7 +14,7 @@ Each output has its own enablement, monitor, presentation mode, image fit and ge
 
 New configurations use 120 Hz game rendering with interpolated movement and smooth notes. Switching the plugin on in the editor applies these defaults when the current settings are 60 Hz with original animation timing. Other timing combinations and per-monitor refresh choices are preserved.
 
-Select the center monitor and expand **Game rendering** to set game resolution, refresh, animation timing and note smoothing. Game refresh and exclusive output refresh offer **60, 90, 120, 144, 160, 240 and 360 Hz**. **Use desktop refresh rate** stores `0` for an output. Borderless presentation follows the desktop. An existing non-preset rate is displayed as a read-only current value until replaced. The monitor and game must support the selected mode.
+Select the center monitor to see **Game rendering** at the top of the panel. Game resolution, refresh, animation timing and note smoothing are always visible above the output routing controls. Game refresh and exclusive output refresh offer **60, 90, 120, 144, 160, 240 and 360 Hz**. **Use desktop refresh rate** stores `0` for an output. Borderless presentation follows the desktop. An existing non-preset rate is displayed as a read-only current value until replaced. The monitor and game must support the selected mode.
 
 Changes preview immediately. **Save** or Ctrl+S validates the settings and writes the INI. Closing a sheet keeps pending edits. Closing the application or reloading the file prompts before discarding them. Settings also includes Save as, Reload, Open INI in Notepad, diagnostics, missing-monitor policy and Restore game rendering defaults. Restart the game after saving.
 

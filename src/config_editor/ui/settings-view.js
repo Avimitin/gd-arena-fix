@@ -51,8 +51,26 @@ export function renderSettings({selected, draft, devices, overrides, conversion}
   function action(parent,key,click){
     const button=element("button",t(key));button.onclick=click;parent.append(button);
   }
+  function gameRendering(parent){
+    const section=element("section"), heading=element("h2",t("rendering"));
+    heading.id="game-rendering-title";
+    section.setAttribute("aria-labelledby",heading.id);
+    section.className="game-rendering";
+    parent.append(section);section.append(heading);
+    const render=grid(section);
+    const size=element("label",t("size")),input=element("select");input.id="display.width";
+    for(const v of sizes)input.add(option(v,v));
+    const current=draft["display.width"]+"×"+draft["display.height"];
+    if(!sizes.includes(current)){const old=option(current,t("previous")+" · "+current);old.disabled=true;input.add(old);}
+    input.value=current;input.onchange=()=>actions.resolution(input.value);
+    size.append(input);render.append(size);
+    select(render,"display.refresh","timing",rates);
+    select(render,"display.animationtiming","animation",choices(["0","original"],["1","speed"],["2","smooth"]));
+    toggle(render,"display.notesmoothing","smoothing");
+  }
   function routePanel(parent){
     const p="output."+selected+".", locked=!routed;
+    if(selected==="main")gameRendering(parent);
     if(locked)ownerNote(parent);
     const basic=grid(parent);
     toggle(basic,p+"enabled","enabled",locked);
@@ -84,18 +102,6 @@ export function renderSettings({selected, draft, devices, overrides, conversion}
     }
     const geom=group(parent,"geometry");
     for(const key of ["width","height","x","y"])number(geom,p+key,key,locked||(exclusive && ["x","y"].includes(key)));
-    if(selected==="main"){
-      const render=group(parent,"rendering");
-      const size=element("label",t("size")),input=element("select");input.id="display.width";
-      for(const v of sizes)input.add(option(v,v));
-      const current=draft["display.width"]+"×"+draft["display.height"];
-      if(!sizes.includes(current)){const old=option(current,t("previous")+" · "+current);old.disabled=true;input.add(old);}
-      input.value=current;input.onchange=()=>actions.resolution(input.value);
-      size.append(input);render.append(size);
-      select(render,"display.refresh","timing",rates);
-      select(render,"display.animationtiming","animation",choices(["0","original"],["1","speed"],["2","smooth"]));
-      toggle(render,"display.notesmoothing","smoothing");
-    }
   }
   function generalPanel(parent){
     const basic=grid(parent);

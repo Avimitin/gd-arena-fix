@@ -128,7 +128,11 @@ async function test() {
         assert(!routedPreview.equals(await page.locator("#scene canvas").screenshot()));
         await page.locator("#pick-main").click();
         assert(await page.locator('[id="output.main.monitor"]').isDisabled());
-        await page.locator("details[data-group=rendering] summary").click();
+        const rendering=page.getByRole("region",{name:"Game rendering",exact:true});
+        assert(await rendering.evaluate(section=>section===section.parentElement.firstElementChild));
+        for(const id of ["display.width","display.refresh","display.animationtiming","display.notesmoothing"]){
+            assert(await rendering.locator('[id="'+id+'"]').isVisible());
+        }
         assert(await page.locator('[id="display.refresh"]').isEnabled());
         await page.locator("#close").click();
         await routingSwitch.check();
@@ -220,7 +224,7 @@ async function test() {
         await field("outputs.enabled").check();
         await page.locator("#pick-main").focus();
         await page.keyboard.press("Enter");
-        await page.locator("details[data-group=rendering] summary").click();
+        assert(await field("display.width").isVisible());
         assert.equal(await field("display.refresh").inputValue(),"120");
         assert.equal(await field("display.animationtiming").inputValue(),"2");
         assert(await field("display.notesmoothing").isChecked());
