@@ -41,6 +41,7 @@ void* original_method(void* object, size_t index);
 void wrap_factory(IDirect3D9Ex* factory);
 bool fit_output_window(HWND window, bool windowed, HMONITOR monitor);
 bool compose();
+IDirect3DSurface9* present_routed_overlay(IDirect3DDevice9Ex* native, IDirect3DSurface9* main); // AddRef'd if composed
 void release_canvas();
 IDirect3DSurface9* physical_backbuffer(); // AddRef'd result; used by smoke test
 void install_timing_and_present();

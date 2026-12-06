@@ -885,6 +885,13 @@ FrameResult present_frame() {
         }
     }
     state.sources_reported = false;
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> composite;
+    if (state.resolution.routed[size_t(Role::Main)]) {
+        auto& main = sources[size_t(Role::Main)];
+        composite.Attach(present_routed_overlay(state.device, main));
+        if (composite)
+            main = composite.Get();
+    }
     return detail::present(sources, state.resolution);
 }
 std::vector<HookRequest> hook_requests() {

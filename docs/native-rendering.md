@@ -30,7 +30,9 @@ are scaled with the D3D half-pixel convention; caller data is unchanged.
 Projected geometry keeps its logical coordinate space. The dynamic font
 renderer builds its projection from the physical target description, so its
 profile-guarded constant upload is corrected to use the logical dimensions.
-With matching, non-MSAA FLIP or COPY swap chains, the main canvas reuses the
+Routed spice2x overlays use a separate main canvas so opening or closing a panel
+preserves the underlying game image. Otherwise, with matching, non-MSAA FLIP
+or COPY swap chains, the main canvas reuses the
 physical backbuffer. This removes the final full-screen copy and an additional
 output-sized render target. Other swap effects retain a separate native-size canvas
 and output copy. Reset releases and reacquires the backbuffer reference.

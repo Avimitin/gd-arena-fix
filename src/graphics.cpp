@@ -7,6 +7,7 @@
 #include <intrin.h>
 #include <limits>
 #include <memory>
+#include <wrl/client.h>
 
 namespace gd {
 using FactoryCreate = HRESULT(STDMETHODCALLTYPE*)(IDirect3D9Ex*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*,
@@ -39,6 +40,16 @@ static HMONITOR main_monitor = nullptr;
 static unsigned logical_width = 3840, logical_height = 2160;
 static std::vector<IDirect3DSwapChain9*> main_chains;
 static thread_local bool internal_call = false;
+using ChainPresent = HRESULT(STDMETHODCALLTYPE*)(IDirect3DSwapChain9*, const RECT*, const RECT*, HWND, const RGNDATA*,
+                                                 DWORD);
+static Microsoft::WRL::ComPtr<IDirect3DSwapChain9> overlay_chain, native_main_chain;
+static thread_local IDirect3DSwapChain9* overlay_pass = nullptr;
+static HRESULT STDMETHODCALLTYPE routed_chain_present(IDirect3DSwapChain9* chain, const RECT* src, const RECT* dst,
+                                                      HWND window, const RGNDATA* dirty, DWORD flags) {
+    if (chain == overlay_pass)
+        return D3D_OK;
+    return reinterpret_cast<ChainPresent>(original_method(chain, 3))(chain, src, dst, window, dirty, flags);
+}
 static bool native_target(IDirect3DDevice9Ex* object) {
     return object == device && canvas_bound;
 }
@@ -95,6 +106,8 @@ struct InternalCall {
 };
 
 void release_canvas() {
+    overlay_chain.Reset();
+    native_main_chain.Reset();
     canvas_bound = false;
     canvas_is_backbuffer = false;
     if (canvas) {
@@ -117,6 +130,24 @@ static bool get_main_present_parameters(D3DPRESENT_PARAMETERS& parameters) {
     const HRESULT hr = chain->GetPresentParameters(&parameters);
     chain->Release();
     return SUCCEEDED(hr);
+}
+static void prepare_routed_overlay(IDirect3DSurface9* physical) {
+    using Microsoft::WRL::ComPtr;
+    if (!routing::requested())
+        return;
+    ComPtr<IDirect3DDevice9> native;
+    ComPtr<IDirect3DSwapChain9> wrapped, real;
+    if (FAILED(physical->GetDevice(&native)) || native.Get() == device || FAILED(device->GetSwapChain(0, &wrapped)) ||
+        FAILED(native->GetSwapChain(0, &real)) || wrapped.Get() == real.Get())
+        return;
+    try {
+        hook_method(real.Get(), 10, 3, reinterpret_cast<void*>(routed_chain_present));
+    } catch (const std::exception& e) {
+        log("Routed overlay unavailable: %s", e.what());
+        return;
+    }
+    overlay_chain = std::move(wrapped);
+    native_main_chain = std::move(real);
 }
 static bool make_canvas() {
     InternalCall bypass;
@@ -147,7 +178,10 @@ static bool make_canvas() {
     const bool matching_parameters = have_parameters && parameters.BackBufferWidth == desc.Width &&
                                      parameters.BackBufferHeight == desc.Height &&
                                      parameters.MultiSampleType == D3DMULTISAMPLE_NONE;
-    if (supported_effect && matching_parameters) {
+    prepare_routed_overlay(physical);
+    // Keep the unadorned game image across frames. Games can leave static
+    // regions untouched even after an overlay covering those pixels is closed.
+    if (!overlay_chain && supported_effect && matching_parameters) {
         canvas = physical;
         canvas_is_backbuffer = true;
         log("Native main target reuses physical backbuffer: %ux%u; swap effect=%u, buffers=%u; logical=%ux%u",
@@ -199,6 +233,48 @@ bool compose() {
             log("ERROR: main output StretchRect failed: %08lx", hr);
     }
     return SUCCEEDED(hr);
+}
+// Spice processes its overlay bindings and draws the overlay during a wrapped
+// main Present. Run that pass once before fanning the completed image out.
+IDirect3DSurface9* present_routed_overlay(IDirect3DDevice9Ex* native, IDirect3DSurface9* main) {
+    if (!overlay_chain || !native || !main)
+        return nullptr;
+    InternalCall bypass;
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IDirect3DSurface9> backbuffer;
+    if (FAILED(native->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backbuffer)))
+        return nullptr;
+    if (FAILED(native->StretchRect(main, nullptr, backbuffer.Get(), nullptr, D3DTEXF_NONE)))
+        return nullptr;
+    ComPtr<IDirect3DSurface9> previous;
+    D3DVIEWPORT9 viewport{};
+    RECT scissor{};
+    if (FAILED(native->GetRenderTarget(0, &previous)) || FAILED(native->GetViewport(&viewport)) ||
+        FAILED(native->GetScissorRect(&scissor)))
+        return nullptr;
+    const bool switch_target = previous.Get() != backbuffer.Get();
+    if (switch_target && FAILED(native->SetRenderTarget(0, backbuffer.Get())))
+        return nullptr;
+    // Let the wrapper process shortcuts and compose on the source. Suppress
+    // only its final flip of this hidden chain on the calling thread.
+    struct OverlayPass {
+        OverlayPass() {
+            overlay_pass = native_main_chain.Get();
+        }
+        ~OverlayPass() {
+            overlay_pass = nullptr;
+        }
+    };
+    {
+        OverlayPass pass;
+        overlay_chain->Present(nullptr, nullptr, nullptr, nullptr, D3DPRESENT_DONOTWAIT);
+    }
+    if (switch_target) {
+        native->SetRenderTarget(0, previous.Get());
+        native->SetViewport(&viewport);
+        native->SetScissorRect(&scissor);
+    }
+    return backbuffer.Detach();
 }
 bool save_surface_bmp(IDirect3DDevice9Ex* owner, IDirect3DSurface9* surface, const wchar_t* path) {
     D3DSURFACE_DESC desc{};

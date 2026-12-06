@@ -409,12 +409,15 @@ The game's own character preferences still choose *which* character is shown;
 
 ## Overlays and screenshots
 
-spice2x's own overlay/screenshot path is tied to its wrapped swapchains. Routed
-destination chains are created on the native device and presented directly, so
-spice2x does not see them: routed frames may be missing from spice2x capture or
-overlay composition. The mod's own `Diagnostics=1` capture (Ctrl+Shift+F8, which
-requires the game process to be focused) still saves the main canvas beside the
-DLL.
+On the routed Main screen, F12 toggles the spice2x FPS counter and F2 toggles
+its operator panel with the default bindings. The same shortcuts work in
+exclusive and borderless mode. Custom bindings follow the spice2x configuration.
+
+The router runs the main wrapped swapchain's overlay pass on a fresh copy of
+the game canvas before scaling it to the visible destination. It skips the
+hidden window's physical flip, so the selected destination still sets the
+cadence. The DLL's own Ctrl+Shift+F8 capture saves the game canvas beside the
+DLL when `Diagnostics=1` and the game has focus.
 
 ## DPI and physical pixels
 

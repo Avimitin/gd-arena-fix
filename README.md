@@ -166,6 +166,9 @@ on its assigned monitor. Geometry rules, environment
 overrides and known limits are documented in
 [docs/output-routing.md](docs/output-routing.md).
 
+Press **F12** to show or hide the spice2x FPS counter on the routed Main screen
+with the default overlay bindings.
+
 ```ini
 [outputs]
 Enabled=1
