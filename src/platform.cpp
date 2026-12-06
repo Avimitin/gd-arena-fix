@@ -131,13 +131,60 @@ std::string sha256_file(const wchar_t* path) {
     CloseHandle(file);
     return result;
 }
-bool validate_game(HMODULE module) {
-    wchar_t path[MAX_PATH];
-    if (!GetModuleFileNameW(module, path, MAX_PATH))
+// Only read metadata from the loaded module. The disk file can differ from
+// what the game is running when a launcher applies patches in memory.
+template <typename T> static bool read_image_metadata(HMODULE module, size_t offset, T& result) {
+    const auto address = reinterpret_cast<uintptr_t>(module) + offset;
+    SIZE_T size = 0;
+    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address), &result, sizeof(T), &size) &&
+           size == sizeof(T);
+}
+static bool matches_image_build(HMODULE module, size_t section_offset, const IMAGE_NT_HEADERS64& nt,
+                                const target::Profile& profile) {
+    const auto& build = profile.build;
+    const auto& opt = nt.OptionalHeader;
+    if (opt.SizeOfCode != build.code_size || opt.AddressOfEntryPoint != build.entrypoint ||
+        opt.SizeOfImage != build.image_size || nt.FileHeader.NumberOfSections != build.sections.size() ||
+        section_offset + build.sections.size() * sizeof(IMAGE_SECTION_HEADER) > opt.SizeOfHeaders ||
+        opt.SizeOfHeaders > build.sections.front().rva)
         return false;
-    const auto hash = sha256_file(path);
-    log("gdxg.dll SHA256: %s", hash.c_str());
-    return target::select(hash);
+    for (const auto& layout : build.sections) {
+        IMAGE_SECTION_HEADER section{};
+        if (!read_image_metadata(module, section_offset, section) || section.VirtualAddress != layout.rva ||
+            section.Misc.VirtualSize != layout.virtual_size || section.Characteristics != layout.characteristics)
+            return false;
+        section_offset += sizeof(section);
+    }
+    std::array<uint8_t, 24> codeview{};
+    if (!read_image_metadata(module, build.codeview_rva, codeview) || codeview != build.codeview_id)
+        return false;
+    const auto base = reinterpret_cast<uintptr_t>(module);
+    return reinterpret_cast<uintptr_t>(GetProcAddress(module, "dll_entry_init")) == base + build.avs_init &&
+           reinterpret_cast<uintptr_t>(GetProcAddress(module, "dll_entry_main")) == base + build.avs_main;
+}
+bool validate_game(HMODULE module) {
+    target::selected = nullptr;
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (!module || !read_image_metadata(module, 0, dos) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
+        dos.e_lfanew < static_cast<LONG>(sizeof(dos)) || dos.e_lfanew >= 4096 ||
+        !read_image_metadata(module, dos.e_lfanew, nt) || nt.Signature != IMAGE_NT_SIGNATURE ||
+        nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 || !(nt.FileHeader.Characteristics & IMAGE_FILE_DLL) ||
+        nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+        nt.FileHeader.SizeOfOptionalHeader != sizeof(IMAGE_OPTIONAL_HEADER64))
+        return false;
+    const target::Profile* match = nullptr;
+    for (const auto* profile : target::supported) {
+        if (!matches_image_build(module, static_cast<size_t>(dos.e_lfanew) + sizeof(nt), nt, *profile))
+            continue;
+        if (match)
+            return false;
+        match = profile;
+    }
+    target::selected = match;
+    if (match)
+        log("gdxg.dll loaded build: %s (PE layout, CodeView ID and AVS entry points verified)", match->name);
+    return match != nullptr;
 }
 // Replace individual slots in the existing table. Native D3D implementations
 // can use private slots beyond the public COM interface: cloning only the public

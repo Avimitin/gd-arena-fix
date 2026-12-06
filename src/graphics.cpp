@@ -580,7 +580,7 @@ static HRESULT STDMETHODCALLTYPE reset_ex(IDirect3DDevice9Ex* object, D3DPRESENT
     // Destination chains and held surfaces are default-pool resources: they
     // must be gone before the device resets, and are rebuilt only after the
     // next successful source acquisition.
-    routing::on_before_reset(object);
+    routing::on_before_reset();
     release_canvas();
     main_chains.clear();
     force_windowed_presentation(pp, "ResetEx");
@@ -595,6 +595,7 @@ static HRESULT STDMETHODCALLTYPE reset_ex(IDirect3DDevice9Ex* object, D3DPRESENT
         fit_main_window(pp);
         if (!make_canvas())
             return D3DERR_NOTAVAILABLE;
+        routing::on_device_ready();
     }
     return hr;
 }
@@ -602,7 +603,7 @@ static HRESULT STDMETHODCALLTYPE reset(IDirect3DDevice9Ex* object, D3DPRESENT_PA
     auto original = reinterpret_cast<Reset>(original_method(object, 16));
     if (object != device || !pp)
         return original(object, pp);
-    routing::on_before_reset(object);
+    routing::on_before_reset();
     release_canvas();
     main_chains.clear();
     force_windowed_presentation(pp, "Reset");
@@ -617,6 +618,7 @@ static HRESULT STDMETHODCALLTYPE reset(IDirect3DDevice9Ex* object, D3DPRESENT_PA
         fit_main_window(pp);
         if (!make_canvas())
             return D3DERR_NOTAVAILABLE;
+        routing::on_device_ready();
     }
     return hr;
 }
@@ -643,7 +645,7 @@ static HRESULT STDMETHODCALLTYPE create_device(IDirect3D9Ex* object, UINT adapte
     release_canvas();
     main_chains.clear();
     device = *output;
-    routing::on_device_created(device);
+    routing::on_before_reset();
     main_window = pp->hDeviceWindow ? pp->hDeviceWindow : window;
     main_monitor = object->GetAdapterMonitor(adapter);
     hook_method(device, 134, 14, reinterpret_cast<void*>(get_chain));
@@ -666,6 +668,7 @@ static HRESULT STDMETHODCALLTYPE create_device(IDirect3D9Ex* object, UINT adapte
         return D3DERR_NOTAVAILABLE;
     }
     D3DDISPLAYMODE actual{};
+    routing::on_device_ready();
     if (SUCCEEDED(device->GetDisplayMode(0, &actual)))
         log("Reported display mode: %ux%u @ %u", actual.Width, actual.Height, actual.RefreshRate);
     fit_main_window(pp);

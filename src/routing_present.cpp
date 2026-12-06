@@ -24,6 +24,7 @@ struct Destination {
 };
 struct State {
     bool installed = false;
+    bool source_available = false;
     bool prepared = false;
     bool blocked = false;
     bool dirty = false;
@@ -266,30 +267,17 @@ bool create_destination_chain(IDirect3DDevice9Ex* device, Destination& destinati
     destination.cadence = cadence;
     return true;
 }
-void on_acquired() {
-    if (!requested())
-        return;
-    hide_source_windows();
-    set_game_window(main_source_window());
+void prepare_game_outputs(const std::array<IDirect3DSurface9*, role_count>& sources) {
     std::string table_error;
     if (!detail::validate_role_table(table_error)) {
-        // Never silently resume native presentation with the wrong role
-        // mapping: stay hidden, pace, and say why.
+        if (!state.blocked)
+            log("Routed outputs waiting for four unique native role slots: %s", table_error.c_str());
         state.blocked = true;
-        log("ERROR: routed role table rejected: %s; outputs stay off until the game exposes four unique in-range "
-            "slots (restart with [outputs] Enabled=0 for native presentation)",
-            table_error.c_str());
-        detail::release();
         return;
     }
     state.blocked = false;
-    std::array<IDirect3DSurface9*, role_count> sources{};
-    std::string error;
-    if (!detail::read_game_sources(sources, error)) {
-        log("ERROR: routed sources unavailable after acquisition: %s", error.c_str());
-        detail::release();
-        return;
-    }
+    hide_source_windows();
+    set_game_window(main_source_window());
     IDirect3DDevice9Ex* native_device = nullptr;
     for (auto* surface : sources) {
         if (!surface)
@@ -338,13 +326,7 @@ uintptr_t __fastcall acquire_hook() {
     if (requested())
         detail::release();
     const uintptr_t result = state.original_acquire ? state.original_acquire() : 0;
-    if (result == 0) {
-        try {
-            on_acquired();
-        } catch (...) {
-            log("ERROR: routed acquisition handling failed; outputs stay off");
-        }
-    }
+    state.blocked = false;
     return result;
 }
 int64_t __fastcall output_init_hook(int64_t params, int slot) {
@@ -820,6 +802,11 @@ FrameResult present_frame() {
     FrameResult result;
     if (!routed_mode())
         return result;
+    if (!state.source_available) {
+        pump_window_messages();
+        bounded_wait(result);
+        return result;
+    }
     // Re-resolve on the owning (device) thread. WM_DISPLAYCHANGE sets the dirty
     // flag; a periodic inventory scan is the fallback so a reconnection is
     // noticed even when routing started with no destination window at all.
@@ -863,8 +850,9 @@ FrameResult present_frame() {
             }
         }
     }
-    if (state.blocked) {
+    if (state.blocked && now - state.last_rebuild < 1.0) {
         ensure_input_bridge();
+        pump_window_messages();
         bounded_wait(result);
         return result;
     }
@@ -880,9 +868,21 @@ FrameResult present_frame() {
         return result;
     }
     if (!detail::prepared()) {
-        pump_window_messages();
-        bounded_wait(result);
-        return result;
+        // Initial boot and ResetEx can publish the role table after acquisition.
+        // Create visible chains only once a real frame supplies the source surfaces.
+        try {
+            prepare_game_outputs(sources);
+        } catch (...) {
+            detail::release();
+            log("ERROR: could not initialize routed destinations from the published frame");
+        }
+        if (!detail::prepared()) {
+            state.blocked = true;
+            state.last_rebuild = now;
+            pump_window_messages();
+            bounded_wait(result);
+            return result;
+        }
     }
     state.sources_reported = false;
     return detail::present(sources, state.resolution);
@@ -934,19 +934,20 @@ void on_hooks_enabled() {
     ensure_input_bridge();
     log("Output routing installed: presentation owns the native acquisition and output-init seams");
 }
-void on_device_created(IDirect3DDevice9Ex*) {
-    detail::release();
+void on_device_ready() {
+    state.source_available = true;
     state.blocked = false;
     state.sources_reported = false;
     state.dirty = false;
     state.last_wake = 0;
 }
-void on_before_reset(IDirect3DDevice9Ex*) {
-    detail::release();
-}
 void on_before_release() {
     detail::release();
     set_game_window(nullptr);
+}
+void on_before_reset() {
+    state.source_available = false;
+    on_before_release();
 }
 bool reject_auxiliary_chain(uintptr_t return_address, unsigned index) {
     if (!routed_mode() || index == 0 || !game)

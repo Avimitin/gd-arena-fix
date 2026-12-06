@@ -1273,6 +1273,59 @@ static void routed_live2d_conflicts() {
 static void expect_site(uintptr_t address, const std::vector<uint8_t>& bytes, const char* what) {
     check(memcmp(gd::at(address), bytes.data(), bytes.size()) == 0, what);
 }
+static int verify_game_profile(const wchar_t* path) {
+    // Map a real loader image without executing game code or loading game dependencies.
+    HMODULE image = LoadLibraryExW(path, nullptr, DONT_RESOLVE_DLL_REFERENCES);
+    check(image != nullptr, "map DLL for build identification");
+    gd::game = image;
+    check(gd::validate_game(image), "loaded image matches a supported game build");
+    const auto& profile = gd::target::get();
+    const auto base = reinterpret_cast<uint8_t*>(image);
+    auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+    const auto first_section = IMAGE_FIRST_SECTION(nt);
+    const auto check_identity_field = [&](void* field) {
+        auto byte = static_cast<uint8_t*>(field);
+        const uint8_t original = *byte, other = original ^ 1;
+        check(gd::write_memory(byte, &other, 1), "change private mapped metadata");
+        check(!gd::validate_game(image) && !gd::target::selected, "modified build identity clears profile");
+        check(gd::write_memory(byte, &original, 1), "restore mapped metadata");
+    };
+    check_identity_field(&nt->OptionalHeader.AddressOfEntryPoint);
+    check_identity_field(&first_section->VirtualAddress);
+    check_identity_field(base + profile.build.codeview_rva + 4);
+    auto* exports = reinterpret_cast<IMAGE_EXPORT_DIRECTORY*>(
+        base + nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress);
+    auto* functions = reinterpret_cast<DWORD*>(base + exports->AddressOfFunctions);
+    auto avs_main = std::find(functions, functions + exports->NumberOfFunctions, profile.build.avs_main);
+    check(avs_main != functions + exports->NumberOfFunctions, "locate AVS main export");
+    check_identity_field(avs_main);
+    check(gd::validate_game(image), "restored active build");
+
+    const auto ini = routed_ini({L"1", L"1"}, {L"0", nullptr});
+    check(gd::routing::load(ini.c_str()), "load compatibility test routing");
+    DeleteFileW(ini.c_str());
+    check(!gd::routing::hook_requests().empty(), "active routing sites pass before testing a conflict");
+    auto* acquire = static_cast<uint8_t*>(gd::at(profile.routing.acquire.address));
+    const uint8_t conflict = *acquire ^ 1;
+    check(gd::write_memory(acquire, &conflict, 1), "simulate an overlapping runtime patch");
+    check(gd::validate_game(image), "runtime patch preserves the recognized build identity");
+    bool rejected = false;
+    try {
+        (void)gd::routing::hook_requests();
+    } catch (const std::runtime_error&) {
+        rejected = true;
+    }
+    check(rejected && *acquire == conflict, "routing rejects the overlapping patch and leaves its bytes intact");
+    check(memcmp(gd::at(profile.present.address), profile.present.signature.storage.data(),
+                 profile.present.signature.length) == 0,
+          "failed routing preflight leaves presentation unmodified");
+    gd::target::selected = nullptr;
+    gd::game = nullptr;
+    FreeLibrary(image);
+    puts("PASS: loaded build identity, modified metadata rejection and runtime patch conflict");
+    return 0;
+}
 static int verify_routed_image(const wchar_t* path, const wchar_t* mode) {
     const auto image_hash = gd::sha256_file(path);
     check(gd::target::select(image_hash), "supported game file selects one central address profile");
@@ -1733,6 +1786,8 @@ int wmain(int argc, wchar_t** argv) {
             puts("PASS: native INI configuration");
             return 0;
         }
+        if (argc == 3 && wcscmp(argv[1], L"--verify-game-profile") == 0)
+            return verify_game_profile(argv[2]);
         if (argc >= 4 && wcscmp(argv[1], L"--verify-image-routed") == 0)
             return verify_routed_image(argv[2], argv[3]);
         if (argc >= 3 && wcscmp(argv[1], L"--verify-image") == 0)
@@ -1773,7 +1828,7 @@ int wmain(int argc, wchar_t** argv) {
             total += ticks.advance(1.0 / 120.0);
         check(total == 3000, "fractional 120 Hz fallback preserves 300 units/sec");
         check(std::abs(gd::afp_step(1.0 / 120.0) * 2 - gd::afp_step(1.0 / 60.0)) < 1e-7, "AFP equal elapsed time");
-        check(!gd::validate_game(GetModuleHandleW(nullptr)), "unknown binary rejected by hash gate");
+        check(!gd::validate_game(GetModuleHandleW(nullptr)), "unknown binary rejected by build identity");
         puts("PASS: timing arithmetic and unsupported-build rejection");
         fullscreen_window_test();
         IDirect3D9Ex* factory = nullptr;

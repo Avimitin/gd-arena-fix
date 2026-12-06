@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -139,9 +140,20 @@ struct RoutingProfile {
     uintptr_t touch_scale_x, touch_scale_y; // float 800.0 / 1280.0
 };
 
+struct SectionLayout {
+    uint32_t rva, virtual_size, characteristics;
+};
+struct ImageBuild {
+    uint32_t code_size, entrypoint, image_size;
+    uint32_t avs_init, avs_main;
+    uint32_t codeview_rva;
+    std::array<uint8_t, 24> codeview_id; // RSDS, GUID and age, independent of the PDB filename
+    std::span<const SectionLayout> sections;
+};
 struct Profile {
     const char* name;
     std::string_view sha256;
+    ImageBuild build;
     uintptr_t preferred_base;
     Site present, frame, audio, song_filter;
     std::array<EntryStep, 30> entry_steps;
@@ -446,9 +458,23 @@ struct Profile {
     RoutingProfile routing;
 };
 
+inline constexpr SectionLayout delta_sections[]{
+    {0x1000, 0x5822bc, 0x60000020},    {0x584000, 0x250b9a, 0x40000040}, {0x7d5000, 0x3534f7bc, 0xc0000040},
+    {0x35b25000, 0x37500, 0x40000040}, {0x35b5d000, 4, 0xc0000040},      {0x35b5e000, 0x6e0, 0x40000040},
+    {0x35b5f000, 0x1e0, 0x40000040},   {0x35b60000, 0x7848, 0x42000040},
+};
 inline constexpr Profile delta{
     .name = "GITADORA Delta M32-007-2025122301",
     .sha256 = "0ed4aabc75f5bd997c237759d5fcf17143aa69073110b5c9235d1515cf0fd32c",
+    .build = {.code_size = 0x582400,
+              .entrypoint = 0xec980,
+              .image_size = 0x35b68000,
+              .avs_init = 0x147e60,
+              .avs_main = 0x147c00,
+              .codeview_rva = 0x6948f0,
+              .codeview_id = {0x52, 0x53, 0x44, 0x53, 0xd5, 0x2a, 0x63, 0x30, 0x71, 0x92, 0x60, 0x49,
+                              0xb5, 0xe8, 0xad, 0x2a, 0xc9, 0x18, 0x84, 0x73, 0x01, 0x00, 0x00, 0x00},
+              .sections = delta_sections},
     .preferred_base = 0x180000000,
     .present = {0x180420360, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x30}},
     .frame = {0x1801A3910, {0x48, 0x8b, 0xc4, 0x4c, 0x89, 0x40, 0x18, 0x48, 0x89, 0x48, 0x08}},
@@ -1936,7 +1962,7 @@ inline bool select(std::string_view sha256) {
 }
 inline const Profile& get() {
     if (!selected)
-        throw std::runtime_error("game address profile has not passed the hash gate");
+        throw std::runtime_error("game image has no verified address profile");
     return *selected;
 }
 

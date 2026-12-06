@@ -150,8 +150,8 @@ struct HookRequest {
 };
 std::vector<HookRequest> hook_requests();
 void on_hooks_enabled();
-void on_device_created(IDirect3DDevice9Ex* device);
-void on_before_reset(IDirect3DDevice9Ex* device);
+void on_device_ready();
+void on_before_reset();
 // The game frees its presentation objects (rebuild and terminal cleanup):
 // destinations and held contacts must be gone before the original runs.
 void on_before_release();

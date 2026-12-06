@@ -395,7 +395,7 @@ bool load(const wchar_t* ini_path) {
         return false;
     }
     if (!parsed.enabled) {
-        log("Output routing: disabled (legacy presentation retained)");
+        log("Plugin disabled: no custom outputs or game patches requested");
         return true;
     }
     for (unsigned index = 0; index < role_count; ++index) {

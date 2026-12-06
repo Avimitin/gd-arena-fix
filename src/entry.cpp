@@ -38,12 +38,19 @@ static void verify_window_call(const target::Profile& profile, uintptr_t call_va
         throw std::runtime_error(std::string("routed -WINDOW ") + what + " guard instructions changed");
     (void)profile;
 }
+static void disable();
 void initialize() {
     wchar_t ini[MAX_PATH];
     GetModuleFileNameW(self, ini, MAX_PATH);
     if (auto dot = wcsrchr(ini, L'.'))
         *dot = 0;
     wcscat_s(ini, L".ini");
+    if (!routing::load(ini))
+        throw std::runtime_error("output routing configuration rejected: " + routing::last_error());
+    if (!routing::requested()) {
+        disable();
+        return;
+    }
     config = read_config(ini);
     log("Config file: %ls; requested output %ux%u @ %u Hz", ini, config.width, config.height, config.refresh);
     if (!valid_config(config))
@@ -51,13 +58,11 @@ void initialize() {
     if (config.animation_timing > 2)
         throw std::runtime_error("AnimationTiming must be 0, 1 or 2");
     if (!validate_game(game))
-        throw std::runtime_error("unsupported gdxg.dll hash; no game patches installed");
+        throw std::runtime_error("unrecognized gdxg.dll build or modified PE layout/AVS entry points");
     const auto& profile = target::get();
     const auto& site = profile.font_projection_constants;
     if (std::memcmp(at(site.address), site.signature.storage.data(), site.signature.length) != 0)
         throw std::runtime_error("font projection signature mismatch; native rendering cannot initialize");
-    if (!routing::load(ini))
-        throw std::runtime_error("output routing configuration rejected: " + routing::last_error());
     std::vector<ExtraHook> extra_hooks;
     if (routing::requested()) {
         // Every routed guard is verified before any other patch is applied, so
@@ -153,8 +158,8 @@ bool bootstrap(HMODULE module) {
         return true;
     original_create = reinterpret_cast<Create9Ex>(*create_slot);
     auto hook = &create9ex;
-    // Only these pointer swaps occur under loader lock. Hashing, allocation,
-    // logging and MinHook initialization wait for the first D3D or option call.
+    // Only these pointer swaps occur under loader lock. Profile selection,
+    // allocation, logging and MinHook initialization wait for the first D3D or option call.
     if (!write_memory(create_slot, &hook, sizeof(hook)))
         return false;
     window_slot = import_ordinal(game, "avs2-core.dll", window_query_ordinal);
