@@ -37,13 +37,28 @@ async function test() {
         await page.getByRole("button",{name:"Display diagnostics"}).click();
         await report.getByText("log.txt · File not found or unreadable",{exact:true}).waitFor();
         const spiceFile=path.join(dir,"log.txt"), pluginFile=path.join(dir,"gd-arena-fix.log");
-        fs.writeFileSync(spiceFile,"[2025/03/01 12:00:00] I:launcher: SpiceTools Bootstrap (x64) (spice2x)\n  -graphics-force-refresh 60\nI:gitadora: arena model: four-window mode\nI:launcher: loading hook DLL gd-arena-fix.dll\n");
+        // Place the newer launch between the normal head and tail samples of an appended log.
+        const padding = "ordinary log line\n".repeat(260000);
+        fs.writeFileSync(spiceFile, "[2025/03/01 11:00:00] I:launcher: SpiceTools Bootstrap (x64) (spice2x)\nI:launcher: arguments:\n  -w\n" + padding +
+            "[2025/03/01 12:00:00] I:launcher: SpiceTools Bootstrap (x64) (spice2x)\nI:launcher: arguments:\n" +
+            "  -gdalayout 4\n  -gdalayout 1\n  -graphics-force-refresh 60\n  -graphics-force-refresh 144\n  -vsyncbuffer 3\n  -overlaydisable\n" +
+            "  -k \"C:\\private-test-value\\GD-ARENA-FIX.DLL\"\n  -apipass private-test-value\n  -forceres private-test-value\n" +
+            "W:launcher: multiple values for -gdalayout, command line args take precedence: 4\n" +
+            "W:launcher: multiple values for -graphics-force-refresh, spicecfg values take precedence: 60\n" +
+            "I:gitadora: arena model: four-window mode\nI:launcher: loading hook DLL gd-arena-fix.dll\n  -nod3d9devhook\n" + padding);
         fs.writeFileSync(pluginFile,"[3] Present callbacks 120.00 Hz; output ready 600/600; max gap 9 ms\n");
         await page.locator("#rerun").click();
         await report.getByText("Forced refresh · 60 Hz",{exact:true}).waitFor();
         assert.match(await report.innerText(),/Estimated ready-frame rate · 120\.00 FPS/);
         assert.match(await report.innerText(),/Arena layout · four-window/);
         assert.match(await report.innerText(),/Current NVIDIA driver profile/);
+        const options = await report.innerText();
+        assert.match(options,/-gdalayout 4 · Command line overrides SpiceCfg/);
+        assert.match(options,/-graphics-force-refresh 60 · SpiceCfg overrides the command line/);
+        assert.match(options,/-k gd-arena-fix\.dll/);
+        assert.match(options,/F12 for FPS/);
+        assert.match(options,/triple buffering/);
+        assert.doesNotMatch(options,/private-test-value|-apipass|-forceres|-nod3d9devhook|Launch options · -w\b|-gdalayout 1/);
         fs.appendFileSync(pluginFile,"[4] Present callbacks 120.00 Hz; output ready 250/600; max gap 9 ms\n");
         await page.locator("#rerun").click();
         await report.getByText("Estimated ready-frame rate · 50.00 FPS",{exact:true}).waitFor();

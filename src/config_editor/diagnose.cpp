@@ -1,4 +1,5 @@
 #include "diagnose.h"
+#include "spice_launch.h"
 #include <nvapi.h>
 #include <NvApiDriverSettings.h>
 #include <algorithm>
@@ -18,14 +19,14 @@ template <typename Parse> bool read_log(const Path& path, bool include_header, P
     const std::streamoff size = in.tellg();
     if (size < 0)
         return false;
-    auto range = [&](std::streamoff start, std::streamoff length, bool complete_end) {
+    auto range = [&](std::streamoff start, std::streamoff length, bool complete_end, bool partial_start) {
         std::string bytes(static_cast<size_t>(length), '\0');
         in.clear();
         in.seekg(start);
         in.read(bytes.data(), length);
         bytes.resize(static_cast<size_t>(in.gcount()));
         size_t pos = 0;
-        if (start) {
+        if (partial_start) {
             pos = bytes.find('\n');
             if (pos == bytes.npos)
                 return;
@@ -43,12 +44,33 @@ template <typename Parse> bool read_log(const Path& path, bool include_header, P
         }
     };
     constexpr std::streamoff head = 512 * 1024, tail = 4 * 1024 * 1024;
-    if (size <= head + tail)
-        range(0, size, true);
+    // A concatenated log can have its newest arguments between the head and
+    // tail samples. Locate the latest bootstrap before selecting either range.
+    std::streamoff start = 0;
+    if (include_header && size > head + tail) {
+        constexpr std::string_view marker = "I:launcher: SpiceTools Bootstrap";
+        for (std::streamoff end = size; end > 0;) {
+            const auto offset = std::max<std::streamoff>(0, end - head);
+            const auto length = std::min<std::streamoff>(size - offset, end - offset + marker.size());
+            std::string block(static_cast<size_t>(length), '\0');
+            in.clear();
+            in.seekg(offset);
+            in.read(block.data(), length);
+            const auto pos = block.rfind(marker);
+            if (pos != block.npos) {
+                // Include the timestamp preceding the marker, even across a block boundary.
+                start = std::max<std::streamoff>(0, offset + static_cast<std::streamoff>(pos) - 128);
+                break;
+            }
+            end = offset;
+        }
+    }
+    if (size - start <= head + tail)
+        range(start, size - start, true, start != 0);
     else {
         if (include_header)
-            range(0, head, false);
-        range(size - tail, tail, true);
+            range(start, head, false, start != 0);
+        range(size - tail, tail, true, true);
     }
     return true;
 }
@@ -122,10 +144,12 @@ void parse_plugin_line(DiagnosticFacts& run, const std::string& s) {
 }
 void probe_logs(DiagnosticFacts& facts, const Path& spice, const Path& plugin) {
     DiagnosticFacts launch, run, mirrored;
+    SpiceLaunchOptions options;
     std::time_t launch_time = 0;
     if (read_log(spice, true, [&](const std::string& s) {
             if (s.find(":launcher: SpiceTools Bootstrap") != s.npos) {
                 launch.clear();
+                options = {};
                 mirrored.clear();
                 launch_time = 0;
                 std::tm start{};
@@ -139,14 +163,7 @@ void probe_logs(DiagnosticFacts& facts, const Path& spice, const Path& plugin) {
             }
             if (s.find(":debughook:") != s.npos)
                 parse_plugin_line(mirrored, s);
-            const auto first = s.find_first_not_of(" \t");
-            if (first != s.npos) {
-                const auto arg = s.substr(first, s.find_last_not_of(" \t\r") - first + 1);
-                if (arg == "-w")
-                    launch[L"windowed"] = L"1";
-                if (arg == "-graphics-force-single-adapter")
-                    launch[L"singleAdapter"] = L"1";
-            }
+            options.read(s, launch);
             if (s.find(":nvapi: disabling max framerate") != s.npos)
                 launch[L"driverRequest"] = L"1";
             auto layout = s.find("arena model: ");
@@ -157,10 +174,7 @@ void probe_logs(DiagnosticFacts& facts, const Path& spice, const Path& plugin) {
             }
             if (s.find("loading hook DLL") != s.npos && s.find("gd-arena-fix.dll") != s.npos)
                 launch[L"loaded"] = L"1";
-            const auto arg = s.find("-graphics-force-refresh ");
             unsigned rate;
-            if (arg != s.npos && sscanf_s(s.c_str() + arg, "-graphics-force-refresh %u", &rate) == 1 && rate)
-                launch[L"forced"] = std::to_wstring(rate);
             const auto override_pos = s.find("force refresh rate:");
             if (override_pos != s.npos &&
                 sscanf_s(s.c_str() + override_pos, "force refresh rate: %*u => %u", &rate) == 1)

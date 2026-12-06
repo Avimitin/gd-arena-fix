@@ -1,4 +1,5 @@
 #include "../src/config_editor/model.h"
+#include "../src/config_editor/spice_launch.h"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -45,6 +46,26 @@ int main() {
         std::filesystem::temp_directory_path() /
         (L"gd-config-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
     try {
+        {
+            DiagnosticFacts facts;
+            SpiceLaunchOptions options;
+            for (const auto line :
+                 {"I:launcher: arguments:", "  -apipass example-secret", "  -w", "  -graphics-force-refresh 144",
+                  "  -graphics-force-refresh 60", "  -sp2x-nod3d9devhook", "  -k \"C:\\sample path\\GD-ARENA-FIX.DLL\"",
+                  "  -forceres 1920,1080", "  -changeres 1920,example-secret",
+                  "W:launcher: multiple values for -graphics-force-refresh, spicecfg values take precedence: 144",
+                  "  -overlaydisable"})
+                options.read(line, facts);
+            check(facts.at(L"flag.graphics-force-refresh") == L"144" &&
+                      facts.at(L"flagSource.graphics-force-refresh") == L"cfg",
+                  "effective SpiceCfg value wins over alternatives");
+            check(facts.contains(L"flag.nod3d9devhook") && facts.contains(L"flag.w") &&
+                      facts.at(L"flag.k") == L"gd-arena-fix.dll" && facts.at(L"flag.forceres") == L"1920,1080",
+                  "display flags and plugin basename are normalized");
+            check(!facts.contains(L"flag.apipass") && !facts.contains(L"flag.changeres") &&
+                      !facts.contains(L"flag.overlaydisable"),
+                  "unrelated, malformed and out-of-header options are ignored");
+        }
         check(std::filesystem::create_directory(directory), "unique test directory");
         auto path = directory / L"设置 with spaces.ini";
         {

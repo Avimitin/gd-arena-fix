@@ -75,7 +75,7 @@ add_custom_target(default-ini ALL
         "${CMAKE_SOURCE_DIR}/gd-arena-fix.ini" "${GD_OUTPUT_DIR}/gd-arena-fix.ini"
     VERBATIM
 )
-add_library(config-editor-model STATIC src/config_editor/model.cpp)
+add_library(config-editor-model STATIC src/config_editor/model.cpp src/config_editor/spice_launch.cpp)
 target_compile_definitions(config-editor-model PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_compile_options(config-editor-model PRIVATE /W4 /EHsc /utf-8)
 target_link_libraries(config-editor-model PUBLIC user32)

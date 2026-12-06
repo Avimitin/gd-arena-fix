@@ -62,17 +62,36 @@ export function buildDiagnosticReport(facts, text, label) {
     add("source", facts.spiceFile + " · " + facts.spiceDate);
     reading("layout", facts.layout || text("unknown"));
     reading("dll", text(facts.loaded ? "yes" : "absent"));
-    if (facts.layout && facts.layout !== "four-window" && facts.enabled === "1") finding("layoutFix");
-    if (Number(facts.forced) > 0) {
-      reading("force", facts.forced + " Hz");
-      if (below(facts.forced, facts.requested)) finding("forceFix", facts.requested);
+    const flags = Object.entries(facts).filter(([key]) => key.startsWith("flag."));
+    const has = name => Object.hasOwn(facts, "flag." + name);
+    if (flags.length) {
+      for (const [key, value] of flags) {
+        const name = key.slice(5);
+        const source = facts["flagSource." + name];
+        reading("flags", ["-" + name, value].filter(Boolean).join(" ") + (source ? " · " + text(source) : ""));
+      }
+    } else {
+      reading("flags", text(facts.spiceArguments ? "noDisplayFlags" : "unknown"));
+    }
+    const wrongLayout = facts.layout ? facts.layout !== "four-window"
+      : (has("gdalayout") ? facts["flag.gdalayout"] !== "4" : has("gdaonewindow"));
+    if (wrongLayout && facts.enabled === "1") finding("layoutFix");
+    if (facts.spiceArguments && facts.enabled === "1" && !facts.loaded && !has("k") && !has("z")) finding("hookOption");
+    const forced = facts.forced || facts["flag.graphics-force-refresh"];
+    if (Number(forced) > 0) {
+      reading("force", forced + " Hz");
+      if (below(forced, facts.requested)) finding("forceFix", facts.requested);
     }
     if (facts.spiceMode) reading("sourceMode", facts.spiceMode + " Hz");
-    if (facts.windowed || facts.singleAdapter) {
-      reading("flags", [facts.windowed && "-w", facts.singleAdapter && "-graphics-force-single-adapter"].filter(Boolean).join(" "));
+    if (has("w") || has("graphics-force-single-adapter")) {
       if (facts.enabled === "1" && Object.entries(facts).some(([key, value]) => key.endsWith(".mode") && value === "exclusive"))
         finding("flagsFix");
     }
+    if (has("overlaydisable") || has("nod3d9devhook")) finding("overlayFlags");
+    if (has("gdnoframelimiter")) add("reading", text("legacyLimiter"));
+    if (facts["flag.vsyncbuffer"] === "3") add("reading", text("buffering"));
+    if (has("mainmonitor") || has("monitor")) add("reading", text("adapterOverride"));
+    if (has("forceres") || has("changeres") || has("wsize")) add("reading", text("sizeOverride"));
     if (facts.driverRequest) add("reading", text("driverRequest"));
   } else {
     add("source", "log.txt · " + text("missing"));
