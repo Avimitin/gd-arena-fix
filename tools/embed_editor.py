@@ -9,7 +9,7 @@ assets["nvapi-license.txt"] = nvapi / "License.txt"
 for name in ("LICENSE.txt", "NOTICE.txt"):
     assets["webview2-" + name] = sdk / name
 types = {".js": "text/javascript", ".html": "text/html", ".css": "text/css",
-         ".webp": "image/webp", ".txt": "text/plain"}
+         ".webp": "image/webp", ".ico": "image/x-icon", ".txt": "text/plain"}
 out.mkdir(parents=True, exist_ok=True)
 resources, table = [], []
 for i, (url, path) in enumerate(sorted(assets.items()), 300):

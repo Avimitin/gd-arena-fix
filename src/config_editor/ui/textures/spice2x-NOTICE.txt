@@ -1,0 +1,3 @@
+spice2x.ico is the unmodified spice2x application icon, distributed under
+the upstream GNU General Public License, version 3. See ../spice2x-LICENSE.txt.
+Source: https://github.com/spice2x/spice2x.github.io/blob/3e3db7a411c80ff21e8cbee4f7609a8f9b8285b4/src/spice2x/build/icon.ico

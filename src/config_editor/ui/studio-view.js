@@ -26,7 +26,7 @@ export function renderCabinet({roles, draft, instrument, selected, cabinet}, t){
     let texture=role==="main"?"drum":role;
     if(side && !character) texture=role+"-stage";
     else if(side && instrument==="guitar") texture="guitar-"+role;
-    maps[role]=show?texture:null;
+    maps[role]=routed ? (show ? texture : null) : "spice2x";
     const button=$("pick-"+role);
     if(button){
       button.querySelector("strong").textContent=t(role);

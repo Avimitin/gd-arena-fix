@@ -12,6 +12,16 @@ export function buildDiagnosticReport(facts, text, label) {
     return lines;
   }
 
+  if (routed && facts.spiceFile) {
+    const counts = {"single-window":"1", "two-window":"2", "three-window":"3", "four-window":"4"};
+    // Spice can override a requested layout. Prefer the mode it actually initialized.
+    const count = counts[facts.layout] ?? facts["flag.gdalayout"] ?? (Object.hasOwn(facts, "flag.gdaonewindow") ? "1" : "");
+    if (count !== "4") {
+      add("heading", text("layout"));
+      add("finding", count ? text("layoutFix", {layout:"-gdalayout " + count}) : text("layoutUnknown"));
+    }
+  }
+
   add("heading", text("sample"));
   if (facts.callback !== undefined && Number(facts.frames) > 0) {
     const fps = Number(facts.callback) * Number(facts.ready) / Number(facts.frames);
@@ -75,9 +85,7 @@ export function buildDiagnosticReport(facts, text, label) {
     } else {
       reading("flags", text(facts.spiceArguments ? "noDisplayFlags" : "unknown"));
     }
-    const wrongLayout = facts.layout ? facts.layout !== "four-window"
-      : (has("gdalayout") ? facts["flag.gdalayout"] !== "4" : has("gdaonewindow"));
-    if (wrongLayout && routed) finding("layoutFix");
+
     if (facts.spiceArguments && facts.enabled === "1" && !facts.loaded && !has("k") && !has("z")) finding("hookOption");
     const forced = facts.forced || facts["flag.graphics-force-refresh"];
     if (Number(forced) > 0) {

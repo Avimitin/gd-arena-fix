@@ -81,6 +81,10 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
   }
   const screenFaces = {};
   const outlines = {};
+  const ownerIcons = {};
+  const spiceIcon = textureLoader.load('./textures/spice2x.ico', () => render());
+  spiceIcon.colorSpace = THREE.SRGBColorSpace;
+  const iconMaterial = new THREE.MeshBasicMaterial({map: spiceIcon, transparent: true});
   function display(role, center, size, yaw = 0, pitch = 0) {
     const frame = new THREE.Group();
     frame.position.set(...center);
@@ -102,6 +106,11 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
     outlines[role].userData.role = role;
     screenFaces[role] = mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial(), 0, 0, 0.005, frame);
     screenFaces[role].userData.role = role;
+    const iconSize = Math.min(w, h) * 0.62;
+    const icon = mesh(new THREE.PlaneGeometry(iconSize, iconSize), iconMaterial, 0, 0, 0.001, screenFaces[role]);
+    icon.userData.role = role;
+    icon.visible = false;
+    ownerIcons[role] = icon;
   }
 
   // The motor cabinet wraps forward at both ends. A single extruded footprint
@@ -569,12 +578,14 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
       const focus = role === selectedRole || role === hovered;
       const material = screenFaces[role].material;
       const name = screenArtwork[role];
-      const map = name ? photoMaterial(name).map : null;
+      const spiceManaged = name === 'spice2x';
+      ownerIcons[role].visible = spiceManaged;
+      const map = name && !spiceManaged ? photoMaterial(name).map : null;
       if (map !== material.map) {
         material.map = map;
         material.needsUpdate = true;
       }
-      material.color.setHex(name ? 0xffffff : 0x888888);
+      material.color.setHex(spiceManaged ? 0xe1e7e6 : name ? 0xffffff : 0x888888);
       outlines[role].material.color.setHex(focus ? 0x38e5b3 : 0x75817e);
     }
     render();

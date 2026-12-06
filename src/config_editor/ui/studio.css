@@ -81,6 +81,7 @@ button:disabled, select:disabled { cursor: default; }
   summary { padding-block: 2px; }
   .sheethead .round { height: 28px; width: 28px; }
   #fields p { line-height: 1.2; }
+  #fields .output-owner { margin-block: 0; }
 }
 @media (max-width: 600px) {
   header { gap: 5px; }
