@@ -888,7 +888,9 @@ FrameResult present_frame() {
     Microsoft::WRL::ComPtr<IDirect3DSurface9> composite;
     if (state.resolution.routed[size_t(Role::Main)]) {
         auto& main = sources[size_t(Role::Main)];
-        composite.Attach(present_routed_overlay(state.device, main));
+        const auto& dest = state.destinations[size_t(Role::Main)];
+        composite.Attach(present_routed_overlay(state.device, main, dest.window, dest.width, dest.height,
+                                                state.resolution.placement[size_t(Role::Main)].stretch));
         if (composite)
             main = composite.Get();
     }

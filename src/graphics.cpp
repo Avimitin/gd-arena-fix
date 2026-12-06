@@ -1,4 +1,5 @@
 #include "mod.h"
+#include "overlay_pointer.h"
 #include "routing.h"
 #include <algorithm>
 #include <atomic>
@@ -146,6 +147,7 @@ static void prepare_routed_overlay(IDirect3DSurface9* physical) {
         log("Routed overlay unavailable: %s", e.what());
         return;
     }
+    prepare_overlay_pointer((*reinterpret_cast<void***>(wrapped.Get()))[3]);
     overlay_chain = std::move(wrapped);
     native_main_chain = std::move(real);
 }
@@ -236,7 +238,8 @@ bool compose() {
 }
 // Spice processes its overlay bindings and draws the overlay during a wrapped
 // main Present. Run that pass once before fanning the completed image out.
-IDirect3DSurface9* present_routed_overlay(IDirect3DDevice9Ex* native, IDirect3DSurface9* main) {
+IDirect3DSurface9* present_routed_overlay(IDirect3DDevice9Ex* native, IDirect3DSurface9* main, HWND output,
+                                          unsigned width, unsigned height, bool stretch) {
     if (!overlay_chain || !native || !main)
         return nullptr;
     InternalCall bypass;
@@ -258,15 +261,22 @@ IDirect3DSurface9* present_routed_overlay(IDirect3DDevice9Ex* native, IDirect3DS
     // Let the wrapper process shortcuts and compose on the source. Suppress
     // only its final flip of this hidden chain on the calling thread.
     struct OverlayPass {
-        OverlayPass() {
+        OverlayPass(const OverlayPointer& pointer) {
+            active_overlay_pointer = &pointer;
             overlay_pass = native_main_chain.Get();
         }
         ~OverlayPass() {
+            active_overlay_pointer = nullptr;
             overlay_pass = nullptr;
         }
     };
     {
-        OverlayPass pass;
+        D3DDEVICE_CREATION_PARAMETERS creation{};
+        native->GetCreationParameters(&creation);
+        const OverlayPointer pointer{creation.hFocusWindow, output,
+                                     routing::content_rect(width, height, config.width, config.height, stretch), width,
+                                     height};
+        OverlayPass pass(pointer);
         overlay_chain->Present(nullptr, nullptr, nullptr, nullptr, D3DPRESENT_DONOTWAIT);
     }
     if (switch_target) {

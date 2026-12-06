@@ -28,6 +28,7 @@ export function renderSettings({selected, draft, devices, overrides, conversion}
     input.type="checkbox";input.checked=draft[id]==="1";input.id=id;input.disabled=disabled;
     input.onchange=()=>actions.edit(id,input.checked?"1":"0");
     label.append(input,document.createTextNode(t(key)));parent.append(label);
+    return input;
   }
   function number(parent,id,key,disabled){
     const label=element("label",t(key)),input=element("input");input.type="number";input.id=id;
@@ -64,7 +65,15 @@ export function renderSettings({selected, draft, devices, overrides, conversion}
       rate.selectedIndex=-1;
       rateLabel.append(rate);basic.append(rateLabel);
     }else select(basic,p+"refresh","refresh",rates,locked||!exclusive);
-    if(selected==="left"||selected==="right")toggle(basic,p+"renderlive2d","characters",locked);
+    if(selected==="left"||selected==="right"){
+      const characters=toggle(basic,p+"renderlive2d","characters",locked);
+      if(selected==="left"){
+        const note=element("p",t("leftCharacterNote"));
+        note.id="left-character-note";
+        characters.setAttribute("aria-describedby",note.id);
+        basic.append(note);
+      }
+    }
     const geom=group(parent,"geometry");
     for(const key of ["width","height","x","y"])number(geom,p+key,key,locked||(exclusive && ["x","y"].includes(key)));
     if(selected==="main"){

@@ -29,6 +29,7 @@ target_compile_options(minhook PRIVATE /W3)
 add_library(gd-core OBJECT
     src/platform.cpp
     src/graphics.cpp
+    src/overlay_pointer.cpp
     src/timing.cpp
     src/routing_config.cpp
     src/routing_bootstrap.cpp
