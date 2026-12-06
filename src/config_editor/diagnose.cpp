@@ -303,6 +303,9 @@ DiagnosticFacts diagnose(const Path& ini, const Path& selected_spice_log) {
         return facts;
     facts[L"enabled"] = model.get(L"outputs.enabled");
     facts[L"target"] = model.get(L"display.refresh");
+    facts[L"customRouting"] = model.get(L"outputs.customrouting");
+    if (!model.on(L"outputs.enabled") || !model.on(L"outputs.customrouting"))
+        return facts;
     for (auto role : {L"main", L"touch", L"left", L"right"}) {
         const std::wstring prefix = L"output." + std::wstring(role) + L".";
         if (!model.on(prefix + L"enabled"))

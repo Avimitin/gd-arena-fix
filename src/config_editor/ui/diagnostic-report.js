@@ -1,6 +1,7 @@
 // The same ordered readings feed the on-screen report and the clipboard.
 export function buildDiagnosticReport(facts, text, label) {
   const lines = [];
+  const routed = facts.enabled === "1" && facts.customRouting !== "0";
   const add = (kind, value) => lines.push({kind, value});
   const reading = (key, value) => add("reading", text(key) + " · " + value);
   const finding = (key, rate) => add("finding", text(key, {rate}));
@@ -35,6 +36,7 @@ export function buildDiagnosticReport(facts, text, label) {
   } else {
     reading("timing", Number(facts.target) > 0 ? facts.target + " Hz" : text("unknown"));
     if (facts.enabled !== "1") finding("off");
+    add("reading", label(routed ? "ownerPlugin" : "ownerSpice"));
     for (const role of ["main", "left", "right", "touch"]) {
       const prefix = "route." + role + ".";
       const device = facts[prefix + "device"];
@@ -75,7 +77,7 @@ export function buildDiagnosticReport(facts, text, label) {
     }
     const wrongLayout = facts.layout ? facts.layout !== "four-window"
       : (has("gdalayout") ? facts["flag.gdalayout"] !== "4" : has("gdaonewindow"));
-    if (wrongLayout && facts.enabled === "1") finding("layoutFix");
+    if (wrongLayout && routed) finding("layoutFix");
     if (facts.spiceArguments && facts.enabled === "1" && !facts.loaded && !has("k") && !has("z")) finding("hookOption");
     const forced = facts.forced || facts["flag.graphics-force-refresh"];
     if (Number(forced) > 0) {
@@ -84,13 +86,13 @@ export function buildDiagnosticReport(facts, text, label) {
     }
     if (facts.spiceMode) reading("sourceMode", facts.spiceMode + " Hz");
     if (has("w") || has("graphics-force-single-adapter")) {
-      if (facts.enabled === "1" && Object.entries(facts).some(([key, value]) => key.endsWith(".mode") && value === "exclusive"))
+      if (routed && Object.entries(facts).some(([key, value]) => key.endsWith(".mode") && value === "exclusive"))
         finding("flagsFix");
     }
     if (has("overlaydisable") || has("nod3d9devhook")) finding("overlayFlags");
     if (has("gdnoframelimiter")) add("reading", text("legacyLimiter"));
     if (facts["flag.vsyncbuffer"] === "3") add("reading", text("buffering"));
-    if (has("mainmonitor") || has("monitor")) add("reading", text("adapterOverride"));
+    if (routed && (has("mainmonitor") || has("monitor"))) add("reading", text("adapterOverride"));
     if (has("forceres") || has("changeres") || has("wsize")) add("reading", text("sizeOverride"));
     if (facts.driverRequest) add("reading", text("driverRequest"));
   } else {

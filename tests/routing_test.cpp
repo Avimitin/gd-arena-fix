@@ -82,6 +82,12 @@ void parse_test() {
         check(gd::routing::parse_config(file.path.c_str(), config, error), "borderless refresh key is inert");
         write_value(file.path, L"output.main", L"Mode", L"fullscreen-ish");
         check(!gd::routing::parse_config(file.path.c_str(), config, error), "unknown mode rejected");
+        write_value(file.path, L"outputs", L"CustomRouting", L"0");
+        check(gd::routing::load(file.path.c_str()) && gd::routing::config().enabled && !gd::routing::requested(),
+              "Spice2x ownership leaves plugin active and ignores invalid saved routes");
+        write_value(file.path, L"outputs", L"CustomRouting", L"invalid");
+        check(!gd::routing::load(file.path.c_str()), "invalid routing switch rejected");
+        write_value(file.path, L"outputs", L"CustomRouting", L"1");
         write_value(file.path, L"output.main", L"Enabled", L"0");
         check(gd::routing::parse_config(file.path.c_str(), config, error), "disabled exclusive keys inert");
     }

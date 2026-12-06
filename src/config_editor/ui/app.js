@@ -34,7 +34,10 @@ function edit(id, value) {
     draft[prefix + "x"] = draft[prefix + "y"] = "0";
   }
   noticeKey = detail = "";
-  if (id === "outputs.enabled" || id.endsWith(".mode") || (id.startsWith("output.") && id.endsWith(".refresh") && (value === "0" || previous === "0"))) renderPanel();
+  if (id === "outputs.enabled" || id === "outputs.customrouting") {
+    renderPanel();
+    $(id)?.focus({preventScroll:true});
+  } else if (id.endsWith(".mode") || (id.startsWith("output.") && id.endsWith(".refresh") && (value === "0" || previous === "0"))) renderPanel();
   paint();
   status();
 }

@@ -47,11 +47,16 @@ void initialize() {
     wcscat_s(ini, L".ini");
     if (!routing::load(ini))
         throw std::runtime_error("output routing configuration rejected: " + routing::last_error());
-    if (!routing::requested()) {
+    if (!routing::config().enabled) {
         disable();
         return;
     }
     config = read_config(ini);
+    // Spice-managed output keeps the native side and touch sources available to its overlay.
+    if (!routing::requested()) {
+        config.disable_live2d = false;
+        config.disable_side_compositing = false;
+    }
     log("Config file: %ls; requested output %ux%u @ %u Hz", ini, config.width, config.height, config.refresh);
     if (!valid_config(config))
         throw std::runtime_error("unsupported settings (1280x720, 1920x1080, 2560x1440 or 3840x2160; Refresh >= 60)");
@@ -87,7 +92,7 @@ void initialize() {
             at(routing_profile.window_literal), at(routing_profile.window_topology_return),
             at(routing_profile.window_style_return));
     }
-    log("gd-arena-fix 0.1.17: %ux%u @ %u Hz; native main rendering", config.width, config.height, config.refresh);
+    log("gd-arena-fix 0.1.18: %ux%u @ %u Hz; native main rendering", config.width, config.height, config.refresh);
     set_transaction_hooks(std::move(extra_hooks));
     install_timing_and_present();
     if (routing::requested()) {

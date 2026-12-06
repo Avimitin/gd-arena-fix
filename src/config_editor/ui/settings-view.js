@@ -9,6 +9,14 @@ const rates = [60,90,120,144,160,240,360].map(n=>[String(n),n+" Hz"]);
 const sizes = ["1280×720","1920×1080","2560×1440","3840×2160"];
 
 export function renderSettings({selected, draft, devices, overrides, conversion}, t, actions) {
+  const pluginOn=draft["outputs.enabled"]==="1";
+  const routed=pluginOn && draft["outputs.customrouting"]==="1";
+  function ownerNote(parent){
+    const note=element("p",t(routed?"ownerPlugin":"ownerSpice"));
+    note.className="output-owner";
+    parent.append(note);
+    return note;
+  }
   function select(parent,id,key,items,disabled=false) {
     const label=element("label",t(key)), input=element("select");
     input.id=id;input.disabled=disabled;
@@ -44,8 +52,8 @@ export function renderSettings({selected, draft, devices, overrides, conversion}
     const button=element("button",t(key));button.onclick=click;parent.append(button);
   }
   function routePanel(parent){
-    const p="output."+selected+".", locked=draft["outputs.enabled"]!=="1";
-    if(locked)parent.append(element("p",t("pluginOff")));
+    const p="output."+selected+".", locked=!routed;
+    if(locked)ownerNote(parent);
     const basic=grid(parent);
     toggle(basic,p+"enabled","enabled",locked);
     const monitorOptions=[["primary",t("primary")],...devices.map(m=>[m.id,m.name])];
@@ -92,7 +100,11 @@ export function renderSettings({selected, draft, devices, overrides, conversion}
   function generalPanel(parent){
     const basic=grid(parent);
     toggle(basic,"outputs.enabled","plugin");
-    select(basic,"outputs.missingmonitor","missing",choices(["disable","off"],["primary","primary"]),draft["outputs.enabled"]!=="1");
+    const routing=toggle(basic,"outputs.customrouting","customRouting",!pluginOn);
+    const owner=ownerNote(basic);
+    owner.id="output-owner";
+    routing.setAttribute("aria-describedby",owner.id);
+    select(basic,"outputs.missingmonitor","missing",choices(["disable","off"],["primary","primary"]),!routed);
     toggle(basic,"display.diagnostics","diagnostics");
     const buttons=element("div");buttons.className="actions";parent.append(buttons);
     for(const key of ["diagnose","inventory","identify","restore"]) action(buttons,key,actions[key]);

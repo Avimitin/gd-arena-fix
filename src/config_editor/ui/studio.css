@@ -22,7 +22,7 @@ label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
 label select, label input[type=number] { width: 100%; min-width: 0; height: 34px; font-weight: 400; }
 .check { display: flex; align-items: center; gap: 8px; min-height: 26px; }
 .check input { margin: 0; accent-color: #196b54; width: 17px; height: 17px; }
-#left-character-note { margin: -6px 0 0 25px; color: #40584d; font-size: 13px; }
+#left-character-note, .grid > .output-owner { margin: -6px 0 0 25px; color: #40584d; font-size: 13px; }
 details, #save-panel, .actions { margin-top: 16px; border-top: 1px solid #d2dcd6; }
 details .grid label:not(.check) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: center; gap: 8px; }
 summary { padding-block: 8px; color: #165d4b; font-weight: 600; cursor: pointer; }
@@ -72,6 +72,8 @@ button:disabled, select:disabled { cursor: default; }
 }
 @media (max-height: 600px) {
   #sheet { padding-block: 6px; }
+  #file-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #save-panel { gap: 4px; padding-top: 5px; margin-top: 4px; }
   .grid { gap: 2px; }
   label { font-size: 13px; }
   label select, label input[type=number] { height: 25px; padding-block: 0; }

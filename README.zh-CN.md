@@ -8,7 +8,7 @@
 
 1. 从[最新发行版](https://github.com/Avimitin/gd-arena-fix/releases/latest)下载文件名以 `-binary.zip` 结尾的压缩包。
 2. 将 `gd-arena-fix.dll`、`gd-arena-fix.ini` 和配置工具 `gd-arena-config.exe` 放在游戏的 `contents\modules` 目录下。升级时可以保留自己的 INI。
-3. 在现有的 spice2x 启动命令末尾追加 `-gdalayout 4 -k gd-arena-fix.dll`。使用独占全屏时，请关闭 spice2x 的 **Windowed Mode** 和 **Force Single Adapter**。`-gdalayout 4` 让游戏提供四路画面，即使只连接一台显示器也使用这个参数。
+3. 使用**自定义输出路由**时，在现有的 spice2x 启动命令末尾追加 `-gdalayout 4 -k gd-arena-fix.dll`。使用路由的独占全屏时，请关闭 spice2x 的 **Windowed Mode** 和 **Force Single Adapter**。单屏玩家若要在主屏上使用 spice2x 的触摸屏叠加窗口，请改用 `-gdalayout 1 -k gd-arena-fix.dll`，保留**启用插件**并关闭**自定义输出路由**。设置面板会显示当前由谁管理输出；由 spice2x 管理时，插件仍会应用游戏刷新率和动画设置。
 4. 打开 `gd-arena-config.exe`，在右上角选择 **简体中文**。配置完成后回到右侧的**设置**面板，点击**保存**，再启动或重启游戏。配置工具需要系统安装 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 ## 选择要配置的屏幕

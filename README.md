@@ -54,6 +54,8 @@ conflict if initialization stops.
    -gdalayout 4 -k gd-arena-fix.dll
    ```
 
+   For one monitor with the Spice2x touch overlay, use `-gdalayout 1 -k gd-arena-fix.dll` and turn off **Custom output routing**. Keep **Enable plugin** on for game refresh and animation timing.
+
    For exclusive output routing, leave spice2x Windowed Mode and Force Single
    Adapter off. Choose each monitor and refresh rate in the editor.
 
@@ -161,7 +163,7 @@ choose a separate monitor before enabling another output. Existing saved modes
 are preserved, and older files without `Mode` retain borderless presentation.
 The editor opens with Settings on the right. Its **Enable plugin** switch writes
 `[outputs] Enabled`. Zero or an absent key disables the entire plugin after restart.
-The DLL keeps the game's source windows hidden and presents each enabled output
+The independent **Custom output routing** switch writes `[outputs] CustomRouting` (default `1`). Settings shows whether GD Arena Fix or Spice2x manages output. With custom routing enabled, the DLL keeps the game's source windows hidden and presents each enabled output
 on its assigned monitor. Geometry rules, environment
 overrides and known limits are documented in
 [docs/output-routing.md](docs/output-routing.md).

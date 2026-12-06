@@ -54,6 +54,7 @@ struct Config {
     bool enabled = false;
     bool missing_monitor_primary = false;
     std::array<RouteConfig, role_count> routes{};
+    bool custom_routing = true; // Existing enabled INIs use the cabinet router.
 };
 struct MonitorInfo {
     std::wstring device; // \\.\DISPLAYn

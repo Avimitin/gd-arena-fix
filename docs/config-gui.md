@@ -6,7 +6,9 @@ Settings opens on the right. Choose DrumMania or GuitarFreaks. Each screen has a
 
 Close the output settings or press Escape to return to the overview, destination INI path and Save button. Keyboard focus returns to the output's label. Use Tab and Enter to select another screen. The four labels also work when 3D rendering is unavailable. The language selector supports English, 简体中文 and 繁體中文. Language and cabinet preferences are stored in the editor's local profile.
 
-**Enable plugin** is the master switch. When enabled, the plugin always uses custom monitor assignments. On restart, disabling it bypasses all plugin rendering and timing changes while retaining the saved layout. The switch uses the existing `[outputs] Enabled` key. A missing key or `0` means off. The destination selector includes real monitor identifiers and preserves disconnected selections. **Identify displays** labels connected monitors. Changing the cabinet model switches the preview for the same INI.
+**Enable plugin** controls the DLL. **Custom output routing** chooses who manages the screens. With both enabled, GD Arena Fix uses the saved assignments with `-gdalayout 4`. Turn off custom routing to let Spice2x manage output while the plugin applies game rendering and timing settings. Use `-gdalayout 1` for the single-monitor touch overlay. Settings shows the selected owner immediately. Save and restart the game to apply it. Switching owners preserves the saved layout.
+
+**Identify displays** labels connected monitors. Changing the cabinet model switches the preview for the same INI.
 
 Each output has its own enablement, monitor, presentation mode, image fit and geometry. Two zero dimensions mean full monitor. Exclusive fullscreen requires zero offsets and its own monitor. Side screens have independent Live2D switches. Disabled outputs appear grey in the custom layout preview.
 

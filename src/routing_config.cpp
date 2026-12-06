@@ -275,6 +275,11 @@ bool parse_config(const wchar_t* ini_path, Config& out, std::string& error) {
         return false;
     if (!out.enabled)
         return true; // legacy mode keeps every other key inert.
+    if (!lookup(L"outputs", outputs, L"CustomRouting", text, present, error) ||
+        (present && !parse_bool(text, out.custom_routing, "outputs.CustomRouting", error)))
+        return false;
+    if (!out.custom_routing)
+        return true; // Spice2x owns output, so saved cabinet assignments are inactive.
     if (!lookup(L"outputs", outputs, L"MissingMonitor", text, present, error))
         return false;
     if (!present) {
@@ -385,7 +390,7 @@ bool load(const wchar_t* ini_path) {
     std::string error;
     const bool ok = parse_config(ini_path, parsed, error);
     std::lock_guard<std::mutex> guard(state.lock);
-    state.requested = ok && parsed.enabled;
+    state.requested = ok && parsed.enabled && parsed.custom_routing;
     state.config = ok ? parsed : Config{};
     state.error = ok ? std::string() : error;
     if (!ok) {
@@ -395,9 +400,12 @@ bool load(const wchar_t* ini_path) {
         return false;
     }
     if (!parsed.enabled) {
-        log("Plugin disabled: no custom outputs or game patches requested");
+        log("Plugin disabled: Spice2x manages output");
         return true;
     }
+    log("Output managed by %s", parsed.custom_routing ? "GD Arena Fix" : "Spice2x");
+    if (!parsed.custom_routing)
+        return true;
     for (unsigned index = 0; index < role_count; ++index) {
         const auto& route = parsed.routes[index];
         if (!route.enabled)

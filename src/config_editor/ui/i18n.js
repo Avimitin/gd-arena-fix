@@ -1,4 +1,7 @@
 const entries = {
+  customRouting:["Custom output routing","自定义输出路由","自訂輸出路由"],
+  ownerPlugin:["GD Arena Fix manages the outputs.","当前由 GD Arena Fix 管理画面输出。","目前由 GD Arena Fix 管理畫面輸出。"],
+  ownerSpice:["Spice2x manages the outputs.","当前由 Spice2x 管理画面输出。","目前由 Spice2x 管理畫面輸出。"],
   leftCharacterNote:["Turning off Live2D here or disabling the left output also hides the character on the center monitor’s results screen.","关闭此处的 Live2D 或禁用左侧输出，也会隐藏中央显示器结算画面中的角色。","關閉此處的 Live2D 或停用左側輸出，也會隱藏中央螢幕結算畫面中的角色。"],
   diagnose:["Display diagnostics","显示诊断","顯示診斷"],
   outputOn:["Enabled","已启用","已啟用"], outputOff:["Disabled","已停用","已停用"],

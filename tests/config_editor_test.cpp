@@ -226,6 +226,13 @@ int main() {
         inert = Model::open(invalid);
         inert.set(L"output.left.enabled", L"1");
         check(errors(inert), "active invalid values must block");
+        inert.set(L"outputs.customrouting", L"0");
+        check(!errors(inert) && inert.on(L"outputs.enabled"), "Spice2x layout ignores saved routes");
+        inert.save(invalid, inert.loaded);
+        inert = Model::open(invalid);
+        check(!inert.on(L"outputs.customrouting") && inert.on(L"output.left.enabled"), "ownership and route retained");
+        inert.set(L"display.refresh", L"0");
+        check(errors(inert), "game timing validation remains active with Spice2x output");
         for (auto bad : {L"", L"59", L"4294967296", L"-60", L"60; comment", L"00000000060"}) {
             auto m = Model::open(empty);
             m.set(L"outputs.enabled", L"1");

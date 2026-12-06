@@ -127,7 +127,7 @@ bool place_route(const MonitorInfo& monitor, const RouteConfig& route, Placement
 
 void resolve(const Config& config, const std::vector<MonitorInfo>& monitors, Resolution& out) {
     out = Resolution{};
-    if (!config.enabled)
+    if (!config.enabled || !config.custom_routing)
         return;
     for (const auto& monitor : monitors)
         add_log(out, "Monitor %ls target=%ls desktop=%ld,%ld-%ld,%ld primary=%d", monitor.device.c_str(),

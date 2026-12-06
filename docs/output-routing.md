@@ -28,7 +28,7 @@ available to reduce GPU work.
 
 The master plugin switch is `[outputs] Enabled`. If it is absent or zero, the
 DLL restores its bootstrap imports and skips display, rendering and timing changes.
-Enable the plugin and restart the game to use the saved custom assignments.
+With the plugin enabled, `CustomRouting=1` uses saved assignments and `CustomRouting=0` lets Spice2x manage output while retaining game rendering and timing settings. Use `-gdalayout 1` for the Spice2x single-monitor touch overlay. Older configurations default to custom routing. Restart the game after saving.
 
 ### Exclusive fullscreen with spice2x
 
@@ -197,6 +197,7 @@ opening an existing file never adds or migrates keys. See
 | Key | Meaning |
 | --- | --- |
 | `outputs.Enabled` | Strict `0`/`1`. The packaged file ships `1` (main output only). A file with no `[outputs]` section, or `0`, disables the entire plugin. |
+| `outputs.CustomRouting` | `1` (default) assigns outputs through GD Arena Fix. `0` uses Spice2x presentation and ignores saved route settings. |
 | `outputs.MissingMonitor` | `disable` (default) keeps a route off when its monitor is missing; `primary` resolves it to the primary display and logs that fallback. |
 | `Enabled` | Strict `0`/`1`. While `0` the rest of the section is inert. |
 | `Mode` | `exclusive` in packaged and new configurations, or `borderless`. Existing files without this key retain borderless presentation. Exclusive creates a fullscreen device on the selected monitor only. |

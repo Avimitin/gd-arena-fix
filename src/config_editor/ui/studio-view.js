@@ -17,10 +17,11 @@ export function renderStatus({dirty, ready, busy, file, noticeKey, conversion, d
 
 export function renderCabinet({roles, draft, instrument, selected, cabinet}, t){
   const maps={};
+  const routed=draft["outputs.enabled"]==="1" && draft["outputs.customrouting"]==="1";
   for(const role of roles){
     const prefix="output."+role+".";
     const side=role==="left"||role==="right";
-    const show=draft["outputs.enabled"]==="1" && draft[prefix+"enabled"]==="1";
+    const show=routed && draft[prefix+"enabled"]==="1";
     const character=draft[prefix+"renderlive2d"]!=="0";
     let texture=role==="main"?"drum":role;
     if(side && !character) texture=role+"-stage";
@@ -29,7 +30,7 @@ export function renderCabinet({roles, draft, instrument, selected, cabinet}, t){
     const button=$("pick-"+role);
     if(button){
       button.querySelector("strong").textContent=t(role);
-      button.querySelector("small").textContent=t(show?"outputOn":"outputOff");
+      button.querySelector("small").textContent=routed?t(show?"outputOn":"outputOff"):"Spice2x";
       button.dataset.enabled=String(show);
       button.setAttribute("aria-expanded",String(selected===role));
     }

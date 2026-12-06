@@ -87,7 +87,9 @@ async function test() {
                 "route.main.device":"DISPLAY1", "route.main.connected":"1", "route.main.mode":"exclusive", "route.main.hz":"240",
                 "route.touch.device":"DISPLAY2", "route.touch.connected":"1", "route.touch.mode":"borderless", "route.touch.desktop":"90"};
             return {unknown:reportText(sample), fractional:reportText({...sample, requested:"60"}),
-                routes:reportText(routes), localized:["zh-CN","zh-TW"].map(locale => reportText(routes, locale))};
+                routes:reportText(routes), localized:["zh-CN","zh-TW"].map(locale => reportText(routes, locale)),
+                layouts:["0","1"].map(customRouting => reportText({enabled:"1", customRouting,
+                    spiceFile:"log.txt", layout:"single-window", "flag.gdalayout":"1"}))};
         });
         assert.match(cases.unknown, /59\.94 FPS/);
         assert.doesNotMatch(cases.unknown, /below|120/);
@@ -95,13 +97,29 @@ async function test() {
         assert.match(cases.routes, /main · DISPLAY1 · exclusive · 240 Hz/);
         assert.match(cases.routes, /touch · DISPLAY2 · borderless · Desktop refresh · 90 Hz/);
         assert.match(cases.routes, /driver frame limit is below the saved game rate of 240 Hz/);
+        assert.match(cases.layouts[0], /ownerSpice/);
+        assert.doesNotMatch(cases.layouts[0], /use -gdalayout 4/);
+        assert.match(cases.layouts[1], /use -gdalayout 4/);
         for (const localized of cases.localized) {
             assert.match(localized, /240 Hz/);
             assert.doesNotMatch(localized, /\{rate\}|undefined|driver frame limit/);
         }
-        assert.equal(await page.locator("#pick-main small").textContent(),"Disabled");
+        assert.equal(await page.locator("#pick-main small").textContent(),"Spice2x");
+        const routingSwitch=page.getByRole("checkbox",{name:"Custom output routing"});
+        assert(await routingSwitch.isDisabled());
         await page.getByLabel("Enable plugin",{exact:true}).check();
         assert.equal(await page.locator("#pick-main small").textContent(),"Enabled");
+        assert(await routingSwitch.isChecked());
+        await routingSwitch.uncheck();
+        assert.match(await page.locator("#output-owner").innerText(),/Spice2x/);
+        assert.equal(await page.locator("#pick-touch small").textContent(),"Spice2x");
+        await page.locator("#pick-main").click();
+        assert(await page.locator('[id="output.main.monitor"]').isDisabled());
+        await page.locator("details[data-group=rendering] summary").click();
+        assert(await page.locator('[id="display.refresh"]').isEnabled());
+        await page.locator("#close").click();
+        await routingSwitch.check();
+        assert.match(await page.locator("#output-owner").innerText(),/GD Arena Fix/);
         assert.equal(await page.locator("#leaders polyline[points]").count(),4);
         await page.locator("#pick-touch").click();
         assert.equal(await page.locator("#panel-title").textContent(),"Touch panel");

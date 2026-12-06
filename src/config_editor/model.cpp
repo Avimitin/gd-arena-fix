@@ -300,6 +300,7 @@ void Model::parse() {
                               {L"DisableSideCompositing", L"1"}})
         add(L"display", key, value);
     add(L"outputs", L"Enabled", L"0");
+    add(L"outputs", L"CustomRouting", L"1");
     add(L"outputs", L"MissingMonitor", L"disable");
     for (auto role : {L"main", L"left", L"right", L"touch"}) {
         auto s = L"output." + std::wstring(role);
@@ -342,6 +343,7 @@ void Model::seed() {
     set(L"display.animationtiming", L"2");
     set(L"display.notesmoothing", L"1");
     set(L"outputs.enabled", L"1");
+    set(L"outputs.customrouting", L"1");
     set(L"outputs.missingmonitor", L"disable");
     for (auto role : {L"main", L"left", L"right", L"touch"}) {
         auto s = L"output." + std::wstring(role) + L".";
@@ -424,6 +426,9 @@ std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
     for (auto key : {L"notesmoothing", L"diagnostics"})
         boolean(L"display." + std::wstring(key));
     boolean(L"outputs.enabled");
+    boolean(L"outputs.customrouting", on(L"outputs.enabled"));
+    if (!on(L"outputs.customrouting"))
+        return result;
     choice(L"outputs.missingmonitor", L"disable", L"primary", on(L"outputs.enabled"));
     for (auto role : {L"main", L"left", L"right", L"touch"}) {
         auto prefix = L"output." + std::wstring(role) + L".";
