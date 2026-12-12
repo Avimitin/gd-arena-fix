@@ -4,6 +4,17 @@
 #include <cstdint>
 
 namespace gd::characters {
+struct PmxFrame {
+    float sx, sy, x, y;
+    PmxFrame(float w, float h, float horizontal, float vertical, float left, float bottom) {
+        const float extent = std::max({std::abs(horizontal) * w, std::abs(vertical) * h, 1.f});
+        sx = horizontal * .86f / extent;
+        sy = vertical * .86f / extent;
+        const float dx = (1 - std::abs(sx) * w) * .6f, dy = (1 - std::abs(sy) * h) * .6f;
+        x = std::clamp(left, -dx, dx);
+        y = std::clamp(bottom, -dy, dy);
+    }
+};
 struct Drawables {
     int count;
     const uint8_t* flags;

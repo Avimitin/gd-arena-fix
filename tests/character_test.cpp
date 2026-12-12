@@ -14,6 +14,17 @@ void require(bool ok) {
 void test_framing() {
     using Matrix = std::array<float, 16>;
     constexpr Matrix identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    auto camera = identity;
+    camera[0] = -2;
+    camera[12] = .2f;
+    camera[13] = -.4f;
+    auto adjusted = camera;
+    Placement{}.apply(adjusted.data());
+    require(adjusted == camera);
+    Placement{150, -10, 15}.apply(adjusted.data());
+    require(adjusted[0] == -3 && adjusted[5] == 1.5f);
+    require(std::abs(adjusted[12] - .1f) < .0001f && std::abs(adjusted[13] + .9f) < .0001f);
+    require(adjusted[10] == 1 && adjusted[15] == 1);
     uint8_t flags[]{1, 0, 1};
     float opacity[]{1, 1, 0};
     int sizes[]{4, 2, 2};

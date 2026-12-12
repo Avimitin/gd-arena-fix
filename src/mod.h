@@ -22,6 +22,7 @@ struct Config {
     bool fast_login = false;
     bool fast_startup = false;
     characters::Paths characters;
+    std::array<characters::Placement, std::size(characters::names)> placement{};
     bool live2d_auto_fit = true;
     navigation::KeyMap keys;
 };

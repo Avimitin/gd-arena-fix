@@ -143,11 +143,19 @@ int main(int argc, char** argv) {
             auto m=Model::open(path);
             m.set(L"characters.rio",pmx.wstring());
             m.set(L"characters.kyoka",json.wstring());
+            m.set(L"characters.rioscale",L"301");
+            check(errors(m),"reject invalid size");
+            m.set(L"characters.rioscale",L"125");
+            m.set(L"characters.riox",L"-18");
+            m.set(L"characters.kyokay",L"12");
             check(!errors(m),"model path validation");
             m.save(path,m.loaded);
             auto reopened=Model::open(path);
             check(reopened.get(L"characters.rio")==pmx.wstring() && reopened.get(L"characters.kyoka")==json.wstring(),
                   "Unicode character paths round trip");
+            check(reopened.get(L"characters.rioscale")==L"125" && reopened.get(L"characters.riox")==L"-18" &&
+                  reopened.get(L"characters.kyokay")==L"12" && reopened.get(L"characters.genscale")==L"100",
+                  "placement values round trip independently");
             reopened.set(L"characters.rio",L"");
             reopened.save(path,reopened.loaded);
             check(Model::open(path).get(L"characters.rio").empty(),"restore original model");

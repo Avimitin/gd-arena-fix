@@ -1,5 +1,6 @@
 #include "model.h"
 #include "game_launch.h"
+#include "character_preview.h"
 #include "../key_bindings.h"
 #include "diagnose.h"
 #include <objbase.h>
@@ -35,6 +36,21 @@ bool dirty = false;
 std::wstring language;
 std::vector<HWND> labels;
 std::future<DiagnosticFacts> report;
+std::future<Portrait> portrait;
+struct PreviewRequest {
+    std::wstring id, path;
+    unsigned slot;
+};
+std::optional<PreviewRequest> pending;
+std::wstring rendering;
+void start_preview() {
+    if (!pending || portrait.valid())
+        return;
+    rendering = pending->id;
+    portrait = std::async(std::launch::async, character_preview, Path(pending->path), pending->slot);
+    pending.reset();
+    SetTimer(window, 4, 30, nullptr);
+}
 Path selected_log;
 HANDLE game = nullptr;
 std::wstring tr(const wchar_t* en, const wchar_t* cn, const wchar_t* tw) {
@@ -156,6 +172,20 @@ void message(const std::wstring& body) {
         }
         if (command == L"identify") {
             identify();
+            return;
+        }
+        if (command == L"characterPreview") {
+            PreviewRequest request;
+            std::getline(input, request.id);
+            std::getline(input, line);
+            if (line.size() != 1 || line[0] < L'0' || line[0] > L'2')
+                return;
+            request.slot = line[0] - L'0';
+            std::getline(input, request.path);
+            if (request.id.size() > 16 || request.path.size() >= 32767)
+                return;
+            pending = std::move(request);
+            start_preview();
             return;
         }
         if (command == L"chooseCharacter") {
@@ -414,6 +444,22 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (msg == WM_TIMER && wp == 1) {
         clear_labels();
+        return 0;
+    }
+    if (msg == WM_TIMER && wp == 4 && portrait.valid() &&
+        portrait.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        KillTimer(hwnd, 4);
+        Portrait result;
+        try {
+            result = portrait.get();
+        } catch (...) {
+            // A broken package must leave the path editable.
+        }
+        if (!pending)
+            post(L"{\"type\":\"portrait\",\"id\":" + quote(rendering) + L",\"scale\":" +
+                 std::to_wstring(result.nativeScale) + L",\"x\":" + std::to_wstring(result.nativeX) +
+                 L",\"y\":" + std::to_wstring(result.nativeY) + L",\"png\":\"" + result.png + L"\"}");
+        start_preview();
         return 0;
     }
     if (msg == WM_TIMER && wp == 2 && report.valid() &&

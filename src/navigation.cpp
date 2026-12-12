@@ -299,6 +299,10 @@ bool draw_original(const Main& main) {
         const RECT dest = full_panel ? RECT{1290, 65, 1890, 1025} : RECT{40, 555, 580, 1035};
         if (!main.copy(touch, src, dest))
             return false;
+        // Settings already highlights the active control. The simulated
+        // touch position can be elsewhere after a fret or pick input.
+        if (screen == Screen::Settings)
+            return true;
         const auto [x, y] = nav.popup.cursor;
         const LONG r = full_panel ? 18 : 32;
         main.focus(map_rect({x - r, y - r, x + r, y + r}, src, dest), 3);

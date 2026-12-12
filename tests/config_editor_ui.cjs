@@ -7,6 +7,39 @@ const {spawn} = require("node:child_process");
 const {setTimeout: delay} = require("node:timers/promises");
 const {chromium} = require("playwright-core");
 
+// Three overlapping PMX triangles. The black outline shell faces away
+// from us. Only the red front and the smaller two-sided green patch show.
+function layeredPmx() {
+    const bytes=Buffer.alloc(2048);
+    let p=0;
+    const u8=v=>p=bytes.writeUInt8(v,p);
+    const int=v=>p=bytes.writeInt32LE(v,p);
+    const float=v=>p=bytes.writeFloatLE(v,p);
+    bytes.write("PMX ");p=4;float(2);
+    [8,1,0,1,1,1,1,1,1].forEach(u8);
+    [0,0,0,0].forEach(int);
+    int(9);
+    for(const z of [0,-0.1,-0.2]){
+        const s=z===-0.2?0.4:1;
+        for(const [x,y] of [[-s,-s],[0,s],[s,-s]]){
+            [x,y,z,0,0,-1,0,0].forEach(float);
+            u8(0);u8(0);float(1);
+        }
+    }
+    int(9);
+    [0,1,2,3,5,4,6,8,7].forEach(u8);
+    int(0);int(3);
+    for(const [r,g,b,flags] of [[1,0,0,0],[0,0,0,0],[0,1,0,1]]){
+        int(0);int(0);
+        [r,g,b,1,0,0,0,0,0,0,0].forEach(float);
+        u8(flags);
+        [0,0,0,0,0].forEach(float);
+        [255,255,0,1,0].forEach(u8);
+        int(0);int(3);
+    }
+    return bytes.subarray(0,p);
+}
+
 async function test() {
     const root = path.resolve(__dirname, "..");
     const exe = path.resolve(process.argv[2] || path.join(root, "build/release/dist/gd-arena-config.exe"));
@@ -259,18 +292,56 @@ async function test() {
         await field("outputs.enabled").check();
         await page.locator("#tab-characters").click();
         assert.equal(await page.locator(".model-card").count(),3);
+        assert(await page.locator("#scene").isHidden());
+        assert(await page.locator("#score").isVisible());
+        await page.locator("#show-rank").uncheck();
+        assert(await page.locator("#score-rank").isHidden());
+        await page.locator("#show-rank").check();
         assert(await field("characters.autofit").isChecked());
         await field("characters.autofit").uncheck();
         if (process.env.GD_CHARACTER_SCREENSHOT)
             await page.locator("#sheet").screenshot({path:process.env.GD_CHARACTER_SCREENSHOT});
         const pmx=path.join(dir,"model test.pmx");
-        fs.writeFileSync(pmx,"PMX ");
+        fs.writeFileSync(pmx,layeredPmx());
         await field("characters.rio").fill(pmx);
         assert.match(await page.locator(".model-card").first().textContent(),/PMX/);
+        const portrait=page.locator("#portrait-image");
+        await portrait.waitFor({state:"visible",timeout:5000});
+        assert.deepEqual(await portrait.evaluate(img=>{
+            const canvas=document.createElement("canvas");
+            canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+            const ctx=canvas.getContext("2d");
+            ctx.drawImage(img,0,0);
+            const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+            const colors=new Set();
+            for(let n=0;n<data.length;n+=4)if(data[n+3])colors.add((data[n]<<16)|(data[n+1]<<8)|data[n+2]);
+            return [...colors].sort((a,b)=>a-b);
+        }),[0x00ff00,0xff0000]);
+        const score=await page.locator("#score").boundingBox();
+        const frame=await page.locator("#frame").boundingBox();
+        const unit=score.width/1280;
+        assert(Math.abs(frame.width/unit-540)<1 && Math.abs(frame.height/unit-960)<1);
+        assert(Math.abs((frame.x-score.x)/unit+10)<1 && Math.abs((frame.y-score.y)/unit+45)<1);
+        await field("characters.rioscale").fill("180");
+        await field("characters.riox").fill("8");
+        await field("characters.rioy").fill("-12");
+        const placed=await portrait.boundingBox();
+        assert(Math.abs(placed.height/frame.height-1.8)<0.001);
+        assert(Math.abs((placed.x+placed.width/2-frame.x)/frame.width-0.58)<0.001);
+        assert(Math.abs((placed.y+placed.height/2-frame.y)/frame.height-0.38)<0.001);
+        await field("characters.rioscale").fill("140");
+        await page.locator("#placement-reset").click();
+        assert.equal(await field("characters.rioscale").inputValue(),"100");
         await page.locator(".model-card").first().locator("button").first().click();
         assert.equal(await field("characters.rio").inputValue(),"");
         await field("characters.kyoka").fill(pmx);
+        await field("characters.kyokax").fill("-20");
+        await page.locator("#slot-tabs button").first().click();
+        assert.equal(await field("characters.riox").inputValue(),"0");
+        await page.locator("#slot-tabs button").nth(1).click();
+        assert.equal(await field("characters.kyokax").inputValue(),"-20");
         await page.locator("#tab-keyboard").click();
+        assert(await page.locator("#scene").isVisible());
         assert.equal(await page.locator(".binding-row").count(),10);
         assert.deepEqual(await page.locator("#fields h2 ~ .binding-row label").evaluateAll(labels=>labels.map(l=>l.htmlFor)),
             ["display.premiumexit","display.keyrestart","display.keyendsong"]);
@@ -321,6 +392,7 @@ async function test() {
         assert.match(result,/FastLogin=1/);
         assert.match(result,/FastStartup=1/);
         assert(result.includes("Kyoka="+pmx));
+        assert.match(result,/KyokaX=-20/);
         assert.match(result,/AutoFit=0/);
         assert.match(result,/KeyRestart=W\+X/);
         assert.match(result,/Refresh=160/);

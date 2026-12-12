@@ -53,6 +53,7 @@
 ### 角色替换（实验性）
 
 在「角色」中为 Rio、Kyoka 或 Gen 选择本地 Live2D `.model3.json` 或 MMD `.pmx` 文件，
+在成绩预览中拖动模型调整位置，滚动鼠标滚轮调整大小。每个角色的布局单独保存。
 保存并重启游戏。留空即可使用原版角色。PMX 目前仅支持模型、贴图和简单的待机摆动。
 详见[模型要求](docs/config-gui.md#characters-experimental)。
 

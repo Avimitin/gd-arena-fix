@@ -1,4 +1,5 @@
 import {mountCabinet} from "./cabinet.js";
+import {characterPreview} from "./character-preview.js";
 import {initialLanguage,translate} from "./i18n.js";
 import {renderSettings} from "./settings-view.js";
 import {createCabinetLabels, renderCabinet, renderHeading, renderStatus} from "./studio-view.js";
@@ -10,6 +11,7 @@ const send = command => bridge.postMessage(command);
 const roles = ["main","left","right","touch"];
 let locale = initialLanguage();
 const t = key => translate(locale,key);
+const portrait=characterPreview(send,edit,t);
 const diagnosis=diagnosticsPanel($("diagnosis"),send,()=>locale,t);
 let bindings = [], saved = {}, draft = {}, devices = [], selected = "general", cabinet;
 let file = "", overrides = "", conversion = false, busy = false, ready = false;
@@ -35,7 +37,10 @@ function status(){
   $("launch-options").title=mode.help;
   $("launch-options").disabled=$("instrument").disabled=!ready||busy;
 }
-function paint() { renderCabinet({roles, draft, instrument, selected, cabinet}, t); }
+function paint() {
+  portrait.render(selected==="characters",draft);
+  if(selected!=="characters")renderCabinet({roles, draft, instrument, selected, cabinet}, t);
+}
 function heading() { renderHeading({locale, instrument, cabinet}, t); }
 function edit(id, value) {
   const previous = draft[id];
@@ -64,6 +69,7 @@ function restoreRendering() {
 }
 const settingsActions = {
   edit,
+  selectCharacter:portrait.select,
   chooseCharacter: id => send("chooseCharacter\n"+id),
   resolution(value) {
     const [width, height] = value.split("×");
@@ -119,6 +125,7 @@ function showLaunch(data){
   }
 }
 bridge.addEventListener("message",({data})=>{
+  if(portrait.receive(data))return;
   if(diagnosis.receive(data))return;
   if(data.type==="preview"){
     if(--previews===0&&launchDialog.open)showLaunch(data);
@@ -139,7 +146,7 @@ bridge.addEventListener("message",({data})=>{
     ready=true;bindings=data.bindings;saved=data.fields;draft={...saved};devices=data.monitors;file=data.path;overrides=data.overrides;conversion=data.convert;
     noticeKey=data.saved?"saved":"";renderPanel();paint();
   }else if(data.type==="character"){
-    edit(data.field,data.path);renderPanel();$(data.field)?.focus();
+    portrait.select(data.field);edit(data.field,data.path);renderPanel();paint();$(data.field)?.focus();
   }else if(data.type==="monitors"){devices=data.monitors;renderPanel();}
   else if(data.type==="invalid"){
     const parts=data.field.split(".");

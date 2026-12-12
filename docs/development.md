@@ -51,6 +51,29 @@ Accept on a fresh press. On the play-plan screen this starts the hold.
 Losing focus or changing prompts cancels it. Style, lane and tutorial
 prompts retain the combined pick check.
 
+### Character preview
+
+The editor uses [Purism Core](https://github.com/SakuraMotion/PurismCore)
+to evaluate the default pose of a Live2D MOC3. CMake fetches a pinned
+archive and links it statically into the editor. Its MIT license is
+embedded as `purism-license.txt`. The game DLL keeps its native Cubism
+runtime. PMX geometry and framing are shared with the DLL.
+
+The editor draws a transparent still on a worker thread. One pending
+request replaces older pending requests, and WebView2 drops stale replies.
+The game initializes the model matrix from the reciprocal canvas width
+at `0x1800C2A10`. For each slot the preview uses placement 6 from the
+table initialized at `0x1800120D0` and the projection in `0x1800AB1D0`.
+The PMX rasterizer culls counterclockwise faces in screen coordinates
+for single-sided materials, matching the D3D9 pass.
+
+CSS applies percentages to the full 1080 × 1920 portrait surface.
+Comparing the jacket corners and facial landmarks in a recording of Rio
+gives an estimated 540 × 960 destination at (−10, −45) in the 1280 × 720
+sample result. Clip after placement so the visible height does not change
+the drag distance or zoom pivot. The score background and rank are
+illustrative layers adapted from a supplied result screenshot.
+
 ## Build
 
 Install Visual Studio 2022 with the x64 C++ tools, a Windows SDK, and Python

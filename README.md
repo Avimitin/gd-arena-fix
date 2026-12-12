@@ -116,7 +116,8 @@ tested scenes. This feature is disabled by default.
 ### Character replacements (experimental)
 
 Open **Characters** to assign a local Live2D `.model3.json` or MMD `.pmx`
-to Rio, Kyoka or Gen. Save and restart. Blank entries keep the original
+to Rio, Kyoka or Gen. Drag the model in the result preview and scroll
+to resize it. Save and restart the game. Blank entries keep the original
 models. See the [model requirements](docs/config-gui.md#characters-experimental).
 
 ## INI settings

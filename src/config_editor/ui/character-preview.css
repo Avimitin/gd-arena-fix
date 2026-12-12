@@ -1,0 +1,46 @@
+main.show-portrait > :not(#portrait) {visibility:hidden;pointer-events:none}
+#portrait {position:absolute;inset:0;display:flex;flex-direction:column;padding:clamp(10px,2vw,32px);gap:12px;background:#eff4f1}
+#preview-top,.placement-head {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#preview-heading {font-size:19px; margin:0}
+#slot-tabs {display:flex;gap:2px;padding:3px;background:#dde8e2;border-radius:9px}
+#slot-tabs button {border:none; background:none; font-weight:600; padding:5px 14px;color:#466054;font-size:14px}
+#slot-tabs button[aria-pressed=true] {background:#16664e;color:white}
+#sheet .model-card.active {border-color:#27886c;background:#f2faf6;box-shadow:inset 3px 0 #27886c}
+#score-space {flex:1;min-height:0;display:grid;place-items:center;container-type:size}
+#score {width:min(100cqw,177.777cqh);aspect-ratio:16/9;position:relative;isolation:isolate;overflow:hidden;container-type:inline-size;
+  color:white;border-radius:8px;box-shadow:0 5px 20px #18294132;background:#374259 url("textures/result.png") center/100% 100% no-repeat}
+#score-rank {position:absolute;pointer-events:none;left:1%;bottom:4%;width:18.6%}
+#preview-options {display:flex;align-items:center;justify-content:center;gap:6px 18px;flex-wrap:wrap}
+#preview-options label {font-size:13px;white-space:nowrap}
+/* The 1280x720 result crops the portrait. Keep drag distances, offsets and
+   the zoom pivot relative to the full surface, including the off-screen part.
+   Its destination is estimated from a recording using the jacket as a ruler. */
+#frame {position:absolute;left:calc(-10 / 1280 * 100%);top:calc(-45 / 720 * 100%);
+  width:calc(540 / 1280 * 100%);aspect-ratio:9/16;overflow:hidden;touch-action:none;user-select:none}
+/* The jacket and credits are in front of the character. */
+#score::after {content:"";position:absolute;inset:0;background:inherit;pointer-events:none;
+  clip-path:polygon(33.67% 15.65%, 42% 15.65%, 42% 100%, 37% 100%, 37% 94.3%, 33.67% 94.3%)}
+#frame.ready {cursor:grab}
+#frame.ready:active {cursor:grabbing}
+#portrait-image {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#portrait-note {position:absolute;left:7%;right:23%;top:42%;transform:translateY(-50%);font-size:clamp(11px,1.8cqw,16px);text-align:center;padding:.75em;background:#191846bc;border-radius:.6em}
+#preview-hint {margin:0;text-align:center;color:#465e55;font-size:13px}
+#placement {background:white;border:1px solid #d3e1d9;border-radius:12px;padding:12px 16px}
+.placement-head button {color:#196b54;font-size:13px;padding:4px 10px}
+#sliders {display:grid;gap:6px;margin-top:10px}
+#sliders label {display:grid;grid-template-columns:minmax(75px,16%) minmax(0,1fr) 66px auto;align-items:center;gap:8px}
+#sliders input[type=number] {height:30px;text-align:right;padding:2px 4px;font-variant-numeric:tabular-nums}
+#sliders input[type=range] {width:100%;min-width:0;accent-color:#16664e;cursor:pointer}
+@media(max-height:740px){
+  #portrait {padding:10px 15px;gap:6px}
+  #placement {padding:6px 12px}
+  #sliders {margin-top:3px;gap:2px}
+  #sliders input[type=number] {height:24px}
+}
+@container(max-width:380px){
+  #portrait {padding:6px;gap:5px}
+  #slot-tabs button {padding-inline:6px}
+  #sliders label {grid-template-columns:1fr 55px auto;gap:3px}
+  #sliders span {grid-column:1/-1}
+  #placement {padding:6px}
+}

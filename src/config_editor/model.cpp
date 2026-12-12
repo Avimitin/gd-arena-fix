@@ -306,8 +306,12 @@ void Model::parse() {
     add(L"display", L"FastStartup", L"0");
     add(L"launcher", L"ExtraFlags", L"");
     add(L"characters", L"AutoFit", L"1");
-    for (auto name : gd::characters::names)
+    for (auto name : gd::characters::names) {
         add(L"characters", name, L"");
+        add(L"characters", (std::wstring(name) + L"Scale").c_str(), L"100");
+        add(L"characters", (std::wstring(name) + L"X").c_str(), L"0");
+        add(L"characters", (std::wstring(name) + L"Y").c_str(), L"0");
+    }
     for(auto spec:gd::navigation::bindings)
         add(L"display",spec.name,spec.fallback);
     add(L"outputs", L"Enabled", L"0");
@@ -405,6 +409,12 @@ std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
     std::vector<Issue> result;
     for (auto name : gd::characters::names) {
         const auto id = L"characters." + lower(name);
+        for (auto suffix : {L"scale", L"x", L"y"}) {
+            long long n;
+            const bool scale = std::wstring_view(suffix) == L"scale";
+            if (fields.at(id + suffix).changed() && !number(get(id + suffix), scale ? 25 : -100, scale ? 300 : 100, n))
+                result.push_back({id + suffix, L"Invalid character placement.", true});
+        }
         if (!fields.at(id).changed() || get(id).empty())
             continue;
         std::error_code error;

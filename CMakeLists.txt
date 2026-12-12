@@ -30,6 +30,7 @@ add_library(gd-core OBJECT
     src/platform.cpp
     src/graphics.cpp
     src/characters.cpp
+    src/model_assets.cpp
     src/pmx.cpp
     src/navigation.cpp
     src/startup.cpp
@@ -97,16 +98,26 @@ FetchContent_Declare(nvapi
     URL_HASH SHA256=7f3b786c35734df2572ef92f1346a5459c180446b32850026e0208a5eefa6cd5
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(nvapi)
+FetchContent_Declare(purism
+    URL https://codeload.github.com/SakuraMotion/PurismCore/zip/1069334965522df5d0b791e97f01e26b19c45456
+    URL_HASH SHA256=3ae29b52eabfcdb0c1847e114db6b370281dd0f18a7ed777015c098de12de60c
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+set(PURISM_CORE_ABI v5 CACHE STRING "Cubism ABI for preview")
+set(PURISM_CORE_GIT_HASH 1069334965522df5d0b791e97f01e26b19c45456)
+FetchContent_MakeAvailable(purism)
 set(studio_dir "${CMAKE_CURRENT_BINARY_DIR}/studio")
 file(GLOB_RECURSE studio_assets CONFIGURE_DEPENDS src/config_editor/ui/*)
 add_custom_command(OUTPUT "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_editor.py" "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}" "${nvapi_SOURCE_DIR}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_editor.py" "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}" "${nvapi_SOURCE_DIR}" "${purism_SOURCE_DIR}"
+    DEPENDS "${purism_SOURCE_DIR}/LICENSE"
     DEPENDS tools/embed_editor.py ${studio_assets} "${webview2_SOURCE_DIR}/LICENSE.txt" "${webview2_SOURCE_DIR}/NOTICE.txt" "${nvapi_SOURCE_DIR}/License.txt"
     VERBATIM)
 add_executable(gd-arena-config WIN32 src/config_editor/editor.cpp src/config_editor/diagnose.cpp src/config_editor/editor.rc "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc")
 target_compile_options(gd-arena-config PRIVATE /W4 /EHsc /utf-8)
+target_sources(gd-arena-config PRIVATE src/model_assets.cpp src/config_editor/character_preview.cpp)
 target_include_directories(gd-arena-config PRIVATE "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}/build/native/include")
 target_link_libraries(gd-arena-config PRIVATE config-editor-model comdlg32 shell32 shlwapi ole32 version advapi32
+    PurismCore windowscodecs windowsapp crypt32
     "${webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib")
 target_link_options(gd-arena-config PRIVATE /MANIFEST:NO /INCREMENTAL:NO)
 target_include_directories(gd-arena-config SYSTEM PRIVATE "${nvapi_SOURCE_DIR}")

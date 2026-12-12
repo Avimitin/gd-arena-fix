@@ -95,6 +95,25 @@ Save and restart the game. **Restore** clears one assignment, and leaving
 all three blank disables character replacement. The game files stay intact.
 The assignments are stored in `[characters]` in the INI.
 
+Select **Rio**, **Kyoka** or **Gen** above the result preview. Drag in the
+character area on the left to move the model. Scroll to resize, or hold
+Shift while scrolling for 1% steps. Sliders and numeric fields give the
+same controls. **Show rank** hides or shows the foreground badge in the
+preview only. **Reset placement** restores the selected slot's size and
+position without clearing its file.
+
+Size ranges from 25% to 300% of the initial framing. X and Y range from
+−100% to 100% of the character viewport. Positive values move right and
+down. For example, `RioScale=125`, `RioX=0` and `RioY=-10` enlarge Rio and
+move her up by a tenth of the viewport. These adjustments apply after
+automatic framing in every scene that draws that replacement.
+
+The editor renders a still pose locally. The sample result, camera and
+badge approximate the in-game layout. Actual motion, masks, effects and
+camera movement can change the visible bounds. The editor reads the
+replacement files only. Empty slots keep the original game model and
+show an empty preview. Save and restart to apply changes in the game.
+
 **Auto Fit Live2D replacements** is on by default (`AutoFit=1`). It moves
 off-screen models into view and shrinks oversized models proportionally,
 leaving a small margin. The fit uses the first visible pose and stays

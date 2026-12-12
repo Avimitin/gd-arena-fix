@@ -7,25 +7,11 @@
 #include <wrl/client.h>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
-#include <fstream>
 #include <map>
 #include <mutex>
 
 namespace gd::characters {
 namespace fs = std::filesystem;
-// Count decoded texels, since a small compressed file can still allocate
-// hundreds of MiB in the game. Bound decoder input separately.
-void TextureBudget::fit(unsigned& width, unsigned& height) {
-    if (!width || !height || width > 8192 || height > 8192)
-        throw std::runtime_error("unsupported texture dimensions");
-    if (width > 4096 || height > 4096) {
-        width = (width + 1) / 2;
-        height = (height + 1) / 2;
-    }
-    if (width * height > remaining)
-        throw std::runtime_error("texture budget exceeded");
-    remaining -= width * height;
-}
 // Called on the package loading thread with COM initialized. Send the
 // native loader PNG bytes so it still owns all Cubism textures.
 void TextureBudget::prepare_png(Bytes& data) {
@@ -83,27 +69,6 @@ void TextureBudget::prepare_png(Bytes& data) {
     source.Reset();
     data.swap(resized);
 }
-Bytes read_file(const fs::path& path, size_t limit) {
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
-    auto n = std::streamoff(f.tellg());
-    if (n <= 0 || uint64_t(n) > limit)
-        throw std::runtime_error("missing or oversized asset");
-    Bytes bytes(static_cast<size_t>(n));
-    f.seekg(0);
-    if (!f.read(reinterpret_cast<char*>(bytes.data()), n))
-        throw std::runtime_error("incomplete asset");
-    return bytes;
-}
-fs::path asset(const fs::path& root, const fs::path& ref) {
-    if (ref.empty() || ref.has_root_path() || ref.native().find_first_of(L":\0", 0, 2) != std::wstring::npos)
-        throw std::runtime_error("invalid asset path");
-    auto file = fs::canonical(root / ref);
-    auto relative = file.lexically_relative(fs::canonical(root));
-    if (relative.empty() || *relative.begin() == L".." || !fs::is_regular_file(file))
-        throw std::runtime_error("asset outside model directory");
-    return file;
-}
-
 namespace {
 namespace layout = target::layout::characters;
 using namespace winrt::Windows::Data::Json;
@@ -294,7 +259,7 @@ void* __fastcall create(void* manager, const char* file) {
                 entry = {};
         try {
             const auto type = slot < slots ? kind(config.characters[slot]) : Kind::Original;
-            if (type == Kind::Pmx || (type == Kind::Live2D && auto_fit)) {
+            if (type == Kind::Pmx || (type == Kind::Live2D && (auto_fit || config.placement[slot].changed()))) {
                 std::move_backward(models.begin(), models.end() - 1, models.end());
                 models.front() = {model, slot, type};
                 if (type == Kind::Pmx)
@@ -334,7 +299,7 @@ intptr_t __fastcall draw(uint8_t* model, const uint8_t* matrix) {
         std::lock_guard lock(models_mutex);
         for (auto& entry : models)
             if (entry.model == model) {
-                if (entry.kind == Kind::Live2D && !entry.fit.ready && replaced[entry.slot])
+                if (auto_fit && entry.kind == Kind::Live2D && !entry.fit.ready && replaced[entry.slot])
                     measure(entry, model, view);
                 selected = entry;
                 break;
@@ -342,7 +307,8 @@ intptr_t __fastcall draw(uint8_t* model, const uint8_t* matrix) {
     }
     if (selected.kind == Kind::Pmx && draw_pmx(selected.slot, view))
         return 0;
-    if (selected.fit.ready) {
+    if (selected.kind == Kind::Live2D && replaced[selected.slot] &&
+        (selected.fit.ready || config.placement[selected.slot].changed())) {
         // Native draw multiplies in place. Give it a private copy of the
         // CubismMatrix44 so the next character never inherits the correction.
         struct Matrix {
@@ -352,7 +318,9 @@ intptr_t __fastcall draw(uint8_t* model, const uint8_t* matrix) {
         static_assert(offsetof(Matrix, data) == layout::matrix);
         Matrix adjusted;
         memcpy(&adjusted, matrix, sizeof(adjusted));
-        selected.fit.apply(adjusted.data);
+        if (selected.fit.ready)
+            selected.fit.apply(adjusted.data);
+        config.placement[selected.slot].apply(adjusted.data);
         return original_draw(model, reinterpret_cast<const uint8_t*>(&adjusted));
     }
     return original_draw(model, matrix);
@@ -380,14 +348,15 @@ void configure(const target::Profile& p, std::vector<DiagnosticHook>& hooks) {
                matches(p.drawable_opacity) && matches(p.drawable_sizes) && matches(p.drawable_xy);
     if (live && config.live2d_auto_fit && !auto_fit)
         log("Characters: Auto Fit disabled, Cubism signature mismatch");
-    if (pmx || auto_fit) {
+    const bool manual = std::any_of(config.placement.begin(), config.placement.end(), [](auto v) { return v.changed(); });
+    if (pmx || auto_fit || (live && manual)) {
         if (matches(p.cubism_model) && matches(p.cubism_draw)) {
             hooks.push_back(
                 bind_hook(p.cubism_model, reinterpret_cast<void*>(create), reinterpret_cast<void**>(&original_create)));
             hooks.push_back(
                 bind_hook(p.cubism_draw, reinterpret_cast<void*>(draw), reinterpret_cast<void**>(&original_draw)));
         } else
-            log("Characters: PMX and Auto Fit disabled, renderer signature mismatch");
+            log("Characters: PMX and character framing disabled, renderer signature mismatch");
     }
 }
 } // namespace gd::characters

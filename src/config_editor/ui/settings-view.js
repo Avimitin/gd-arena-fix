@@ -92,7 +92,7 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
       rateLabel.append(rate);basic.append(rateLabel);
     }else select(basic,p+"refresh","refresh",rates,locked||!exclusive);
     if(selected==="left"||selected==="right"){
-      const characters=toggle(basic,p+"renderlive2d","characters",locked);
+      const characters=toggle(basic,p+"renderlive2d","renderCharacters",locked);
       if(selected==="left"){
         const note=element("p",t("leftCharacterNote"));
         note.id="left-character-note";
@@ -138,7 +138,8 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
         input.title=input.value; reset.disabled=!path;
         badge.textContent=!path?t("originalModel"):path.endsWith(".pmx")?"MMD · PMX":path.endsWith(".model3.json")?"Live2D":"—";
       }
-      input.oninput=()=>{sync();actions.edit(id,input.value);};
+      card.onfocusin=card.onclick=()=>actions.selectCharacter(id);
+      input.oninput=()=>{sync();actions.selectCharacter(id);actions.edit(id,input.value);};
       browse.onclick=()=>actions.chooseCharacter(id);
       reset.onclick=()=>{input.value="";input.oninput();input.focus();};
       for(const b of [browse,reset])b.setAttribute("aria-label",name+" · "+b.textContent);
