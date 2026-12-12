@@ -8,8 +8,8 @@
 
 1. 从[最新发行版](https://github.com/Avimitin/gd-arena-fix/releases/latest)下载文件名以 `-binary.zip` 结尾的压缩包。
 2. 将 `gd-arena-fix.dll`、`gd-arena-fix.ini` 和配置工具 `gd-arena-config.exe` 放在游戏的 `contents\modules` 目录下。升级时可以保留自己的 INI。
-3. 使用**自定义输出路由**时，在现有的 spice2x 启动命令末尾追加 `-gdalayout 4 -k gd-arena-fix.dll`。使用路由的独占全屏时，请关闭 spice2x 的 **Windowed Mode** 和 **Force Single Adapter**。单屏玩家若要在主屏上使用 spice2x 的触摸屏叠加窗口，请改用 `-gdalayout 1 -k gd-arena-fix.dll`，保留**启用插件**并关闭**自定义输出路由**。设置面板会显示当前由谁管理输出；由 spice2x 管理时，插件仍会应用游戏刷新率和动画设置。
-4. 打开 `gd-arena-config.exe`，在右上角选择 **简体中文**。配置完成后回到右侧的**设置**面板，点击**保存**，再启动或重启游戏。配置工具需要系统安装 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+3. 打开 `gd-arena-config.exe`，选择 **GuitarFreaks** 或 **DrumMania**。单屏使用触摸叠加层时，请关闭**自定义输出路由**。需要为各个画面分别指定显示器时，请开启此选项。使用独占全屏时请关闭 SpiceCfg 中的 **Windowed Mode** 和 **Force Single Adapter**。
+4. 点击**启动游戏**或**保存并启动**。工具会自动选择机台对应的 XML、布局和插件。可在**启动选项**中查看基础命令并添加额外参数。工具不会导入已有批处理脚本。额外参数以明文保存在 INI 中，密码请留在 SpiceCfg。仅点击**保存**不会启动游戏。配置工具需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 ## 选择要配置的屏幕
 
@@ -43,12 +43,18 @@
 ## 单屏键盘操作预览
 
 在「按键绑定」中启用键盘导航，点击要修改的按键，按下一个键或同时按下两个键，保存并重启游戏。
-在选曲画面双击吉他粉键打开原生设置，红键和绿键上下移动，蓝键和黄键切换标签页。可用数字小键盘输入密码（开启 Num Lock）。键盘导航默认关闭。
+吉他 1P 登录时按紫键（P）确认或输入密码数字，确认支付方案时长按紫键 1.25 秒。在选曲画面双击吉他粉键打开原生设置，红键和绿键上下移动，蓝键和黄键切换标签页。可用数字小键盘输入密码（开启 Num Lock）。键盘导航默认关闭。
 
 在**设置**中开启**快速启动**（`FastStartup=1`）后，游戏可在同一帧内连续处理已就绪的资源，并在设备初始化期间预读字形缓存。单机运行时，会话同步按实际经过的时间计时，与读卡器检查、数据请求和资源加载同时进行。保留联网同步和错误重试。详见[启动耗时分析](docs/startup-profile.md)。
 
-**快速登录**（`FastLogin=1`）可缩短登录后的注意事项动画，保留读卡、联网和支付流程。两个选项可独立开关，默认均关闭，保存并重启后生效。
+**快速登录**（`FastLogin=1`）可跳过卡片信息、玩家资料、支付提示、首次免费提示和登录动画等待。仍需输入密码、确认协议和选择付费方案，读卡、联网和支付验证照常进行。两个选项可独立开关，默认均关闭，保存并重启后生效。
 详细设置、按键和已验证的场景见[键盘操作指南](docs/keyboard-navigation.md)。
+
+### 角色替换（实验性）
+
+在「角色」中为 Rio、Kyoka 或 Gen 选择本地 Live2D `.model3.json` 或 MMD `.pmx` 文件，
+保存并重启游戏。留空即可使用原版角色。PMX 目前仅支持模型、贴图和简单的待机摆动。
+详见[模型要求](docs/config-gui.md#characters-experimental)。
 
 ## 配置文件与故障排查
 

@@ -14,12 +14,26 @@ const diagnosis=diagnosticsPanel($("diagnosis"),send,()=>locale,t);
 let bindings = [], saved = {}, draft = {}, devices = [], selected = "general", cabinet;
 let file = "", overrides = "", conversion = false, busy = false, ready = false;
 let noticeKey = "", detail = "", lastDirty = false;
+let running = false, previews = 0;
+function outputMode(){
+  const plugin=draft["outputs.enabled"]==="1";
+  const routed=plugin&&draft["outputs.customrouting"]==="1";
+  return {label:t(routed?"launchRouted":"launchSingle"),
+    help:t(routed?"launchRoutes":plugin?"launchOverlay":"launchVanilla")};
+}
+const launchDialog=$("launcher"), extra=$("launcher.extraflags");
 let instrument = localStorage.getItem("studio.instrument") === "guitar" ? "guitar":"drum";
 function changed() {return Object.keys(saved).some(id=>saved[id] !== draft[id]);}
 function status(){
   const dirty=changed();
   if(dirty !== lastDirty){send(dirty?"dirty":"clean");lastDirty=dirty;}
   renderStatus({dirty, ready, busy, file, noticeKey, conversion, detail}, t);
+  $("start-game").textContent=$("launch-confirm").textContent=t(running?"gameRunning":dirty||conversion?"saveStart":"startGame");
+  $("start-game").disabled=!ready||busy||running;
+  const mode=outputMode();
+  $("launch-options").textContent=t("launchOptions")+" · "+mode.label;
+  $("launch-options").title=mode.help;
+  $("launch-options").disabled=$("instrument").disabled=!ready||busy;
 }
 function paint() { renderCabinet({roles, draft, instrument, selected, cabinet}, t); }
 function heading() { renderHeading({locale, instrument, cabinet}, t); }
@@ -50,6 +64,7 @@ function restoreRendering() {
 }
 const settingsActions = {
   edit,
+  chooseCharacter: id => send("chooseCharacter\n"+id),
   resolution(value) {
     const [width, height] = value.split("×");
     edit("display.width", width);
@@ -74,36 +89,92 @@ function closePanel(){
   openPanel("general");
   $("pick-"+previous)?.focus({preventScroll:true});
 }
+function request(command){
+  if(command==="preview")previews++;
+  const edits=Object.entries(draft).filter(([id,val])=>saved[id]!==val).map(([id,val])=>id+"="+val);
+  const args=command==="start"||command==="preview"?[command,instrument]:[command];
+  send([...args,...edits].join("\n"));
+}
 function save(command){
   if(busy||!ready)return;
-  const edits=Object.entries(draft).filter(([id,val])=>saved[id]!==val).map(([id,val])=>id+"="+val);
-  busy=true;status();send([command,...edits].join("\n"));
+  busy=true;status();request(command);
+}
+function showLaunch(data){
+  const mode=outputMode();
+  $("launch-title").textContent=t("launchOptions");
+  $("launch-mode").textContent=$("instrument").selectedOptions[0].text+" · "+mode.label;
+  $("launch-help").textContent=mode.help;
+  $("command-label").textContent=t("launchBase");
+  $("launch-command").textContent=data.command;
+  $("extra-label").textContent=t("launchExtra");
+  $("launch-note").textContent=t("launchNote");
+  $("launch-error").textContent=data.error?[t(data.error),data.detail].filter(Boolean).join(" "):"";
+  $("launch-done").textContent=t("launchDone");
+  $("dismiss-launch").setAttribute("aria-label",t("close"));
+  $("launch-confirm").disabled=running||!!data.error;
+  if(!launchDialog.open){
+    extra.value=draft["launcher.extraflags"];
+    launchDialog.showModal();
+    extra.focus();
+  }
 }
 bridge.addEventListener("message",({data})=>{
   if(diagnosis.receive(data))return;
+  if(data.type==="preview"){
+    if(--previews===0&&launchDialog.open)showLaunch(data);
+    return;
+  }
+  if(data.type==="gameExit"){
+    running=false;
+    noticeKey=data.code?"gameExitError":"";
+    detail=data.code?String(data.code):"";
+    if(launchDialog.open)request("preview");
+    status();return;
+  }
   busy=false;detail="";
-  if(data.type==="state"){
+  if(data.type==="launch"){
+    if(data.error)showLaunch(data);
+    else {running=true;noticeKey="gameRunning";}
+  }else if(data.type==="state"){
     ready=true;bindings=data.bindings;saved=data.fields;draft={...saved};devices=data.monitors;file=data.path;overrides=data.overrides;conversion=data.convert;
     noticeKey=data.saved?"saved":"";renderPanel();paint();
+  }else if(data.type==="character"){
+    edit(data.field,data.path);renderPanel();$(data.field)?.focus();
   }else if(data.type==="monitors"){devices=data.monitors;renderPanel();}
   else if(data.type==="invalid"){
     const parts=data.field.split(".");
-    openPanel(parts[0]==="display" && (parts[1].startsWith("key") || parts[1]==="premiumexit")?"keyboard":parts[0]==="output"?parts[1]:["width","height","refresh","animationtiming","notesmoothing"].includes(parts[1])?"main":"general");
+    openPanel(parts[0]==="characters"?"characters":parts[0]==="display" && (parts[1].startsWith("key") || parts[1]==="premiumexit")?"keyboard":parts[0]==="output"?parts[1]:["width","height","refresh","animationtiming","notesmoothing"].includes(parts[1])?"main":"general");
     const control=$(data.field);if(control){const box=control.closest("details");if(box)box.open=true;control.focus();}
     noticeKey=data.detail.includes("separate monitor")?"exclusiveError":data.detail.includes("dimensions")?"pairError":"invalid";
-    detail=locale==="en"?data.detail:(control?.closest("label")?.firstChild?.textContent||data.field);
+    detail=parts[0]==="characters"?t("invalidModel"):locale==="en"?data.detail:(control?.closest("label")?.firstChild?.textContent||data.field);
   }else if(data.type==="error"){noticeKey=data.conflict?"conflict":"fileError";detail=data.conflict?"":data.detail;}
   status();
+  if(data.type==="error"||data.type==="invalid")$("notice").scrollIntoView({block:"nearest"});
 });
 const updateLeaders = createCabinetLabels(roles, openPanel);
-function drawLeaders() { updateLeaders(cabinet, selected==="keyboard"?"general":selected); }
-for(const role of ["general","keyboard"])$("tab-"+role).onclick=()=>openPanel(role);
+function drawLeaders() { updateLeaders(cabinet, roles.includes(selected)?selected:"general"); }
+for(const role of ["general","keyboard","characters"])$("tab-"+role).onclick=()=>openPanel(role);
 $("close").onclick=closePanel;
+$("launch-options").onclick=()=>{
+  showLaunch({command:"…"});
+  $("launch-confirm").disabled=true;
+  request("preview");
+};
+$("dismiss-launch").onclick=$("launch-done").onclick=()=>launchDialog.close();
+$("start-game").onclick=$("launch-confirm").onclick=()=>{
+  if(launchDialog.open)launchDialog.close();
+  save("start");
+};
+extra.oninput=()=>{
+  edit("launcher.extraflags",extra.value);
+  $("launch-confirm").disabled=true;
+  request("preview");
+};
 $("save").onclick=()=>save("save");$("reset").onclick=()=>{if(selected!=="general")closePanel();cabinet?.reset();};
 $("instrument").onchange=e=>{instrument=e.target.value;localStorage.setItem("studio.instrument",instrument);cabinet?.setInstrument(instrument);paint();};
 $("language").onchange=e=>{locale=e.target.value;localStorage.setItem("studio.locale",locale);send("language\n"+locale);heading();renderPanel();paint();detail="";status();};
 document.addEventListener("keydown",e=>{
-  if($("diagnosis").open)return;
+  if($("diagnosis").open||launchDialog.open)return;
   if(e.key==="Escape"&&selected!=="general")closePanel();
   if(e.ctrlKey&&e.key.toLowerCase()==="s"){e.preventDefault();save("save");}
 });

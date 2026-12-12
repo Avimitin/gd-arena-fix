@@ -29,6 +29,8 @@ target_compile_options(minhook PRIVATE /W3)
 add_library(gd-core OBJECT
     src/platform.cpp
     src/graphics.cpp
+    src/characters.cpp
+    src/pmx.cpp
     src/navigation.cpp
     src/startup.cpp
     src/startup_fonts.cpp
@@ -63,7 +65,7 @@ add_library(gd-core OBJECT
 target_compile_options(gd-core PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:/W4;/EHsc>")
 # Preserve direct function addresses for the assembly bridges and unwind checks.
 target_link_options(gd-core INTERFACE /INCREMENTAL:NO)
-target_link_libraries(gd-core PUBLIC minhook bcrypt user32 gdi32 d3d9)
+target_link_libraries(gd-core PUBLIC minhook bcrypt user32 gdi32 d3d9 windowsapp windowscodecs ole32)
 
 # spice2x loads the DLL through LoadLibrary; it exports no link-time API.
 add_library(gd-arena-fix MODULE src/entry.cpp src/licenses.rc)
@@ -79,10 +81,11 @@ add_custom_target(default-ini ALL
         "${CMAKE_SOURCE_DIR}/gd-arena-fix.ini" "${GD_OUTPUT_DIR}/gd-arena-fix.ini"
     VERBATIM
 )
-add_library(config-editor-model STATIC src/config_editor/model.cpp src/config_editor/spice_launch.cpp)
+add_library(config-editor-model STATIC src/config_editor/model.cpp src/config_editor/spice_launch.cpp
+    src/config_editor/game_launch.cpp)
 target_compile_definitions(config-editor-model PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_compile_options(config-editor-model PRIVATE /W4 /EHsc /utf-8)
-target_link_libraries(config-editor-model PUBLIC user32)
+target_link_libraries(config-editor-model PUBLIC user32 shell32)
 include(FetchContent)
 FetchContent_Declare(webview2
     URL https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg
@@ -121,6 +124,9 @@ if(BUILD_TESTING)
     add_executable(gd-startup-test tests/startup_test.cpp)
     target_link_libraries(gd-startup-test PRIVATE gd-core)
     add_test(NAME fast-startup COMMAND gd-startup-test)
+    add_executable(gd-character-test tests/character_test.cpp)
+    target_link_libraries(gd-character-test PRIVATE gd-core)
+    add_test(NAME character-models COMMAND gd-character-test)
     configure_file(gd-arena-fix.ini "${GD_TEST_DIR}/gd-arena-fix.ini" COPYONLY)
     add_executable(gd-config-editor-test tests/config_editor_test.cpp)
     target_compile_options(gd-config-editor-test PRIVATE /W4 /EHsc /utf-8)

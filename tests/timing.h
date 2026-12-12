@@ -1,6 +1,7 @@
 #pragma once
 #include "../src/timers.h"
 #include "../src/scene_timeline.h"
+#include "../src/navigation.h"
 #include <array>
 #include <limits>
 #include <thread>
@@ -237,6 +238,11 @@ static uint64_t __fastcall entry_button(unsigned) {
     ++entry_inputs;
     return entry_pressed;
 }
+static unsigned entry_message_id;
+static int __fastcall entry_message(unsigned, unsigned message) {
+    entry_message_id = message;
+    return 0;
+}
 static void native_entry_timer_test() {
     const auto& p = gd::target::get();
     const auto hooks = gd::timer_inline_hooks();
@@ -403,6 +409,38 @@ static void native_entry_timer_test() {
     const auto held = remaining;
     update(0);
     check(remaining == held, "inactive login callback does not accumulate a backlog");
+    // Exercise the real card information and pre-plan notice callbacks.
+    // Stop at the next step, before any plan or service calls can run.
+    namespace login = gd::target::layout::login;
+    anim_field<int>(fixture.data(), login::phase) = 5;
+    anim_field<int>(fixture.data(), login::players) = 1;
+    fixture[login::dispatcher] = 10;
+    remaining = 2400;
+    gd::navigation::update_login();
+    check(remaining == 1, "fast login advances card info to its last tick");
+    gd::end_scene_frame();
+    check(update(0) == 9 && remaining == 0, "native card info exits to profile loading");
+    fixture[login::dispatcher] = 14;
+    timing_commit(p.entry_step_p1, login::payment_stride);
+    auto& step = timing_memory<int>(p.entry_step_p1);
+    auto& warning = timing_memory<int>(p.entry_step_p1 + login::payment_time);
+    const auto payment = reinterpret_cast<uint64_t(__fastcall*)(unsigned)>(gd::at(p.entry_payment_update));
+    TimingRedirect messages(p.entry_message, reinterpret_cast<void*>(entry_message));
+    step = 11;
+    warning = 1200;
+    check(payment(0) == 14 && step == 11 && warning == 1199 && entry_message_id == 70,
+          "native payment warning waits when fast login is off");
+    for (unsigned hz : {60U, 120U, 240U}) {
+        step = 11;
+        warning = 1200;
+        for (unsigned frame = 0; frame <= hz / 60 && step == 11; ++frame) {
+            gd::begin_timing_frame(1.0 / hz);
+            gd::navigation::update_login();
+            check(payment(0) == 14, "payment callback stays in the payment dispatcher");
+        }
+        check(step == 12 && warning == 0 && entry_message_id == 46,
+              "fast login closes the native payment notice without user input");
+    }
     owner = saved;
     gd::end_scene_frame();
     puts("PASS: native per-player login countdown, digits, timeout and immediate input at 60..360 Hz, variable cadence "

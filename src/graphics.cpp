@@ -2,6 +2,7 @@
 #include "overlay_pointer.h"
 #include "routing.h"
 #include "navigation.h"
+#include "characters.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -31,6 +32,9 @@ using DrawPrimitiveUP = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, D3DPRIM
 using SetVertexShaderConstantF = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, UINT, const float*, UINT);
 
 static IDirect3DDevice9Ex* device = nullptr;
+IDirect3DDevice9* characters::device() {
+    return gd::device;
+}
 static IDirect3DSurface9* canvas = nullptr;
 static bool canvas_bound = false;
 static bool canvas_is_backbuffer = false;
@@ -108,6 +112,7 @@ struct InternalCall {
 };
 
 void release_canvas() {
+    characters::reset();
     navigation::reset();
     overlay_chain.Reset();
     native_main_chain.Reset();

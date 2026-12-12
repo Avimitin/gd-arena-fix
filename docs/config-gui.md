@@ -18,6 +18,43 @@ Select the center monitor to see **Game rendering** at the top of the panel. Gam
 
 Changes preview immediately. **Save** or Ctrl+S validates the settings and writes the INI. Closing a sheet keeps pending edits. Closing the application or reloading the file prompts before discarding them. Settings also includes Save as, Reload, Open INI in Notepad, diagnostics, missing-monitor policy and Restore game rendering defaults. Restart the game after saving.
 
+### Start Game
+
+Choose **GuitarFreaks** or **DrumMania** in the header, then click **Start
+Game**. With pending changes, **Save & Start** validates and saves the draft
+first. **Save** by itself only writes the configuration. The editor minimizes
+when Spice starts. Closing it leaves the game running.
+
+The launcher expects `contents/modules/gd-arena-fix.ini`, runs
+`contents/spice64.exe` directly from `contents`, and checks for the selected
+files before starting. All three XML paths are relative to `contents/prop`.
+
+| Cabinet | EA3 (`-e`) | Application (`-a`) | AVS (`-v`) |
+| --- | --- | --- | --- |
+| GuitarFreaks | ea3-config-gf.xml | app-config-jc.xml | avs-config-jc.xml |
+| DrumMania | ea3-config-dm.xml | app-config-jd.xml | avs-config-jd.xml |
+
+| Settings | Output behavior | Flags for a manual launch |
+| --- | --- | --- |
+| Plugin and custom routing on | GD Arena Fix places the enabled outputs | `-gdalayout 4 -k gd-arena-fix.dll` |
+| Plugin on, custom routing off | Single Spice window with touch overlay | `-gdalayout 1 -k gd-arena-fix.dll` |
+| Plugin off | Single Spice window, plugin omitted | `-gdalayout 1` |
+
+**Launch options** shows the base command. The launcher passes
+`-cmdoverride` so the supplied options take priority over conflicting
+SpiceCfg values. SpiceCfg still supplies other settings and can contribute
+additional DLL hooks. Remove redundant hooks there. If you use a script
+instead, use the same XML flags, layout, hook and priority option.
+
+**Extra flags** appends a single line of arguments, such as
+`-k "extra hook.dll"`. Use **Done** to return to the draft. Save or start
+to persist the value in `[launcher] ExtraFlags`. Leave this blank for a
+clean command. Keep credentials out of this field because the INI and its
+backups store plain text. Existing batch files are never read or executed.
+Shell variables, redirection and command chaining are not expanded. The
+launcher rejects duplicate XML, layout, priority and GD Arena Fix hook
+options. Spice handles other options.
+
 ### Fast startup and Fast login
 
 In **Settings**, choose either or both options, save and restart the game.
@@ -29,8 +66,13 @@ Both default to off and work independently of keyboard navigation.
   and resource loading. The first launch builds the cache. Clearing the
   switch disables cache use and restores native startup on the next launch.
   See the [startup profile](startup-profile.md).
-- **Fast login** shortens the four-second caution after entry for guest
-  and card play. Payment, interactive notices and loading still run.
+- **Fast login** skips the waits for card information, successful PIN or
+  registration feedback, the player board, first-play and payment notices,
+  and the final caution. It also unlocks plan input sooner. Brief flashes
+  can occur as the game opens and closes the original panels.
+  Card reading, PIN entry, agreements, plan confirmation, service replies
+  and error messages still run. Turn it off to read the card information
+  or player board during login. Restart the game to apply the change.
 
 ### Key bindings
 
@@ -44,6 +86,48 @@ The editor identifies duplicate bindings and single keys that would also
 trigger as part of a chord. Keep the assignments separate from external
 Spice and instrument bindings. See the [keyboard guide](keyboard-navigation.md)
 for the supported keys and in-game controls.
+
+### Characters (experimental)
+
+In **Characters**, choose **Browse…** or enter the full path for Rio,
+Kyoka or Gen. Keep each model's dependencies under its own folder.
+Save and restart the game. **Restore** clears one assignment, and leaving
+all three blank disables character replacement. The game files stay intact.
+The assignments are stored in `[characters]` in the INI.
+
+**Auto Fit Live2D replacements** is on by default (`AutoFit=1`). It moves
+off-screen models into view and shrinks oversized models proportionally,
+leaving a small margin. The fit uses the first visible pose and stays
+fixed during animation. Large props can affect framing, and later poses
+can still extend beyond the margin. Turn it off for native framing.
+Original characters and PMX models are unaffected.
+
+- Live2D takes a Cubism 3 manifest (`.model3.json`), a compatible MOC3,
+  PNG textures and optional physics. The game supplies motion cues.
+  Animation depends on which parameters the model shares with the game.
+- MMD takes a PMX 2.0 or 2.1 mesh and diffuse textures. It shows the
+  rest pose with a gentle sway. VMD, bones, physics and MME effects are
+  unsupported. Textures require the system D3DX9_43 runtime.
+
+The loader accepts texture dimensions up to 8192 pixels and halves both
+dimensions when either exceeds 4096. Each character has a combined budget
+of 16,777,216 base texture pixels after scaling (64 MiB in RGBA8).
+Mipmaps, rendering surfaces and temporary decoding buffers cost extra.
+If validation fails, the game keeps the original character. Check
+`Characters` entries in `gd-arena-fix.log` for details.
+
+For a memory trace, run the following from the source tree during a session.
+It records one sample per second for up to five minutes, stopping when the
+process exits. It leaves the game and graphics settings unchanged.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\watch-gpu.ps1 -ProcessId (Get-Process spice64).Id
+```
+
+Compare repeated visits to the same scene with and without replacements.
+The CSV records Windows adapter and process counters separately in bytes.
+Shared allocations can appear under multiple processes. A blank process
+counter means Windows supplied no sample for that adapter.
 
 ### Display diagnostics
 

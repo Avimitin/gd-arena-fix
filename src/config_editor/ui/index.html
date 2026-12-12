@@ -4,12 +4,21 @@
 <title>GITADORA Display Studio</title><link rel="stylesheet" href="studio.css"></head>
 <body>
 <header><strong>GITADORA</strong><select id="instrument" aria-label="Cabinet"><option value="drum">DrumMania</option><option value="guitar">GuitarFreaks</option></select>
+<button id="start-game" class="primary" disabled></button><button id="launch-options" aria-haspopup="dialog" disabled></button>
 <span class="spacer"></span><select id="language" aria-label="Language"><option value="en">English</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option></select></header>
 <div class="workspace">
 <main><div id="scene"></div><svg id="leaders" aria-hidden="true"></svg><div id="shortcuts"></div><button id="reset" class="round">⟲</button><span id="hint"></span></main>
-<aside id="sheet" aria-labelledby="panel-title"><div class="sheethead"><nav id="studio-tabs"><button id="tab-general"></button><button id="tab-keyboard"></button></nav><h1 id="panel-title" tabindex="-1"></h1><button id="close" class="round" hidden>×</button></div>
+<aside id="sheet" aria-labelledby="panel-title"><div class="sheethead"><nav id="studio-tabs"><button id="tab-general"></button><button id="tab-keyboard"></button><button id="tab-characters"></button></nav><h1 id="panel-title" tabindex="-1"></h1><button id="close" class="round" hidden>×</button></div>
 <div id="fields"></div><section id="save-panel"><label id="path-label" for="file"></label><output id="file"></output><button id="save" class="primary"></button><div id="file-actions" class="actions"></div></section>
 <div id="notice" role="status"></div></aside></div>
+<dialog id="launcher" aria-labelledby="launch-title">
+<div class="sheethead"><h2 id="launch-title"></h2><button class="round" id="dismiss-launch">×</button></div>
+<strong id="launch-mode"></strong><p id="launch-help"></p>
+<label for="launch-command" id="command-label"></label><output id="launch-command"></output>
+<label id="extra-label" for="launcher.extraflags"></label>
+<input id="launcher.extraflags" type="text" autocomplete="off" spellcheck="false" aria-describedby="launch-note" maxlength="32766" placeholder="-k ifs_hook.dll">
+<p id="launch-note"></p><div id="launch-error" role="alert" class="error"></div>
+<footer><button id="launch-done"></button><button class="primary" id="launch-confirm"></button></footer></dialog>
 <dialog id="diagnosis" aria-labelledby="diagnosis-title"><div class="sheethead"><h2 id="diagnosis-title"></h2><button class="round" id="dismiss-diagnosis">×</button></div>
 <div id="report" role="status"></div><footer><button id="choose-log"></button><button id="rerun"></button><button id="copy-report"></button></footer></dialog>
 <script type="module" src="app.js"></script></body></html>

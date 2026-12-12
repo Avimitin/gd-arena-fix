@@ -8,6 +8,19 @@ under `[outputs]`, and clear **Auto Show Subscreen** in Spice. Keep the
 subscreen toggle bound for screens outside the preview. The plugin does
 not require the Spice API or any card credentials.
 
+With keyboard navigation enabled, GuitarFreaks P1 also controls login.
+Red moves up and Green moves down. Pick Up moves left and Pick Down
+moves right, including on the shuffled PIN pad. Tap Purple (Guitar P1 P)
+to confirm the highlighted target. Release and press again to enter a
+repeated digit. This shortcut applies only to the custom login screens.
+Style, lane and tutorial controls still use P + pick. Blue and Yellow
+remain the Settings tab buttons.
+
+**Payment can charge immediately after the hold.** On the play-plan screen
+focus starts on Cancel. Highlight the intended row with Red or Green,
+then hold Purple alone for 1.25 seconds. Releasing Purple early cancels
+the hold. Enter keeps its independent keyboard hold.
+
 | Screen | Controls | Native action |
 |---|---|---|
 | Start lit | Enter | Start |
@@ -60,9 +73,11 @@ applying settings and reopening the panel, master
 volume and balance with the Spice Headphone input, restarting a song,
 ending it early, and refusing restart after Premium Free expired.
 
-Registration itself was performed through Spice. Registration choices,
-the first-play notice and other entry panels have
-cursor support but still need live checks. Other payment layouts,
+At 1280 × 720 in a windowed GuitarFreaks session, Spice P1 inputs
+confirmed Skip and the registration choice. On the new-card PIN pad,
+Green and Red moved down and up, and Pick Down and Pick Up moved right
+and left. This check stopped before entering digits. The returning-card
+keypad and payment hold still need live guitar checks. Other payment layouts,
 reauthentication, event screens, DrumMania and custom output routing
 also need live checks. Fixed plan positions can focus an unavailable
 or empty row. Only confirm a visibly highlighted plan.

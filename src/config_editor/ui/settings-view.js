@@ -122,6 +122,30 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     if(overrides)parent.append(element("p",t("env")+" · "+overrides));
     if(conversion)parent.append(element("p",t("conversion")));
   }
+  function characterPanel(parent){
+    parent.append(element("h2",t("models")),element("p",t("modelHelp")));
+    toggle(parent,"characters.autofit","autoFit");
+    if(!pluginOn)parent.append(element("p",t("modelDisabled")));
+    for(const name of ["Rio","Kyoka","Gen"]){
+      const id="characters."+name.toLowerCase(), card=element("section"), label=element("label",name);
+      const input=element("input"), badge=element("span"), browse=element("button",t("browseModel"));
+      const reset=element("button",t("resetModel"));
+      card.className="model-card"; label.htmlFor=id;
+      input.type="text";input.id=id;input.value=draft[id];input.spellcheck=false;
+      input.placeholder=t("originalModel");input.maxLength=32766;
+      function sync(){
+        const path=input.value.toLowerCase();
+        input.title=input.value; reset.disabled=!path;
+        badge.textContent=!path?t("originalModel"):path.endsWith(".pmx")?"MMD · PMX":path.endsWith(".model3.json")?"Live2D":"—";
+      }
+      input.oninput=()=>{sync();actions.edit(id,input.value);};
+      browse.onclick=()=>actions.chooseCharacter(id);
+      reset.onclick=()=>{input.value="";input.oninput();input.focus();};
+      for(const b of [browse,reset])b.setAttribute("aria-label",name+" · "+b.textContent);
+      sync();card.append(label,badge,reset,input,browse);parent.append(card);
+    }
+    parent.append(element("p",t("modelMotion")));
+  }
   function keyboardPanel(parent){
     const field=key=>"display."+key;
     toggle(parent,"display.keyboardnavigation","navigation");
@@ -130,7 +154,7 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     const feedback=element("p");
     feedback.id="binding-feedback";
     feedback.setAttribute("role","status");
-    parent.append(help,feedback);
+    parent.append(help,element("p",t("guitarEntry")),feedback);
     const rows=new Map();
     function refresh(){
       feedback.textContent="";
@@ -209,10 +233,10 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
   }
   const fields=$("fields"), expanded=[...fields.querySelectorAll("details[open]")].map(n=>n.dataset.group);
   fields.replaceChildren();
-  const general=selected==="general"||selected==="keyboard";
+  const tabs=["general","keyboard","characters"],general=tabs.includes(selected);
   $("studio-tabs").hidden=!general;
   $("panel-title").classList.toggle("visually-hidden",general);
-  for(const role of ["general","keyboard"]){
+  for(const role of tabs){
     const button=$("tab-"+role);
     button.textContent=t(role);
     button.setAttribute("aria-pressed",String(role===selected));
@@ -222,6 +246,7 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
   $("save-panel").hidden=!general;
   document.body.classList.toggle("editing",!general);
   $("sheet").querySelector("h1").textContent=t(selected);
-  if(selected==="keyboard")keyboardPanel(fields);else if(selected==="general")generalPanel(fields);else routePanel(fields);
+  if(selected==="characters")characterPanel(fields);
+  else if(selected==="keyboard")keyboardPanel(fields);else if(selected==="general")generalPanel(fields);else routePanel(fields);
   for(const box of fields.querySelectorAll("details"))box.open=expanded.includes(box.dataset.group);
 }

@@ -3,6 +3,7 @@
 #include "note_diagnostics.h"
 #include "selection_diagnostics.h"
 #include "live2d.h"
+#include "characters.h"
 #include "animations.h"
 #include "timers.h"
 #include "scene_timing.h"
@@ -304,6 +305,7 @@ void install_timing_and_present() {
     auto scenes = timing ? scene_timing_hooks() : std::vector<DiagnosticHook>{};
     auto scene_patches = timing ? scene_timing_patches() : std::vector<const target::Patch*>{};
     auto inline_hooks = timing ? scene_inline_hooks() : std::vector<InlineHook>{};
+    characters::configure(profile, scenes);
     if (config.fast_startup) {
         config.fast_startup = startup::configure(profile, scenes, inline_hooks, scene_patches);
         log(config.fast_startup ? "Fast startup enabled" : "Fast startup unavailable: startup signatures differ");

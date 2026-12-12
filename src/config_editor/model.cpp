@@ -1,5 +1,6 @@
 #include "model.h"
 #include "../key_bindings.h"
+#include "../character_paths.h"
 #include <algorithm>
 #include <atomic>
 #include <limits>
@@ -67,7 +68,7 @@ bool consolidate(std::vector<Line>& data) {
     bool managed = false, duplicate_section = false, changed = false;
     for (auto& line : data) {
         if (auto name = section(line.text)) {
-            managed = *name == L"display" || *name == L"outputs" || *name == L"output.main" ||
+            managed = *name == L"display" || *name == L"launcher" || *name == L"characters" || *name == L"outputs" || *name == L"output.main" ||
                       *name == L"output.left" || *name == L"output.right" || *name == L"output.touch";
             duplicate_section = managed && sections[*name];
             sections[*name] = true;
@@ -303,6 +304,10 @@ void Model::parse() {
     add(L"display", L"KeyboardNavigation", L"0");
     add(L"display", L"FastLogin", L"0");
     add(L"display", L"FastStartup", L"0");
+    add(L"launcher", L"ExtraFlags", L"");
+    add(L"characters", L"AutoFit", L"1");
+    for (auto name : gd::characters::names)
+        add(L"characters", name, L"");
     for(auto spec:gd::navigation::bindings)
         add(L"display",spec.name,spec.fallback);
     add(L"outputs", L"Enabled", L"0");
@@ -398,6 +403,15 @@ void Model::restore_rendering() {
 }
 std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
     std::vector<Issue> result;
+    for (auto name : gd::characters::names) {
+        const auto id = L"characters." + lower(name);
+        if (!fields.at(id).changed() || get(id).empty())
+            continue;
+        std::error_code error;
+        if (gd::characters::kind(get(id)) == gd::characters::Kind::Invalid ||
+            !std::filesystem::is_regular_file(get(id), error))
+            result.push_back({id, L"Choose an existing .model3.json or .pmx file using its full path.", true});
+    }
     // Switching the plugin off must also work with a broken, inactive layout.
     if (get(L"outputs.enabled") == L"0")
         return result;

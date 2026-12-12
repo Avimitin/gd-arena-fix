@@ -40,14 +40,25 @@ summary { padding-block: 8px; color: #165d4b; font-weight: 600; cursor: pointer;
 #save-panel .actions { margin: 0; padding: 0; border: 0; }
 #notice { font-size: 13px; margin-top: 10px; }
 #notice:empty { display: none; }
-#diagnosis { width: min(510px, 90vw); max-height: 88vh; padding: 18px; border: 1px solid #becfc4; border-radius: 10px; color: inherit; }
-#diagnosis::backdrop { background: #18291f55; }
-#diagnosis h2 { margin: 0; font-size: 20px; }
+dialog { width: min(510px, 90vw); max-height: 88vh; padding: 18px; border: 1px solid #becfc4; border-radius: 10px; color: inherit; }
+dialog::backdrop { background: #18291f55; }
+dialog h2 { margin: 0; font-size: 20px; }
 #report { overflow-wrap: anywhere; user-select: text; }
 #report h3 { font-size: 15px; border-top: 1px solid #d2dcd6; padding-top: 9px; margin: 12px 0 4px; }
 #report p, #report strong { display: block; margin: 3px 0; font-size: 14px; white-space: pre-line; }
 #report small { color: #4c6055; }
-#diagnosis footer { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 15px; }
+dialog footer { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 15px; }
+#launcher footer { justify-content: flex-end; }
+#launch-command { display:block; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; margin-top:6px; padding:12px; background:#eef5f1; border-radius:6px; font:14px/1.6 Consolas,monospace; }
+#launch-mode { color:#165d4b; }
+#extra-label { margin:14px 0 5px; }
+#launcher input { width:100%; border:1px solid #becfc4; border-radius:6px; padding:9px; font:14px Consolas,monospace; }
+#launcher p { margin:6px 0 16px; font-size:14px; }
+#launch-note { color:#40584d; }
+#launch-error { overflow-wrap:anywhere; }
+#start-game::before { content:"▶"; font-size:11px; margin-right:7px; }
+#launch-options { color:#17644f; border-color:transparent; }
+@media (max-width: 780px) { header { flex-wrap:wrap; } header strong { display:none; } }
 .error { color: #aa3120; }
 .primary { background: #17644f; color: white; border: 0; font-weight: 600; padding: 8px 20px; }
 .primary:hover { background: #125442; }
@@ -81,7 +92,10 @@ button:disabled, select:disabled { cursor: default; }
   #fields > .actions button:is(:first-child, :last-child) { grid-column: 1 / -1; }
   #sheet { padding-block: 6px; }
   #file-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #save-panel { gap: 4px; padding-top: 5px; margin-top: 4px; }
+  #save-panel { gap: 3px; padding-top: 4px; margin-top: 4px; }
+  #file { font-size:12px; line-height:1.15; }
+  #save { padding-block:5px; }
+  #file-actions button { font-size:13px; padding-block:1px; }
   .grid { gap: 2px; }
   label { font-size: 13px; }
   label select, label input[type=number] { height: 25px; padding-block: 0; }
@@ -133,8 +147,20 @@ main { container-type: inline-size; }
 }
 .visually-hidden { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
 #studio-tabs { display:flex; width:100%; gap:4px; background:#edf3ef; border-radius:8px; padding:3px; }
-#studio-tabs button { flex:1; border:0; background:none; padding:4px; font-weight:600; }
+#studio-tabs button { flex:1 1 auto; border:0; background:none; padding:4px 2px; font-size:13px; font-weight:600; }
 #studio-tabs [aria-pressed="true"] { color:#125640; background:white; box-shadow:0 1px 3px #143c2a33; }
+.model-card { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:7px 10px; margin:12px 0; padding:11px; border:1px solid #d2dcd6; border-radius:10px; background:white; }
+.model-card label { font-size:16px; font-weight:650; }
+.model-card span { color:#346751; font-size:12px; }
+.model-card input { grid-column:1/3; width:100%; min-width:0; border:1px solid #c7d1cd; border-radius:6px; padding:7px; font-size:13px; }
+.model-card button { padding-inline:6px; font-size:14px; }
+.model-card button:first-of-type { background:none; border:0; color:#196b54; padding:3px; }
+.model-card button:disabled { opacity:.45; }
+@media (max-height:700px) {
+  #studio-tabs button { font-size:12px; padding:3px 1px; }
+  .model-card { padding:6px 9px; margin:6px 0; gap:4px 8px; }
+  .model-card input { padding:4px; }
+}
 .binding-row { display:grid; grid-template-columns:minmax(0,1fr) 113px 28px; align-items:center; gap:5px; margin:5px 0; }
 .binding-row button { font-size:14px; padding:4px 2px; overflow-wrap:anywhere; }
 .binding-row button:last-child { border:0; background:#edf3ef; }

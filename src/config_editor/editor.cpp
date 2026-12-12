@@ -1,4 +1,5 @@
 #include "model.h"
+#include "game_launch.h"
 #include "../key_bindings.h"
 #include "diagnose.h"
 #include <objbase.h>
@@ -35,6 +36,7 @@ std::wstring language;
 std::vector<HWND> labels;
 std::future<DiagnosticFacts> report;
 Path selected_log;
+HANDLE game = nullptr;
 std::wstring tr(const wchar_t* en, const wchar_t* cn, const wchar_t* tw) {
     return language == L"zh-CN" ? cn : language == L"zh-TW" ? tw : en;
 }
@@ -64,6 +66,10 @@ void check(HRESULT result) {
 }
 void post(const std::wstring& json) {
     view->PostWebMessageAsJson(json.c_str());
+}
+void launch_status(const LaunchPlan& plan, bool preview) {
+    post(std::wstring(L"{\"type\":\"") + (preview ? L"preview" : L"launch") + L"\",\"command\":" +
+         quote(plan.command) + L",\"error\":" + quote(plan.error) + L",\"detail\":" + quote(plan.detail) + L"}");
 }
 std::wstring display_list() {
     std::wstring list = L"[";
@@ -152,6 +158,22 @@ void message(const std::wstring& body) {
             identify();
             return;
         }
+        if (command == L"chooseCharacter") {
+            std::getline(input, line);
+            if (!line.starts_with(L"characters.") || !model.fields.contains(line))
+                return;
+            wchar_t name[32768]{};
+            OPENFILENAMEW dialog{sizeof(dialog)};
+            dialog.hwndOwner = window;
+            dialog.lpstrFile = name;
+            dialog.nMaxFile = std::size(name);
+            dialog.lpstrFilter = L"Live2D / MMD (*.model3.json, *.pmx)\0*.model3.json;*.pmx\0"
+                                 L"Live2D (*.model3.json)\0*.model3.json\0MMD (*.pmx)\0*.pmx\0\0";
+            dialog.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
+            if (GetOpenFileNameW(&dialog))
+                post(L"{\"type\":\"character\",\"field\":" + quote(line) + L",\"path\":" + quote(name) + L"}");
+            return;
+        }
         if (command == L"diagnose" || command == L"chooseLog") {
             if (report.valid())
                 return;
@@ -178,8 +200,12 @@ void message(const std::wstring& body) {
                           SW_SHOW);
             return;
         }
-        if (command != L"save" && command != L"saveAs")
+        const bool launch = command == L"start" || command == L"preview";
+        if (!launch && command != L"save" && command != L"saveAs")
             return;
+        std::wstring instrument;
+        if (launch)
+            std::getline(input, instrument);
         Model next = model;
         while (std::getline(input, line)) {
             auto sep = line.find(L'=');
@@ -189,6 +215,20 @@ void message(const std::wstring& body) {
             if (!next.fields.contains(id) || value.find_first_of(L"\r\n") != value.npos)
                 throw std::runtime_error("Invalid field.");
             next.set(id, value);
+        }
+        LaunchPlan plan;
+        if (launch) {
+            plan = plan_game(next, instrument);
+            if (command == L"preview") {
+                launch_status(plan, true);
+                return;
+            }
+            if (plan.error.empty() && (game || game_running(plan.root)))
+                plan.error = L"launchRunning";
+            if (!plan.error.empty()) {
+                launch_status(plan, false);
+                return;
+            }
         }
         for (const auto& issue : next.validate(monitors())) {
             if (issue.error) {
@@ -223,12 +263,26 @@ void message(const std::wstring& body) {
                 }
             }
         }
-        next.save(path, expected);
+        if (!launch || next.dirty() || !expected.exists || !next.encoding_warning.empty())
+            next.save(path, expected);
+        else if (read_file(path) != expected)
+            throw std::runtime_error("The file changed on disk. Reload or choose Save As.");
         if (path != model.path)
             selected_log.clear();
         model = std::move(next);
         dirty = false;
-        state(true);
+        if (!launch) {
+            state(true);
+            return;
+        }
+        state();
+        clear_labels();
+        game = start_game(plan);
+        launch_status(plan, false);
+        if (game) {
+            SetTimer(window, 3, 1000, nullptr);
+            ShowWindow(window, SW_MINIMIZE);
+        }
     } catch (const std::exception& e) {
         const std::string why = e.what();
         post(L"{\"type\":\"error\",\"conflict\":" + std::wstring(why.find("changed") != why.npos ? L"true" : L"false") +
@@ -345,6 +399,9 @@ void start() {
 }
 LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_SIZE && controller) {
+        controller->put_IsVisible(wp != SIZE_MINIMIZED);
+        if (wp == SIZE_MINIMIZED)
+            return 0;
         RECT r;
         GetClientRect(hwnd, &r);
         controller->put_Bounds(r);
@@ -377,10 +434,21 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         post(data + L"}}");
         return 0;
     }
+    if (msg == WM_TIMER && wp == 3 && game && WaitForSingleObject(game, 0) == WAIT_OBJECT_0) {
+        DWORD code = 0;
+        GetExitCodeProcess(game, &code);
+        KillTimer(hwnd, 3);
+        CloseHandle(game);
+        game = nullptr;
+        post(L"{\"type\":\"gameExit\",\"code\":" + std::to_wstring(code) + L"}");
+        return 0;
+    }
     if (msg == WM_CLOSE && !discard())
         return 0;
     if (msg == WM_DESTROY) {
         clear_labels();
+        if (game)
+            CloseHandle(game);
         if (controller)
             controller->Close();
         view.Reset();

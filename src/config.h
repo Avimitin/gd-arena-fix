@@ -32,6 +32,14 @@ inline Config read_config(const wchar_t* path) {
     result.keyboard_navigation = read_setting(L"KeyboardNavigation", 0, path) == 1;
     result.fast_login = read_setting(L"FastLogin", 0, path) == 1;
     result.fast_startup = read_setting(L"FastStartup", 0, path) == 1;
+    result.live2d_auto_fit = GetPrivateProfileIntW(L"characters", L"AutoFit", 1, path) == 1;
+    std::wstring file(32768, 0);
+    for (size_t i = 0; i < result.characters.size(); ++i) {
+        const auto n = GetPrivateProfileStringW(L"characters", characters::names[i], L"", file.data(),
+                                                DWORD(file.size()), path);
+        if (n && n < file.size() - 1)
+            result.characters[i].assign(file.data(), n);
+    }
     for (size_t i = 0; i < std::size(navigation::bindings); i++) {
         auto spec = navigation::bindings[i];
         wchar_t value[64]{};

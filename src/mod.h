@@ -8,6 +8,7 @@
 #include <vector>
 #include "game_profile.h"
 #include "key_bindings.h"
+#include "character_paths.h"
 
 namespace gd {
 struct Config {
@@ -20,6 +21,8 @@ struct Config {
     bool keyboard_navigation = false;
     bool fast_login = false;
     bool fast_startup = false;
+    characters::Paths characters;
+    bool live2d_auto_fit = true;
     navigation::KeyMap keys;
 };
 extern Config config;

@@ -1,4 +1,5 @@
 #include "navigation.h"
+#include "fast_login.h"
 #include "routing_present.h"
 #include <wrl/client.h>
 
@@ -29,6 +30,10 @@ Prompt detect() {
         return {};
     const int entry = field<int>(at(p.entry_panel));
     if (field<uint8_t>(at(p.entry_touch_enabled)) && field<uint8_t>(at(p.entry_gate))) {
+        // These panels only offer Skip. Avoid a one-frame popup and
+        // consuming a fresh press while the native callback closes them.
+        if (config.fast_login && (entry == 4 || entry == 7 || entry == 9 || entry == 11))
+            return {};
         if (entry == 1)
             return {Screen::Guest};
         if (entry == 3 || entry == 11)
@@ -178,8 +183,9 @@ ComPtr<IDirect3DSurface9> arrows;
 double next_sample = 0;
 
 bool guitar() {
-    const auto mode = field<void*>(at(target::get().game_mode_pointer));
-    return mode && field<int>(mode) == 1;
+    // VER_GAME initializes the cabinet before login. The play session
+    // receives a copy only after entry, so it cannot identify the PIN pad.
+    return field<int>(at(target::get().cabinet_instrument)) == 1;
 }
 bool capture_arrows(const Main& main) {
     constexpr int side = 68, stride = 90;
@@ -352,9 +358,9 @@ ExtraHook keypad_hook() {
             reinterpret_cast<void**>(&original_keypad)};
 }
 void update_login() {
-    if (const auto owner = field<uint8_t*>(at(target::get().entry_owner)))
-        shorten_caution(field<int>(owner, target::layout::entry_phase),
-                        *reinterpret_cast<int*>(owner + target::layout::entry_caution_age));
+    const auto& p = target::get();
+    if (const auto owner = field<uint8_t*>(at(p.entry_owner)))
+        fast_login::update(owner, p, at);
 }
 
 void update() {
@@ -363,20 +369,18 @@ void update() {
     const auto next = detect();
     if (!focus || next.screen != Screen::Card)
         numpad = {};
-    if (next.screen == Screen::Settings && guitar()) {
-        if (nav.prompt.screen != Screen::Settings)
+    GuitarInput input{};
+    if (guitar()) {
+        if (next.screen == Screen::Settings && nav.prompt.screen != Screen::Settings)
             next_sample = seconds() + .4;
-        const unsigned frets = field<unsigned>(at(target::get().guitar_p1_frets));
-        if (frets & 4)
-            keys |= PreviousTab;
-        if (frets & 8)
-            keys |= NextTab;
+        const auto p1 = at(target::get().guitar_p1_frets);
+        input = {field<unsigned>(p1), field<unsigned>(p1, layout::guitar_presses)};
     }
     const auto timer = at(target::get().premium_timer);
     const bool premium = next.screen == Screen::Songs && field<uint8_t>(timer) &&
                          field<uint8_t>(timer, layout::action_active) && field<int>(timer, layout::action_state) == 3 &&
                          field<int>(timer, layout::premium_progress) < 60;
-    routing::send_native_pointer(nav.step(next, keys, focus, seconds(), premium, volume_available));
+    routing::send_native_pointer(nav.step(next, keys, focus, seconds(), premium, volume_available, input));
 }
 
 void draw(IDirect3DDevice9* device, IDirect3DSurface9* destination) {

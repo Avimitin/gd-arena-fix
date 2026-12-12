@@ -26,6 +26,47 @@ struct Prompt {
     bool operator==(const Prompt&) const = default;
 };
 
+// The cabinet keeps held buttons and fresh press events separately.
+// Navigator detects the rising edge of P (Purple) on login prompts.
+struct GuitarInput {
+    unsigned held = 0, presses = 0;
+    static constexpr unsigned red = 1, green = 2, blue = 4, yellow = 8, pink = 16;
+    static constexpr unsigned pick_up = 0x20, pick_down = 0x40, pick = 0x80;
+    unsigned actions(Screen screen) const {
+        if (screen == Screen::Settings)
+            return (held & blue ? PreviousTab : 0u) | (held & yellow ? NextTab : 0u);
+        bool confirm = false;
+        switch (screen) {
+        case Screen::Start:
+        case Screen::Guest:
+        case Screen::EntryChoice:
+        case Screen::Card:
+        case Screen::Board:
+        case Screen::Plan:
+            confirm = (held & pink) != 0;
+            break;
+        case Screen::Style:
+        case Screen::Lane:
+        case Screen::Tutorial:
+            // These belong to song selection. Keep the existing P + pick.
+            confirm = (held & pink) && (presses & pick);
+            break;
+        default:
+            return 0;
+        }
+        unsigned keys = (held & red ? Up : 0u) | (held & green ? Down : 0u);
+        if (confirm)
+            keys |= Accept;
+        if (!(held & pink)) {
+            if (presses & pick_up)
+                keys |= Left;
+            if (presses & pick_down)
+                keys |= Right;
+        }
+        return keys;
+    }
+};
+
 // Focus and repeat timer for the native SMALL panels.
 struct PanelFocus {
     bool drawn = false;
@@ -112,6 +153,8 @@ struct Navigator {
     PanelFocus popup;
     enum class Hold { None, Exit, Plan, Retry, End };
     Hold hold = Hold::None;
+    bool guitar_plan = false;
+    unsigned blocked_frets = 0;
     double began = 0;
     double progress = 0;
     bool exiting = false;
@@ -125,8 +168,19 @@ struct Navigator {
     // The game samples one mouse state per frame. Keep each tap alive across
     // several samples, then release even if the scene or foreground changed.
     routing::InputUpdate step(Prompt next, unsigned keys, bool focused, double now, bool premium = false,
-                              bool volume = false) {
+                              bool volume = false, GuitarInput guitar = {}) {
         const bool changed = prompt != next;
+        if (!focused || changed)
+            blocked_frets =
+                guitar.held & (GuitarInput::red | GuitarInput::green | GuitarInput::blue | GuitarInput::yellow);
+        blocked_frets &= guitar.held;
+        guitar.held &= ~blocked_frets;
+        if (!focused || changed)
+            guitar.presses = 0;
+        const unsigned instrument = guitar.actions(next.screen);
+        const bool guitar_accept = (instrument & Accept) != 0;
+        const bool keyboard_accept = (keys & Accept) != 0;
+        keys |= instrument;
         const unsigned edge = focused && !changed ? keys & ~previous : 0;
         previous = keys;
         if (changed) {
@@ -154,7 +208,8 @@ struct Navigator {
             }
         }
         const bool wants_exit = focused && !changed && premium && next.screen == Screen::Songs && keys == ExitChord;
-        const bool wants_plan = focused && !changed && next.screen == Screen::Plan && popup.drawn && keys == Accept;
+        const bool wants_plan = focused && !changed && next.screen == Screen::Plan && popup.drawn && keys == Accept &&
+                                (hold != Hold::Plan || (guitar_plan ? guitar_accept : keyboard_accept));
         if (exiting) {
             if (!wants_exit || now >= release_at) {
                 exiting = false;
@@ -182,6 +237,7 @@ struct Navigator {
             began = now;
         } else if (wants_plan && edge == Accept) {
             hold = Hold::Plan;
+            guitar_plan = guitar_accept;
             began = now;
         }
         if (hold != Hold::None) {
@@ -319,12 +375,6 @@ struct Numpad {
         return native;
     }
 };
-// Only phase 19 owns the passive four-second caution. Leave the final
-// increment, cleanup and transition to the native entry state machine.
-inline void shorten_caution(int phase, int& age) {
-    if (phase == 19 && age >= 0 && age < 240)
-        age = 240;
-}
 ExtraHook keypad_hook();
 void update_login();
 void update();

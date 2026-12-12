@@ -10,8 +10,14 @@ const {chromium} = require("playwright-core");
 async function test() {
     const root = path.resolve(__dirname, "..");
     const exe = path.resolve(process.argv[2] || path.join(root, "build/release/dist/gd-arena-config.exe"));
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gd-studio-ui-"));
-    const ini = path.join(dir, "配置.ini");
+    const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "gd-studio-ui-"));
+    const game = path.join(sandbox,"配置 with spaces"), dir=path.join(game,"modules");
+    fs.mkdirSync(dir,{recursive:true});
+    const ini = path.join(dir, "gd-arena-fix.ini");
+    function readIni(){
+        const data=fs.readFileSync(ini);
+        return data.readUInt16LE(0)===0xfeff?data.subarray(2).toString("utf16le"):data.toString("utf8");
+    }
     const template = fs.readFileSync(path.join(root, "gd-arena-fix.ini"),"utf8");
     fs.writeFileSync(ini,template.replace(/^(\[outputs\]\r?\n)Enabled=1/m,"$1Enabled=0")
         .replace(/^Refresh=120$/m,"Refresh=60").replace(/^AnimationTiming=2$/m,"AnimationTiming=0")
@@ -33,6 +39,20 @@ async function test() {
         await page.waitForFunction(() => document.getElementById("file")?.textContent.includes(".ini"));
         assert.equal(await page.locator("#scene canvas").count(),1);
         await page.locator("#language").selectOption("en");
+        await page.locator("#instrument").selectOption("drum");
+        await page.locator("#start-game").click();
+        await page.locator("#launch-error").getByText(/spice64\.exe/).waitFor();
+        assert.match(await page.locator("#launch-command").innerText(),/ea3-config-dm.xml .*app-config-jd.xml .*avs-config-jd.xml -gdalayout 1$/);
+        assert(await page.locator("#launch-confirm").isDisabled());
+        await page.locator("#launch-done").click();
+        await page.locator("#instrument").selectOption("guitar");
+        await page.locator("#launch-options").click();
+        await page.locator("#launch-command").getByText(/ea3-config-gf.xml .*app-config-jc.xml .*avs-config-jc.xml/).waitFor();
+        const extra=page.locator('[id="launcher.extraflags"]');
+        await extra.fill("-gdalayout 4");
+        await page.locator("#launch-error").getByText(/Remove the cabinet/).waitFor();
+        await extra.fill("");
+        await page.locator("#launch-done").click();
         const report=page.locator("#report");
         await page.getByRole("button",{name:"Display diagnostics"}).click();
         await report.getByText("log.txt · File not found or unreadable",{exact:true}).waitFor();
@@ -116,10 +136,16 @@ async function test() {
         }
         assert.equal(await page.locator("#pick-main small").textContent(),"Spice2x");
         const routingSwitch=page.getByRole("checkbox",{name:"Custom output routing"});
+        assert.match(await page.locator("#launch-options").textContent(),/Single screen/);
         assert(await routingSwitch.isDisabled());
         await page.getByLabel("Enable plugin",{exact:true}).check();
         assert.equal(await page.locator("#pick-main small").textContent(),"Enabled");
         assert(await routingSwitch.isChecked());
+        assert.match(await page.locator("#launch-options").textContent(),/Custom outputs/);
+        assert.equal(await page.locator("#start-game").textContent(),"Save & Start");
+        await page.locator("#launch-options").click();
+        await page.locator("#launch-command").getByText(/-gdalayout 4 -k gd-arena-fix.dll$/).waitFor();
+        await page.locator("#launch-done").click();
         const routedPreview=await page.locator("#scene canvas").screenshot();
         await routingSwitch.uncheck();
         assert.match(await page.locator("#output-owner").innerText(),/Spice2x.*touch input on its subscreen overlay/);
@@ -207,6 +233,11 @@ async function test() {
                             issues.push({locale,role,needed:sheet.scrollHeight,available:sheet.clientHeight});
                     }
                     document.getElementById("close").click();
+                    document.getElementById("tab-characters").click();
+                    if(sheet.scrollWidth>sheet.clientWidth+1)
+                        issues.push({locale,role:"characters",width:sheet.scrollWidth,available:sheet.clientWidth,
+                            overflow:[...sheet.querySelectorAll("*")].filter(n=>n.getBoundingClientRect().right>sheet.getBoundingClientRect().left+sheet.clientWidth+1).map(n=>n.id||n.className||n.tagName)});
+                    document.getElementById("tab-general").click();
                 }
                 return issues;
             });
@@ -226,6 +257,19 @@ async function test() {
         assert(!await field("display.fastlogin").isChecked());
         await field("display.fastlogin").check();
         await field("outputs.enabled").check();
+        await page.locator("#tab-characters").click();
+        assert.equal(await page.locator(".model-card").count(),3);
+        assert(await field("characters.autofit").isChecked());
+        await field("characters.autofit").uncheck();
+        if (process.env.GD_CHARACTER_SCREENSHOT)
+            await page.locator("#sheet").screenshot({path:process.env.GD_CHARACTER_SCREENSHOT});
+        const pmx=path.join(dir,"model test.pmx");
+        fs.writeFileSync(pmx,"PMX ");
+        await field("characters.rio").fill(pmx);
+        assert.match(await page.locator(".model-card").first().textContent(),/PMX/);
+        await page.locator(".model-card").first().locator("button").first().click();
+        assert.equal(await field("characters.rio").inputValue(),"");
+        await field("characters.kyoka").fill(pmx);
         await page.locator("#tab-keyboard").click();
         assert.equal(await page.locator(".binding-row").count(),10);
         assert.deepEqual(await page.locator("#fields h2 ~ .binding-row label").evaluateAll(labels=>labels.map(l=>l.htmlFor)),
@@ -271,11 +315,13 @@ async function test() {
         assert.equal(await page.locator("#panel-title").textContent(),"設定");
         await page.locator("#save").click();
         await page.waitForFunction(()=>document.getElementById("notice").textContent.includes("已儲存"));
-        const result = fs.readFileSync(ini,"utf8");
+        const result = readIni();
         assert.match(result,/KeyboardNavigation=1/);
         assert.match(result,/KeyVolume=F8/);
         assert.match(result,/FastLogin=1/);
         assert.match(result,/FastStartup=1/);
+        assert(result.includes("Kyoka="+pmx));
+        assert.match(result,/AutoFit=0/);
         assert.match(result,/KeyRestart=W\+X/);
         assert.match(result,/Refresh=160/);
         assert.match(result,/AnimationTiming=2/);
@@ -291,8 +337,8 @@ async function test() {
         await field("outputs.enabled").uncheck();
         await page.locator("#save").click();
         await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
-        assert.match(fs.readFileSync(ini,"utf8"),/\[outputs\]\s+Enabled=0/);
-        assert.match(fs.readFileSync(ini,"utf8"),/FastStartup=0/);
+        assert.match(readIni(),/\[outputs\]\s+Enabled=0/);
+        assert.match(readIni(),/FastStartup=0/);
         await field("display.faststartup").check();
         await field("outputs.enabled").check();
         await page.locator("#save").click();
@@ -303,14 +349,31 @@ async function test() {
         await page.keyboard.press("Escape");
         await page.locator("#save").click();
         await page.waitForFunction(()=>document.getElementById("notice").textContent.includes("separate monitor"));
-        assert.equal(fs.readFileSync(ini,"utf8"),result);
+        assert.equal(readIni(),result);
+        // The stand-in records argv and exits immediately. Never run a real game.
+        await page.locator("#close").click();
+        await page.getByLabel("Custom output routing",{exact:true}).uncheck();
+        await page.locator("#instrument").selectOption("drum");
+        fs.mkdirSync(path.join(game,"prop"));
+        for(const name of ["ea3-config-dm","app-config-jd","avs-config-jd"])
+            fs.writeFileSync(path.join(game,"prop",name+".xml"),"");
+        fs.writeFileSync(path.join(game,"launcher-test.marker"),"");
+        fs.writeFileSync(path.join(dir,"gd-arena-fix.dll"),"");
+        fs.copyFileSync(path.resolve(path.dirname(exe),"../tests/gd-config-editor-test.exe"),path.join(game,"spice64.exe"));
+        await page.locator("#launch-options").click();
+        await extra.fill('-k "extra hook.dll"');
+        await page.locator("#launch-confirm").click();
+        const trace=path.join(game,"launcher-test.argv");
+        for(let i=0;i<60&&!fs.existsSync(trace);++i)await delay(100);
+        assert.match(fs.readFileSync(trace,"utf8"),/ea3-config-dm.xml\n-a\nprop\/app-config-jd.xml\n-v\nprop\/avs-config-jd.xml\n-gdalayout\n1\n-k\ngd-arena-fix.dll\n-k\nextra hook.dll\n$/);
+        assert.match(readIni(),/ExtraFlags=-k "extra hook.dll"/);
         passed=true;
-        console.log("PASS: desktop scene, languages, refresh selection, save, reload, backup and validation.");
+        console.log("PASS: desktop scene, languages, settings, backups, validation and isolated game launch.");
     } finally {
         child.kill();
         if (browser) await browser.close().catch(()=>{});
         if(passed) {
-            await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:12,retryDelay:200});
+            await fs.promises.rm(sandbox,{recursive:true,force:true,maxRetries:12,retryDelay:200});
         } else {
             console.log("Failed test profile and INI:",dir);
         }

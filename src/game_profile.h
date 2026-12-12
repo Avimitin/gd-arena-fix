@@ -456,9 +456,11 @@ struct Profile {
     // Main-screen navigation. See docs/touchscreen-scenes.md.
     uintptr_t attract_state, common_action, entry_panel, entry_gate, volume_visible, volume_blocking;
     uintptr_t entry_step_p1, premium_timer;
+    uintptr_t card_check_step, registration_step, pin_step, board_step, login_notice_step;
+    uintptr_t entry_payment_update, entry_message;
     uintptr_t volume_enabled, volume_open, play_panel, play_sequence, play_frame, play_rules, restart_blocked;
     Site keypad_poll;
-    uintptr_t guitar_p1_frets;
+    uintptr_t cabinet_instrument, guitar_p1_frets;
     // Optional startup acceleration. The reader retry branch has its own
     // comparison and must keep its original threshold.
     Site startup_texture, startup_probe_path, startup_retry;
@@ -472,6 +474,8 @@ struct Profile {
     Patch machine_delay;
     Site boot_eamuse;
     uintptr_t eamuse_phase;
+    Site cubism_read, cubism_release, cubism_model, cubism_draw, moc_check, game_alloc, game_string_free;
+    Site drawable_count, drawable_flags, drawable_opacity, drawable_sizes, drawable_xy;
     // Physical output routing (native -WINDOW bootstrap, role identity and the
     // presentation seams verified in analysis/ROUTING-SEAMS.txt).
     RoutingProfile routing;
@@ -1936,6 +1940,13 @@ inline constexpr Profile delta{
     .volume_blocking = 0x182EFA2CE,
     .entry_step_p1 = 0x1B008E808,
     .premium_timer = 0x182EFA680,
+    .card_check_step = 0x1B008C9C4,
+    .registration_step = 0x1B008DE4C,
+    .pin_step = 0x1B008DFA8,
+    .board_step = 0x1B008E0C4,
+    .login_notice_step = 0x182F4B150,
+    .entry_payment_update = 0x1802C0A70,
+    .entry_message = 0x1802C7070,
     .volume_enabled = 0x182EFA568,
     .volume_open = 0x182EFA569,
     .play_panel = 0x1B04C2D80,
@@ -1944,6 +1955,7 @@ inline constexpr Profile delta{
     .play_rules = 0x1808C49E0,
     .restart_blocked = 0x18292A20C,
     .keypad_poll = {0x180234AC0, {0x48, 0x63, 0xc1, 0x48, 0x8d, 0x15, 0xf6, 0x46, 0xd9, 0x2f}},
+    .cabinet_instrument = 0x182823C40,
     .guitar_p1_frets = 0x1B04D50E8,
     .startup_texture = {0x18017E8A0, {0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x41, 0x54}},
     .startup_probe_path = {0x18014D9A5, {0x48, 0x8d, 0x8c, 0x24, 0x60, 0x01, 0x00, 0x00, 0x41, 0xb8, 0xa4, 0x01,
@@ -1996,6 +2008,26 @@ inline constexpr Profile delta{
     .boot_eamuse = {0x1802279F0,
                     {0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec, 0x40, 0x48, 0x8b, 5, 0x37, 0xd6, 0x5a}},
     .eamuse_phase = 0x1AFEC5060,
+    .cubism_read = {0x1800B2BE0, {0x4c, 0x8b, 0xdc, 0x56, 0x57, 0x41, 0x56, 0x48, 0x81, 0xec, 0xa0, 0, 0, 0}},
+    .cubism_release = {0x1800B2E20,
+                       {0x40, 0x57, 0x48, 0x83, 0xec, 0x40, 0x48, 0xc7, 0x44, 0x24, 0x20, 0xfe, 0xff, 0xff, 0xff}},
+    .cubism_model = {0x1800AB8E0,
+                     {0x48, 0x8b, 0xc4, 0x57, 0x48, 0x81, 0xec, 0xb0, 0, 0, 0, 0x48, 0xc7, 0x44, 0x24, 0x30}},
+    .cubism_draw = {0x1800B1510, {0x48, 0x8b, 0xc4, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xec, 0x60}},
+    .moc_check = {0x18013A390, {0x48, 0x89, 0x5c, 0x24, 8, 0x48, 0x89, 0x74, 0x24, 0x10, 0x48, 0x89, 0x7c, 0x24, 0x18}},
+    .game_alloc = {0x1800FE090,
+                   {0x48, 0x89, 0x5c, 0x24, 8, 0x57, 0x48, 0x83, 0xec, 0x20, 0x33, 0xdb, 0x48, 0x85, 0xd2, 0x74}},
+    .game_string_free = {0x180020D40, {0xe9, 0x9b, 0xff, 0xff, 0xff, 0xcc, 0xcc, 0xcc}},
+    .drawable_count = {0x180135B50,
+                       {0x48, 0x83, 0xec, 0x28, 0x48, 0x85, 0xc9, 0x75, 0x29, 0x4c, 0x8d, 0xd, 0x60, 0x48, 0x46, 0}},
+    .drawable_flags = {0x180135B90,
+                       {0x48, 0x83, 0xec, 0x28, 0x48, 0x85, 0xc9, 0x75, 0x26, 0x4c, 0x8d, 0xd, 0x20, 0x48, 0x46, 0}},
+    .drawable_opacity = {0x180135D50,
+                         {0x48, 0x83, 0xec, 0x28, 0x48, 0x85, 0xc9, 0x75, 0x26, 0x4c, 0x8d, 0xd, 0x60, 0x46, 0x46, 0}},
+    .drawable_sizes = {0x180135E90,
+                       {0x48, 0x83, 0xec, 0x28, 0x48, 0x85, 0xc9, 0x75, 0x26, 0x4c, 0x8d, 0xd, 0x20, 0x45, 0x46, 0}},
+    .drawable_xy = {0x180135ED0,
+                    {0x48, 0x83, 0xec, 0x28, 0x48, 0x85, 0xc9, 0x75, 0x26, 0x4c, 0x8d, 0xd, 0xe0, 0x44, 0x46, 0}},
     .routing = {.window_query_ordinal = 234,
                 .window_query_import = 0x180584f88,
                 .window_literal = 0x18062a040,
@@ -2056,13 +2088,25 @@ inline const Profile& get() {
 // Native layouts currently shared by every supported profile. A build with a
 // changed layout/ABI needs a separately verified layout, not just new addresses.
 namespace layout {
+namespace characters {
+inline constexpr size_t loaded = 16, visible = 645, hidden = 920, matrix = 8;
+inline constexpr size_t core_model = 160, model_matrix = 104;
+}
 namespace startup {
 inline constexpr size_t queue_tail = 4, queue_head = 6, queue_error = 56;
 inline constexpr size_t queue_step = 22, queue_index = 24, group_name = 22, texture_table = 96;
 inline constexpr size_t probe_path = 0x160;
 } // namespace startup
-inline constexpr size_t entry_phase = 0x44d084, entry_caution_age = 0x44d164;
+namespace login {
+inline constexpr size_t phase = 0x44d084, players = 0x44d08c, caution_age = 0x44d164;
+inline constexpr size_t session_intro = 0x44d15c, session_board = 0x5568f0;
+inline constexpr size_t player_stride = 0x226820, dispatcher = 72, plan = 184;
+inline constexpr size_t plan_step = 8, checked_in = 12, paid = 13, plan_age = 28;
+inline constexpr size_t card_stride = 216, registration_stride = 176, pin_stride = 144, board_stride = 928;
+inline constexpr size_t board_time = 792, payment_stride = 508, payment_time = 420, free_age = 424;
+} // namespace login
 namespace navigation {
+inline constexpr size_t guitar_presses = 12;
 inline constexpr size_t timed_mode = 28, can_restart = 138;
 inline constexpr size_t premium_progress = 316;
 inline constexpr size_t action_active = 1, action_state = 4;

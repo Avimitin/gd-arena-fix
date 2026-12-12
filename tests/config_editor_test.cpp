@@ -1,4 +1,5 @@
 #include "../src/config_editor/model.h"
+#include "../src/config_editor/game_launch.h"
 #include "../src/config_editor/spice_launch.h"
 #include <algorithm>
 #include <fstream>
@@ -41,7 +42,17 @@ std::wstring profile(const Path& file, const wchar_t* section, const wchar_t* ke
     return value;
 }
 } // namespace
-int main() {
+int main(int argc, char** argv) {
+    // When copied to the fixture's spice64.exe, record the real argv and
+    // working directory without loading Spice or any game modules.
+    if (argc > 1 && std::string_view(argv[1]) == "-cmdoverride") {
+        if (!std::filesystem::exists("launcher-test.marker"))
+            return 2;
+        std::ofstream out("launcher-test.argv", std::ios::binary);
+        for (int i = 1; i < argc; ++i)
+            out << argv[i] << '\n';
+        return out ? 0 : 3;
+    }
     Path directory =
         std::filesystem::temp_directory_path() /
         (L"gd-config-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
@@ -67,6 +78,84 @@ int main() {
                   "unrelated, malformed and out-of-header options are ignored");
         }
         check(std::filesystem::create_directory(directory), "unique test directory");
+        {
+            auto root = directory / L"game with spaces 模拟";
+            std::filesystem::create_directories(root / L"modules");
+            std::filesystem::create_directory(root / L"prop");
+            auto game = Model::open(root / L"modules/gd-arena-fix.ini");
+            auto missing = plan_game(game, L"guitar");
+            check(missing.error == L"launchMissing" && missing.detail == L"spice64.exe", "missing launcher");
+            rejects([&] { plan_game(game, L"guitar -w"); }, "cabinet is an enum");
+            check(plan_game(Model::open(directory / L"copy.ini"), L"drum").error == L"launchLocation", "unrelated INI");
+            wchar_t self[32768];
+            GetModuleFileNameW(nullptr, self, 32768);
+            std::filesystem::copy_file(self, root / L"spice64.exe");
+            write(root / L"launcher-test.marker", "");
+            for (auto file : {L"ea3-config-gf.xml", L"app-config-jc.xml", L"avs-config-jc.xml", L"ea3-config-dm.xml",
+                              L"app-config-jd.xml"})
+                write(root / L"prop" / file, "");
+            check(plan_game(game, L"drum").detail == L"prop/avs-config-jd.xml", "missing DM XML");
+            check(plan_game(game, L"guitar").detail == L"modules/gd-arena-fix.dll", "enabled plugin requires DLL");
+            write(root / L"prop/avs-config-jd.xml", "");
+            game.set(L"outputs.enabled", L"0");
+            auto vanilla = plan_game(game, L"drum");
+            check(vanilla.error.empty() &&
+                      vanilla.command == L"spice64.exe -cmdoverride -e prop/ea3-config-dm.xml -a "
+                                         L"prop/app-config-jd.xml -v prop/avs-config-jd.xml -gdalayout 1",
+                  "single device without plugin");
+            write(root / L"modules/gd-arena-fix.dll", "");
+            game.set(L"outputs.enabled", L"1");
+            game.set(L"outputs.customrouting", L"0");
+            check(plan_game(game, L"drum").command == vanilla.command + L" -k gd-arena-fix.dll",
+                  "single device with plugin");
+            game.set(L"outputs.customrouting", L"1");
+            for (auto bad : {L"-e test", L"--A test", L"-V test", L"-w \"-gdalayout\" 1", L"-gdaonewindow",
+                             L"-cmdoverride", L"-k \"modules\\GD-ARENA-FIX.dll\"", L"-z gd-arena-fix.dll", L"-k",
+                             L"-k \"missing end", L"spice64.exe -w"}) {
+                game.set(L"launcher.extraflags", bad);
+                auto invalid = plan_game(game, L"drum");
+                check(!invalid.error.empty() && !start_game(invalid), "reject conflicting or malformed flags");
+            }
+            const auto flags = L"-k \"extra hook.dll\" --layered-allowlist=Test -url https://example.invalid/?x=1&y=2";
+            game.set(L"launcher.extraflags", flags);
+            game.save(game.path, game.loaded);
+            auto plan = plan_game(Model::open(game.path), L"guitar");
+            check(plan.extra == flags && plan.error.empty(), "preserve extra flags");
+            HANDLE child = start_game(plan);
+            check(child != nullptr, "spawn isolated stub");
+            DWORD code = 1;
+            check(WaitForSingleObject(child, 10000) == WAIT_OBJECT_0 && GetExitCodeProcess(child, &code) && !code,
+                  "stub exit");
+            CloseHandle(child);
+            check(bytes(root / L"launcher-test.argv") ==
+                      "-cmdoverride\n-e\nprop/ea3-config-gf.xml\n-a\nprop/app-config-jc.xml\n-v\nprop/"
+                      "avs-config-jc.xml\n-gdalayout\n4\n-k\ngd-arena-fix.dll\n-k\nextra "
+                      "hook.dll\n--layered-allowlist=Test\n-url\nhttps://example.invalid/?x=1&y=2\n",
+                  "exact arguments and working directory");
+            std::filesystem::remove(root / L"spice64.exe");
+        }
+        {
+            auto path = directory / L"models.ini";
+            auto pmx = directory / L"モデル 1=2.pmx";
+            auto json = directory / L"export.model3.json";
+            write(pmx,"PMX ");
+            write(json,"{}");
+            auto m=Model::open(path);
+            m.set(L"characters.rio",pmx.wstring());
+            m.set(L"characters.kyoka",json.wstring());
+            check(!errors(m),"model path validation");
+            m.save(path,m.loaded);
+            auto reopened=Model::open(path);
+            check(reopened.get(L"characters.rio")==pmx.wstring() && reopened.get(L"characters.kyoka")==json.wstring(),
+                  "Unicode character paths round trip");
+            reopened.set(L"characters.rio",L"");
+            reopened.save(path,reopened.loaded);
+            check(Model::open(path).get(L"characters.rio").empty(),"restore original model");
+            reopened.set(L"characters.gen",(directory / L"missing.pmx").wstring());
+            check(errors(reopened),"missing file rejected");
+            reopened.set(L"characters.gen",path.wstring());
+            check(errors(reopened),"wrong extension rejected");
+        }
         auto path = directory / L"设置 with spaces.ini";
         {
             auto exclusive_path = directory / L"exclusive.ini";

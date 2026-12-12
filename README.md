@@ -47,21 +47,15 @@ conflict if initialization stops.
    `gd-arena-fix.dll`, `gd-arena-fix.ini` and `gd-arena-config.exe`.
    The release provides these three files together in one ZIP.
    Keep your existing INI when upgrading unless you want to restore defaults.
-3. Append this argument to your existing spice2x launch command, keeping your
-   other arguments and DLL hooks:
-
-   ```bat
-   -gdalayout 4 -k gd-arena-fix.dll
-   ```
-
-   For one monitor with the Spice2x touch overlay, use `-gdalayout 1 -k gd-arena-fix.dll` and turn off **Custom output routing**. Keep **Enable plugin** on for game refresh and animation timing.
-
-   For exclusive output routing, leave spice2x Windowed Mode and Force Single
-   Adapter off. Choose each monitor and refresh rate in the editor.
-
-4. Double-click `gd-arena-config.exe`, adjust the settings, and
-   click **Save**. The editor writes the INI but never launches or restarts the
-   game. Start the game using your usual script afterwards.
+3. Open `gd-arena-config.exe` and select **GuitarFreaks** or **DrumMania**.
+   For one window with a touch overlay, turn off **Custom output routing**.
+   To assign individual screens to monitors, turn it on. For exclusive
+   outputs leave Windowed Mode and Force Single Adapter off in SpiceCfg.
+4. Click **Start Game** or **Save & Start**. The editor selects the cabinet
+   XMLs and layout automatically. **Launch options** shows the base command
+   and accepts extra flags. Existing scripts are never imported.
+   See [launch settings](docs/config-gui.md#start-game) for the exact flags
+   and manual launch instructions.
 
 Choose a resolution and refresh rate your display supports. Match any existing
 `-graphics-force-refresh` argument to that rate. In windowed mode, match the
@@ -105,18 +99,25 @@ Double-click `gd-arena-config.exe` beside the DLL, or run:
 ```
 
 Use `--config <path>` to edit another INI. The native Windows editor
-preserves comments and unknown settings,
-backs up existing files when saving changes, and never launches or restarts the
-game or changes Windows display settings. See
+preserves comments and unknown settings and backs up existing files when
+saving changes. **Save** alone leaves the game closed. See
 [docs/config-gui.md](docs/config-gui.md) for the controls and limitations.
 
 ### Single-monitor keyboard preview
 
 In **Key bindings**, enable keyboard navigation, choose keys or two-key
-combinations, save and restart. Double-tap pink at song selection for native
+combinations, save and restart. On Guitar P1, tap Purple (P) to confirm
+login and PIN digits, or hold it for 1.25 seconds to confirm a plan.
+Double-tap pink at song selection for native
 settings. Use blue and yellow to change tabs. See the
 [keyboard guide](docs/keyboard-navigation.md) for setup, controls and
 tested scenes. This feature is disabled by default.
+
+### Character replacements (experimental)
+
+Open **Characters** to assign a local Live2D `.model3.json` or MMD `.pmx`
+to Rio, Kyoka or Gen. Save and restart. Blank entries keep the original
+models. See the [model requirements](docs/config-gui.md#characters-experimental).
 
 ## INI settings
 
@@ -156,7 +157,7 @@ Diagnostics=0
 | `AnimationTiming` | `2` | Above 60 Hz: `0` leaves the game's original animation speed unchanged; `1` corrects supported animation and sprite-effect speed; `2` also smooths supported movement and fades. Sprite artwork retains its original frame count. |
 | `NoteSmoothing` | `1` | `0` draws directly from the reported song position. `1` smooths GuitarFreaks and DrumMania note movement above 60 Hz while following song time. Audio playback and hit judgment are unchanged. |
 | `FastStartup` | `0` | Advance ready startup tasks together, prepare cached glyphs during device setup and overlap the session countdown with loading on standalone machines. See [startup timings and scope](docs/startup-profile.md). |
-| `FastLogin` | `0` | Set to `1` to shorten the post-entry caution. Card, network and payment checks are unchanged. |
+| `FastLogin` | `0` | Skip card information, the player board, payment notices and login animation waits. PIN entry, agreements, plan selection and server checks still run. |
 | `Diagnostics` | `0` | `1` enables extra note/selection logging and **Ctrl+Shift+F8** screenshots while the game is focused. Captures are saved beside the DLL and may briefly pause rendering. Leave at `0` for normal play. |
 
 Keys absent from an existing file keep the runtime fallbacks: 1920×1080,

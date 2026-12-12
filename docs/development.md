@@ -14,7 +14,42 @@ $env:NODE_PATH = (Resolve-Path build/ui-tools/node_modules).Path
 node tests/config_editor_ui.cjs
 ```
 
-The test opens the desktop editor with a disposable WebView2 profile and INI. It exercises both a screen and a clickable output label, all three languages, save, reload, backups and validation. To refresh the cabinet screenshots used in both READMEs, run `node tests/config_editor_ui.cjs build/release/dist/gd-arena-config.exe --screenshots`. See [Configuration editor](config-gui.md) for the user controls.
+The test opens the desktop editor with a disposable WebView2 profile and INI. It exercises both a screen and a clickable output label, all three languages, save, reload, backups and validation. Build `gd-config-editor-test` alongside the editor. The test copies it to a temporary game directory as a stand-in for Spice and checks the arguments received through **Save & Start**. To refresh the cabinet screenshots used in both READMEs, run `node tests/config_editor_ui.cjs build/release/dist/gd-arena-config.exe --screenshots`. See [Configuration editor](config-gui.md) for the user controls.
+
+### Live2D framing investigation
+
+The Delta build computes the bounds of a drawable in `0x1800C30B0`.
+The underlying Cubism model is reached through the game model at offset
+`0x10`, then the framework model at offset `0xA0`. The renderer uses
+`0x180135B50` for the drawable count, `0x180135E90` for per-drawable
+vertex counts and `0x180135ED0` for the XY vertex arrays. The geometry
+is independent of the resolution of the PNG texture atlas.
+
+The draw path at `0x1800B1510` multiplies the model matrix into the
+incoming transform via `0x1800BD630` before handing it to the D3D9
+renderer. The multiplication writes into the incoming matrix. Auto Fit
+supplies a private copy of that matrix, reads the first visible geometry
+using the renderer's dynamic visibility bit and drawable opacity, and
+caches the correction per model instance. The bounds come from geometry
+before clipping, so a visible mesh extending beyond a mask can influence
+the fit. Recomputing every frame would turn pose changes into camera
+movement. Tests cover framing math with synthetic meshes. Check full-body,
+bust and asymmetrical models in the game before release.
+
+### Guitar login input
+
+The P1 update at `0x180430310` publishes the current sample at
+`0x1B04D50E8` and fresh presses 12 bytes later. The native confirm
+predicate at `0x180441FD0` tests held Pink and a fresh combined pick.
+Spice P1 Pick Up maps to bit `0x20` and Pick Down to `0x40`. For login,
+read the cabinet instrument at `0x182823C40` (GuitarFreaks is 1) initialized
+by `0x1801F2170`. The gameplay mode at `0x1808F5540` remains zero during
+card entry until the session setup at `0x1802ECF10` copies that value.
+The navigation layer reads these samples without consuming the game
+input. During custom login, the P fret (Purple, bit `0x10`) alone sends
+Accept on a fresh press. On the play-plan screen this starts the hold.
+Losing focus or changing prompts cancels it. Style, lane and tutorial
+prompts retain the combined pick check.
 
 ## Build
 
