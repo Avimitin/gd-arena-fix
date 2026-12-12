@@ -29,6 +29,7 @@ target_compile_options(minhook PRIVATE /W3)
 add_library(gd-core OBJECT
     src/platform.cpp
     src/graphics.cpp
+    src/backgrounds.cpp
     src/characters.cpp
     src/model_assets.cpp
     src/pmx.cpp
@@ -66,7 +67,7 @@ add_library(gd-core OBJECT
 target_compile_options(gd-core PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:/W4;/EHsc>")
 # Preserve direct function addresses for the assembly bridges and unwind checks.
 target_link_options(gd-core INTERFACE /INCREMENTAL:NO)
-target_link_libraries(gd-core PUBLIC minhook bcrypt user32 gdi32 d3d9 windowsapp windowscodecs ole32)
+target_link_libraries(gd-core PUBLIC minhook bcrypt user32 gdi32 d3d9 windowsapp windowscodecs ole32 mfplat mfreadwrite mfuuid)
 
 # spice2x loads the DLL through LoadLibrary; it exports no link-time API.
 add_library(gd-arena-fix MODULE src/entry.cpp src/licenses.rc)
@@ -138,6 +139,9 @@ if(BUILD_TESTING)
     add_executable(gd-character-test tests/character_test.cpp)
     target_link_libraries(gd-character-test PRIVATE gd-core)
     add_test(NAME character-models COMMAND gd-character-test)
+    add_executable(gd-background-test tests/background_test.cpp)
+    target_link_libraries(gd-background-test PRIVATE gd-core)
+    add_test(NAME backgrounds COMMAND gd-background-test "${CMAKE_SOURCE_DIR}/src/config_editor/ui/textures/result.png")
     configure_file(gd-arena-fix.ini "${GD_TEST_DIR}/gd-arena-fix.ini" COPYONLY)
     add_executable(gd-config-editor-test tests/config_editor_test.cpp)
     target_compile_options(gd-config-editor-test PRIVATE /W4 /EHsc /utf-8)

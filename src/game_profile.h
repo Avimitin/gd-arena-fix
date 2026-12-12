@@ -447,6 +447,7 @@ struct Profile {
     // Passive probes for the shared main/touchscreen song selection controller.
     Site selection_request, selection_update;
     uintptr_t selection_owner, selection_index, selection_pending;
+    uintptr_t movie_texture;
     Site selection_ready;
     uintptr_t selection_motion;
     uint32_t selection_ready_frame;
@@ -1925,6 +1926,8 @@ inline constexpr Profile delta{
     .selection_owner = 0x1808f5008,
     .selection_index = 0x1b04c77a0,
     .selection_pending = 0x1b04c7818,
+    // Native 3302 x 1080 system movie texture allocated in the movie manager.
+    .movie_texture = 0x195E17050,
     .selection_ready = {0x1803eccc8, {0x81, 0xf9, 0xa4, 0x01, 0x00, 0x00}},
     .selection_motion = 0x1803ecc70,
     .selection_ready_frame = 420,
@@ -2169,6 +2172,7 @@ inline constexpr size_t battle_size = 0xC00, battle_player_stride = 0xD0, battle
 inline constexpr size_t battle_score_initial = 4, battle_score_goal = 8, battle_score_value = 12;
 inline constexpr size_t battle_score_property0 = 16, battle_score_property1 = 24, battle_score_property2 = 32;
 inline constexpr size_t battle_score_property_display = 4, battle_award_columns = 4;
+inline constexpr size_t result_started = 5;
 inline constexpr size_t result_size = 0x3000, result_queue_count = 20, result_queue_stride = 16,
                         result_queue_delay = 12;
 inline constexpr size_t result_countup_step = 8, result_countup_target = 16, result_countup1_step = 0x2310;

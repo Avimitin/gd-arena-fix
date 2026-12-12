@@ -188,20 +188,25 @@ void message(const std::wstring& body) {
             start_preview();
             return;
         }
-        if (command == L"chooseCharacter") {
+        if (command == L"chooseCharacter" || command == L"chooseBackground") {
             std::getline(input, line);
-            if (!line.starts_with(L"characters.") || !model.fields.contains(line))
+            const bool bg = command == L"chooseBackground";
+            if (!line.starts_with(bg ? L"backgrounds." : L"characters.") || !model.fields.contains(line))
                 return;
             wchar_t name[32768]{};
             OPENFILENAMEW dialog{sizeof(dialog)};
             dialog.hwndOwner = window;
             dialog.lpstrFile = name;
             dialog.nMaxFile = std::size(name);
-            dialog.lpstrFilter = L"Live2D / MMD (*.model3.json, *.pmx)\0*.model3.json;*.pmx\0"
+            dialog.lpstrFilter = bg ? L"Images and videos\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.mkv;*.webm\0"
+                                 L"Images\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp\0"
+                                 L"Videos\0*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.mkv;*.webm\0\0"
+                                 : L"Live2D / MMD (*.model3.json, *.pmx)\0*.model3.json;*.pmx\0"
                                  L"Live2D (*.model3.json)\0*.model3.json\0MMD (*.pmx)\0*.pmx\0\0";
             dialog.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
             if (GetOpenFileNameW(&dialog))
-                post(L"{\"type\":\"character\",\"field\":" + quote(line) + L",\"path\":" + quote(name) + L"}");
+                post(L"{\"type\":" + quote(bg ? L"background" : L"character") + L",\"field\":" + quote(line) +
+                     L",\"path\":" + quote(name) + L"}");
             return;
         }
         if (command == L"diagnose" || command == L"chooseLog") {

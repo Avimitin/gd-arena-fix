@@ -1,4 +1,5 @@
 #pragma once
+#include "../src/backgrounds.h"
 #include "../src/result_timing.h"
 static unsigned result_cues, result_inputs;
 static uint64_t __fastcall result_sound(unsigned, unsigned, unsigned) {
@@ -46,6 +47,23 @@ static void native_result_test() {
         result_cues = result_inputs = 0;
         frame(0);
     };
+    {
+        using namespace gd::backgrounds;
+        reset(1);
+        timing_memory<uint8_t>(p.result_guitar_flag) = 0;
+        Detector detector;
+        auto sample = [&](unsigned tick) {
+            return detector.sample(false, false, 0, 5, tick, timing_memory<uint32_t>(p.result_state), true, tick / 60.);
+        };
+        sample(1);
+        update();
+        check(sample(2) == Scene::Gameplay, "native result clock stays on gameplay during song");
+        timing_memory<uint8_t>(p.result_age + gd::target::layout::result_started) = 1;
+        frame(1. / 60);
+        update();
+        check(sample(3) == Scene::Result, "native score reveal selects result background");
+        puts("PASS: native gameplay and result background transition");
+    }
     for (unsigned hz : {95U, 120U, 144U, 240U, 360U}) {
         reset();
         auto& delay = timing_memory<uint32_t>(p.result_sound_queue + gd::target::layout::result_queue_delay);

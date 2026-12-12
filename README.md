@@ -103,6 +103,13 @@ preserves comments and unknown settings and backs up existing files when
 saving changes. **Save** alone leaves the game closed. See
 [docs/config-gui.md](docs/config-gui.md) for the controls and limitations.
 
+### Custom backgrounds
+
+Under **Settings → Backgrounds**, choose a local image or video independently
+for song selection, gameplay and score results. Clear a row to restore the
+game background. Save and restart to apply. Use PNG, JPEG or H.264 MP4 for
+the widest compatibility. See [formats and framing](docs/config-gui.md#backgrounds).
+
 ### Single-monitor keyboard preview
 
 In **Key bindings**, enable keyboard navigation, choose keys or two-key

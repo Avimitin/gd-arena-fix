@@ -23,6 +23,22 @@ label select, label input[type=number] { width: 100%; min-width: 0; height: 34px
 .check { display: flex; align-items: center; gap: 8px; min-height: 26px; }
 .check input { margin: 0; accent-color: #196b54; width: 17px; height: 17px; }
 .startup-options { display: flex; flex-wrap: wrap; gap: 2px 20px; }
+#backgrounds {margin-top:14px;border-top:1px solid #d2dcd6;padding-top:10px;display:grid;gap:7px}
+#backgrounds h2 {font-size:16px;color:#165d4b;margin:0}
+#backgrounds div {display:grid;grid-template-columns:minmax(0,1fr) auto 30px;align-items:center;gap:4px 6px}
+#backgrounds label {grid-column:1/-1}
+#backgrounds input,#backgrounds button {font:inherit;font-size:13px;padding:5px 7px;min-width:0;border:1px solid #c7d1cd;border-radius:6px}
+#backgrounds button:last-child {font-size:18px;padding:0;height:100%;color:#196b54}
+#backgrounds button:disabled {opacity:.4}
+#fields #background-help {font-size:13px;color:#40584d;margin:0}
+@media (max-height:1000px) {
+  #backgrounds {gap:4px;margin-top:7px;padding-top:5px}
+  #backgrounds div {grid-template-columns:94px minmax(0,1fr) auto 26px;gap:4px}
+  #backgrounds label {grid-column:auto;font-size:13px}
+  #backgrounds input,#backgrounds button {padding:3px 4px}
+  #backgrounds + .actions {display:grid;grid-template-columns:1fr 1fr}
+  #fields #backgrounds + .actions button {grid-column:auto;font-size:13px;padding:2px 4px}
+}
 #left-character-note, .grid > .output-owner { margin: -6px 0 0 25px; color: #40584d; font-size: 13px; }
 details, #save-panel, .actions { margin-top: 16px; border-top: 1px solid #d2dcd6; }
 .game-rendering { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #d2dcd6; }
@@ -104,6 +120,22 @@ button:disabled, select:disabled { cursor: default; }
   .sheethead .round { height: 28px; width: 28px; }
   #fields p { line-height: 1.2; }
   #fields .output-owner { margin-block: 0; }
+}
+@media (max-height: 800px) {
+  #sheet:has(#backgrounds) #file-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #sheet:has(#backgrounds) #file-actions button { font-size:13px; padding-block:1px; }
+  #sheet:has(#backgrounds) #save-panel { gap:3px; padding-top:4px; margin-top:4px; }
+  #sheet:has(#backgrounds) #path-label { display:none; }
+  #sheet:has(#backgrounds) #file { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; direction:rtl; text-align:left; }
+}
+@media (max-height: 665px) {
+  #fields #background-help { display:none; }
+  #backgrounds { gap:2px; margin-top:4px; padding-top:2px; }
+  #backgrounds h2 {font-size:14px}
+  #backgrounds input,#backgrounds button { padding-block:1px; }
+  #sheet:has(#backgrounds) #file-actions {grid-template-columns:auto auto auto}
+  #sheet:has(#backgrounds) #file-actions button {padding-inline:2px;font-size:12px}
+  #fields #backgrounds + .actions button {font-size:12px;padding:1px 2px}
 }
 @media (max-width: 600px) {
   header { gap: 5px; }

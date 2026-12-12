@@ -1,6 +1,7 @@
 #include "model.h"
 #include "../key_bindings.h"
 #include "../character_paths.h"
+#include "../background_paths.h"
 #include <algorithm>
 #include <atomic>
 #include <limits>
@@ -68,7 +69,8 @@ bool consolidate(std::vector<Line>& data) {
     bool managed = false, duplicate_section = false, changed = false;
     for (auto& line : data) {
         if (auto name = section(line.text)) {
-            managed = *name == L"display" || *name == L"launcher" || *name == L"characters" || *name == L"outputs" || *name == L"output.main" ||
+            managed = *name == L"display" || *name == L"launcher" || *name == L"backgrounds" ||
+                      *name == L"characters" || *name == L"outputs" || *name == L"output.main" ||
                       *name == L"output.left" || *name == L"output.right" || *name == L"output.touch";
             duplicate_section = managed && sections[*name];
             sections[*name] = true;
@@ -305,6 +307,9 @@ void Model::parse() {
     add(L"display", L"FastLogin", L"0");
     add(L"display", L"FastStartup", L"0");
     add(L"launcher", L"ExtraFlags", L"");
+    add(L"backgrounds", L"SongSelect", L"");
+    add(L"backgrounds", L"Gameplay", L"");
+    add(L"backgrounds", L"ScoreResult", L"");
     add(L"characters", L"AutoFit", L"1");
     for (auto name : gd::characters::names) {
         add(L"characters", name, L"");
@@ -407,6 +412,14 @@ void Model::restore_rendering() {
 }
 std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
     std::vector<Issue> result;
+    for (auto id : {L"backgrounds.songselect", L"backgrounds.gameplay", L"backgrounds.scoreresult"}) {
+        if (!fields.at(id).changed() || get(id).empty())
+            continue;
+        std::error_code error;
+        if (gd::backgrounds::kind(get(id)) == gd::backgrounds::Kind::Invalid ||
+            !std::filesystem::is_regular_file(get(id), error))
+            result.push_back({id, L"Choose an existing background image or video.", true});
+    }
     for (auto name : gd::characters::names) {
         const auto id = L"characters." + lower(name);
         for (auto suffix : {L"scale", L"x", L"y"}) {

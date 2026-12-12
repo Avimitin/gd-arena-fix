@@ -34,6 +34,14 @@ inline Config read_config(const wchar_t* path) {
     result.fast_startup = read_setting(L"FastStartup", 0, path) == 1;
     result.live2d_auto_fit = GetPrivateProfileIntW(L"characters", L"AutoFit", 1, path) == 1;
     std::wstring file(32768, 0);
+    auto background = [&](const wchar_t* key, std::wstring& value) {
+        const auto n = GetPrivateProfileStringW(L"backgrounds", key, L"", file.data(), DWORD(file.size()), path);
+        if (n && n < file.size() - 1)
+            value.assign(file.data(), n);
+    };
+    background(L"SongSelect", result.backgrounds.songs);
+    background(L"Gameplay", result.backgrounds.gameplay);
+    background(L"ScoreResult", result.backgrounds.result);
     for (size_t i = 0; i < result.characters.size(); ++i) {
         const auto n = GetPrivateProfileStringW(L"characters", characters::names[i], L"", file.data(),
                                                 DWORD(file.size()), path);

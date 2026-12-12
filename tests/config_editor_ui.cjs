@@ -290,6 +290,17 @@ async function test() {
         assert(!await field("display.fastlogin").isChecked());
         await field("display.fastlogin").check();
         await field("outputs.enabled").check();
+        const background=path.join(root,"src/config_editor/ui/textures/result.png");
+        for (const scene of ["songselect","gameplay","scoreresult"]) {
+            const input=field("backgrounds."+scene);
+            assert.equal(await input.inputValue(),"");
+            await input.fill(background);
+            const reset=input.locator("..").locator("button").last();
+            await reset.click();
+            assert.equal(await input.inputValue(),"");
+            assert(await reset.isDisabled());
+            await input.fill(background);
+        }
         await page.locator("#tab-characters").click();
         assert.equal(await page.locator(".model-card").count(),3);
         assert(await page.locator("#scene").isHidden());
@@ -391,6 +402,7 @@ async function test() {
         assert.match(result,/KeyVolume=F8/);
         assert.match(result,/FastLogin=1/);
         assert.match(result,/FastStartup=1/);
+        for(const key of ["SongSelect","Gameplay","ScoreResult"]) assert(result.includes(key+"="+background));
         assert(result.includes("Kyoka="+pmx));
         assert.match(result,/KyokaX=-20/);
         assert.match(result,/AutoFit=0/);

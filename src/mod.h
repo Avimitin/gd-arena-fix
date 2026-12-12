@@ -9,6 +9,7 @@
 #include "game_profile.h"
 #include "key_bindings.h"
 #include "character_paths.h"
+#include "background_paths.h"
 
 namespace gd {
 struct Config {
@@ -22,6 +23,7 @@ struct Config {
     bool fast_login = false;
     bool fast_startup = false;
     characters::Paths characters;
+    backgrounds::Paths backgrounds;
     std::array<characters::Placement, std::size(characters::names)> placement{};
     bool live2d_auto_fit = true;
     navigation::KeyMap keys;

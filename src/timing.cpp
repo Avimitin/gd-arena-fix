@@ -9,6 +9,7 @@
 #include "scene_timing.h"
 #include "routing.h"
 #include "navigation.h"
+#include "backgrounds.h"
 #include "startup.h"
 #include "../third_party/minhook/include/MinHook.h"
 #include <intrin.h>
@@ -89,6 +90,8 @@ static int64_t __fastcall capture_cursor(int channel) {
 
 static int64_t __fastcall present() {
     const double begin = seconds();
+    if (config.backgrounds.enabled())
+        backgrounds::update();
     if (config.fast_login)
         navigation::update_login();
     if (config.keyboard_navigation)

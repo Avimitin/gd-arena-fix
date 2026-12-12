@@ -103,6 +103,35 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     const geom=group(parent,"geometry");
     for(const key of ["width","height","x","y"])number(geom,p+key,key,locked||(exclusive && ["x","y"].includes(key)));
   }
+  function backgroundPanel(parent){
+    const section=element("section"), heading=element("h2",t("backgrounds"));
+    section.id="backgrounds";heading.id="background-heading";
+    section.setAttribute("aria-labelledby",heading.id);
+    const help=element("p",t(pluginOn?"backgroundHelp":"backgroundDisabled"));
+    help.id="background-help";heading.title=help.textContent;
+    section.append(heading);
+    for(const key of ["songSelect","gameplay","scoreResult"]){
+      const id="backgrounds."+key.toLowerCase();
+      const row=element("div"),label=element("label",t(key)),input=element("input");
+      const browse=element("button",t("browseModel")),reset=element("button","↺");
+      label.htmlFor=id;
+      input.id=id;input.type="text";input.spellcheck=false;input.maxLength=32766;
+      input.value=draft[id];input.placeholder=t("originalBackground");
+      input.setAttribute("aria-describedby",help.id);
+      browse.setAttribute("aria-label",t(key)+" · "+t("browseModel"));
+      reset.title=t(key)+" · "+t("resetModel");
+      reset.setAttribute("aria-label",reset.title);
+      function sync(){
+        reset.disabled=!input.value;
+        input.title=input.value||t("backgroundHelp");
+      }
+      input.oninput=()=>{sync();actions.edit(id,input.value);};
+      browse.onclick=()=>actions.chooseBackground(id);
+      reset.onclick=()=>{input.value="";input.oninput();input.focus();};
+      sync();row.append(label,input,browse,reset);section.append(row);
+    }
+    section.append(help);parent.append(section);
+  }
   function generalPanel(parent){
     const basic=grid(parent);
     toggle(basic,"outputs.enabled","plugin");
@@ -117,6 +146,7 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
       const input=toggle(speed,"display."+name.toLowerCase(),name);
       input.parentElement.title=t(name+"Help");
     }
+    backgroundPanel(parent);
     const buttons=element("div");buttons.className="actions";parent.append(buttons);
     for(const key of ["diagnose","inventory","identify","restore"]) action(buttons,key,actions[key]);
     if(overrides)parent.append(element("p",t("env")+" · "+overrides));

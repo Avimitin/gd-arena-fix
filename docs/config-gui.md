@@ -18,6 +18,33 @@ Select the center monitor to see **Game rendering** at the top of the panel. Gam
 
 Changes preview immediately. **Save** or Ctrl+S validates the settings and writes the INI. Closing a sheet keeps pending edits. Closing the application or reloading the file prompts before discarding them. Settings also includes Save as, Reload, Open INI in Notepad, diagnostics, missing-monitor policy and Restore game rendering defaults. Restart the game after saving.
 
+### Backgrounds
+
+In **Settings → Backgrounds**, browse for a file or paste its full path.
+Choose each scene separately. The curved arrow clears one row. Enable the
+plugin, save and restart the game. You can also edit the INI directly.
+
+```ini
+[backgrounds]
+SongSelect=D:\Backgrounds\library.jpg
+Gameplay=D:\Backgrounds\stage.mp4
+ScoreResult=D:\Backgrounds\results.png
+```
+
+Blank entries use the game artwork. Files stay in place. If a file becomes
+unavailable or Windows cannot decode it, the game keeps its own background
+and the plugin logs the failure. The game still draws its own notes, lanes,
+menus and score graphics. The preview in Characters uses its sample scene.
+
+- **Images** support JPEG, PNG, BMP, TIFF, GIF (first frame) and WebP through
+  Windows Imaging Component.
+- **Videos** use Windows Media Foundation for MP4, M4V, MOV, WMV, AVI, MKV
+  and WebM. Playback starts on scene entry and loops silently. Game audio
+  is unchanged. Codec availability varies, particularly for WebM and WebP.
+- **Framing** uses a centered 16:9 crop at up to 1920 × 1080. For smooth
+  playback try a 720p or 1080p H.264 MP4 at 30 fps. The game continues
+  processing its own movie while the plugin decodes the replacement.
+
 ### Start Game
 
 Choose **GuitarFreaks** or **DrumMania** in the header, then click **Start

@@ -135,6 +135,33 @@ int main(int argc, char** argv) {
             std::filesystem::remove(root / L"spice64.exe");
         }
         {
+            auto path = directory / L"backgrounds.ini";
+            auto image = directory / L"\u80cc\u666f 1=2.PNG";
+            auto clip = directory / L"movie.mp4";
+            write(image, "placeholder");
+            write(clip, "placeholder");
+            auto m = Model::open(path);
+            m.set(L"backgrounds.songselect", image.wstring());
+            m.set(L"backgrounds.gameplay", clip.wstring());
+            m.set(L"backgrounds.scoreresult", image.wstring());
+            check(!errors(m), "background paths");
+            m.save(path, m.loaded);
+            auto saved = Model::open(path);
+            check(saved.get(L"backgrounds.songselect") == image.wstring() &&
+                  saved.get(L"backgrounds.gameplay") == clip.wstring() &&
+                  saved.get(L"backgrounds.scoreresult") == image.wstring(), "Unicode backgrounds round trip");
+            saved.set(L"backgrounds.gameplay", L"");
+            saved.save(path, saved.loaded);
+            check(Model::open(path).get(L"backgrounds.gameplay").empty(), "restore original movie");
+            std::filesystem::remove(image);
+            auto existing = Model::open(path);
+            check(!errors(existing), "offline background does not prevent unrelated edits");
+            existing.set(L"backgrounds.gameplay", image.wstring());
+            check(errors(existing), "new missing image rejected");
+            existing.set(L"backgrounds.gameplay", path.wstring());
+            check(errors(existing), "invalid media extension rejected");
+        }
+        {
             auto path = directory / L"models.ini";
             auto pmx = directory / L"モデル 1=2.pmx";
             auto json = directory / L"export.model3.json";

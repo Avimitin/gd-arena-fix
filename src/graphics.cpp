@@ -3,6 +3,7 @@
 #include "routing.h"
 #include "navigation.h"
 #include "characters.h"
+#include "backgrounds.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -112,6 +113,7 @@ struct InternalCall {
 };
 
 void release_canvas() {
+    backgrounds::reset();
     characters::reset();
     navigation::reset();
     overlay_chain.Reset();
@@ -349,6 +351,14 @@ bool save_surface_bmp(IDirect3DDevice9Ex* owner, IDirect3DSurface9* surface, con
     }
     readable->UnlockRect();
     return ok;
+}
+using SetTexture = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, DWORD, IDirect3DBaseTexture9*);
+static HRESULT STDMETHODCALLTYPE set_texture(IDirect3DDevice9Ex* object, DWORD stage, IDirect3DBaseTexture9* texture) {
+    auto original = reinterpret_cast<SetTexture>(original_method(object, 65));
+    if (object == device && !internal_call && !stage && texture &&
+        texture == *static_cast<IDirect3DBaseTexture9**>(at(target::get().movie_texture)))
+        texture = backgrounds::substitute(object, texture);
+    return original(object, stage, texture);
 }
 static HRESULT STDMETHODCALLTYPE set_render_target(IDirect3DDevice9Ex* object, DWORD index,
                                                    IDirect3DSurface9* surface) {
@@ -752,6 +762,8 @@ static HRESULT STDMETHODCALLTYPE create_device(IDirect3D9Ex* object, UINT adapte
     hook_method(device, 134, 16, reinterpret_cast<void*>(reset));
     hook_method(device, 134, 132, reinterpret_cast<void*>(reset_ex));
     hook_method(device, 134, 37, reinterpret_cast<void*>(set_render_target));
+    if (config.backgrounds.enabled())
+        hook_method(device, 134, 65, reinterpret_cast<void*>(set_texture));
     hook_method(device, 134, 43, reinterpret_cast<void*>(clear));
     hook_method(device, 134, 47, reinterpret_cast<void*>(set_viewport));
     hook_method(device, 134, 48, reinterpret_cast<void*>(get_viewport));

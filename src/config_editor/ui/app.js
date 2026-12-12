@@ -71,6 +71,7 @@ const settingsActions = {
   edit,
   selectCharacter:portrait.select,
   chooseCharacter: id => send("chooseCharacter\n"+id),
+  chooseBackground: id => send("chooseBackground\n"+id),
   resolution(value) {
     const [width, height] = value.split("×");
     edit("display.width", width);
@@ -145,6 +146,8 @@ bridge.addEventListener("message",({data})=>{
   }else if(data.type==="state"){
     ready=true;bindings=data.bindings;saved=data.fields;draft={...saved};devices=data.monitors;file=data.path;overrides=data.overrides;conversion=data.convert;
     noticeKey=data.saved?"saved":"";renderPanel();paint();
+  }else if(data.type==="background"){
+    edit(data.field,data.path);renderPanel();$(data.field)?.focus();
   }else if(data.type==="character"){
     portrait.select(data.field);edit(data.field,data.path);renderPanel();paint();$(data.field)?.focus();
   }else if(data.type==="monitors"){devices=data.monitors;renderPanel();}
@@ -153,7 +156,7 @@ bridge.addEventListener("message",({data})=>{
     openPanel(parts[0]==="characters"?"characters":parts[0]==="display" && (parts[1].startsWith("key") || parts[1]==="premiumexit")?"keyboard":parts[0]==="output"?parts[1]:["width","height","refresh","animationtiming","notesmoothing"].includes(parts[1])?"main":"general");
     const control=$(data.field);if(control){const box=control.closest("details");if(box)box.open=true;control.focus();}
     noticeKey=data.detail.includes("separate monitor")?"exclusiveError":data.detail.includes("dimensions")?"pairError":"invalid";
-    detail=parts[0]==="characters"?t("invalidModel"):locale==="en"?data.detail:(control?.closest("label")?.firstChild?.textContent||data.field);
+    detail=parts[0]==="backgrounds"?t("invalidBackground"):parts[0]==="characters"?t("invalidModel"):locale==="en"?data.detail:(control?.closest("label")?.firstChild?.textContent||data.field);
   }else if(data.type==="error"){noticeKey=data.conflict?"conflict":"fileError";detail=data.conflict?"":data.detail;}
   status();
   if(data.type==="error"||data.type==="invalid")$("notice").scrollIntoView({block:"nearest"});
