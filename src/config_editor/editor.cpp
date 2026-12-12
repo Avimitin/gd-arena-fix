@@ -1,4 +1,5 @@
 #include "model.h"
+#include "../key_bindings.h"
 #include "diagnose.h"
 #include <objbase.h>
 #include <WebView2.h>
@@ -74,6 +75,12 @@ std::wstring display_list() {
     return list + L"]";
 }
 void state(bool saved = false) {
+    std::wstring bindings = L"[";
+    for (const auto& spec : gd::navigation::bindings) {
+        if (bindings.size() > 1)
+            bindings += L",";
+        bindings += L"[" + quote(lower(spec.name)) + L"," + quote(spec.fallback) + L"]";
+    }
     std::wstring fields = L"{";
     for (const auto& [key, field] : model.fields) {
         if (fields.size() > 1)
@@ -86,9 +93,10 @@ void state(bool saved = false) {
             overrides += L", ";
         overrides += name;
     }
-    post(L"{\"type\":\"state\",\"fields\":" + fields + L"},\"monitors\":" + display_list() + L",\"path\":" +
-         quote(model.path.wstring()) + L",\"overrides\":" + quote(overrides) + L",\"convert\":" +
-         (model.encoding_warning.empty() ? L"false" : L"true") + L",\"saved\":" + (saved ? L"true" : L"false") + L"}");
+    post(L"{\"type\":\"state\",\"fields\":" + fields + L"},\"bindings\":" + bindings + L"],\"monitors\":" +
+         display_list() + L",\"path\":" + quote(model.path.wstring()) + L",\"overrides\":" + quote(overrides) +
+         L",\"convert\":" + (model.encoding_warning.empty() ? L"false" : L"true") + L",\"saved\":" +
+         (saved ? L"true" : L"false") + L"}");
 }
 void clear_labels() {
     for (HWND label : labels)

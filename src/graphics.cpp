@@ -1,6 +1,7 @@
 #include "mod.h"
 #include "overlay_pointer.h"
 #include "routing.h"
+#include "navigation.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -107,6 +108,7 @@ struct InternalCall {
 };
 
 void release_canvas() {
+    navigation::reset();
     overlay_chain.Reset();
     native_main_chain.Reset();
     canvas_bound = false;
@@ -222,6 +224,10 @@ bool compose() {
     InternalCall bypass;
     if (!device || !canvas)
         return false;
+    // The Spice-managed chain can sample the logical canvas directly.
+    // These guest scenes redraw the background each frame.
+    if (config.keyboard_navigation)
+        navigation::draw(device, canvas);
     if (canvas_is_backbuffer)
         return true;
     auto physical = physical_backbuffer();
@@ -249,6 +255,8 @@ IDirect3DSurface9* present_routed_overlay(IDirect3DDevice9Ex* native, IDirect3DS
         return nullptr;
     if (FAILED(native->StretchRect(main, nullptr, backbuffer.Get(), nullptr, D3DTEXF_NONE)))
         return nullptr;
+    if (config.keyboard_navigation)
+        navigation::draw(native, backbuffer.Get());
     ComPtr<IDirect3DSurface9> previous;
     D3DVIEWPORT9 viewport{};
     RECT scissor{};

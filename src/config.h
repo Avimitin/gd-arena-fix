@@ -29,6 +29,19 @@ inline Config read_config(const wchar_t* path) {
     result.disable_side_compositing = read_setting(L"DisableSideCompositing", 1, path) != 0;
     result.animation_timing = read_setting(L"AnimationTiming", 0, path);
     result.note_smoothing = read_setting(L"NoteSmoothing", 1, path) != 0;
+    result.keyboard_navigation = read_setting(L"KeyboardNavigation", 0, path) == 1;
+    result.fast_login = read_setting(L"FastLogin", 0, path) == 1;
+    result.fast_startup = read_setting(L"FastStartup", 0, path) == 1;
+    for (size_t i = 0; i < std::size(navigation::bindings); i++) {
+        auto spec = navigation::bindings[i];
+        wchar_t value[64]{};
+        GetPrivateProfileStringW(L"display", spec.name, spec.fallback, value, 64, path);
+        auto binding = navigation::parse_binding(value);
+        for (size_t j = 0; j < i; j++)
+            if (binding.conflicts(result.keys.values[j]))
+                binding = {};
+        result.keys.values[i] = binding;
+    }
     return result;
 }
 } // namespace gd

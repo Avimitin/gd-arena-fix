@@ -29,6 +29,9 @@ target_compile_options(minhook PRIVATE /W3)
 add_library(gd-core OBJECT
     src/platform.cpp
     src/graphics.cpp
+    src/navigation.cpp
+    src/startup.cpp
+    src/startup_fonts.cpp
     src/overlay_pointer.cpp
     src/timing.cpp
     src/routing_config.cpp
@@ -60,7 +63,7 @@ add_library(gd-core OBJECT
 target_compile_options(gd-core PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:/W4;/EHsc>")
 # Preserve direct function addresses for the assembly bridges and unwind checks.
 target_link_options(gd-core INTERFACE /INCREMENTAL:NO)
-target_link_libraries(gd-core PUBLIC minhook bcrypt user32 d3d9)
+target_link_libraries(gd-core PUBLIC minhook bcrypt user32 gdi32 d3d9)
 
 # spice2x loads the DLL through LoadLibrary; it exports no link-time API.
 add_library(gd-arena-fix MODULE src/entry.cpp src/licenses.rc)
@@ -112,6 +115,12 @@ add_dependencies(gd-arena-fix default-ini gd-arena-config)
 
 if(BUILD_TESTING)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${GD_TEST_DIR}/$<0:>")
+    add_executable(gd-navigation-test tests/navigation_test.cpp)
+    target_link_libraries(gd-navigation-test PRIVATE gd-core)
+    add_test(NAME keyboard-navigation COMMAND gd-navigation-test)
+    add_executable(gd-startup-test tests/startup_test.cpp)
+    target_link_libraries(gd-startup-test PRIVATE gd-core)
+    add_test(NAME fast-startup COMMAND gd-startup-test)
     configure_file(gd-arena-fix.ini "${GD_TEST_DIR}/gd-arena-fix.ini" COPYONLY)
     add_executable(gd-config-editor-test tests/config_editor_test.cpp)
     target_compile_options(gd-config-editor-test PRIVATE /W4 /EHsc /utf-8)

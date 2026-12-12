@@ -97,6 +97,34 @@ int main() {
             check(std::any_of(issues.begin(), issues.end(), [](const Issue& issue) { return issue.error; }),
                   "cloned monitors rejected for exclusive outputs");
         }
+        {
+            auto keys_path = directory / "keyboard.ini";
+            auto keys = Model::open(keys_path);
+            check(keys.get(L"display.keyvolume") == L"V" && !keys.on(L"display.keyboardnavigation"),
+                  "keyboard defaults");
+            check(!keys.on(L"display.fastlogin"), "fast login defaults off");
+            check(!keys.on(L"display.faststartup"), "fast startup defaults off");
+            keys.set(L"display.faststartup", L"1");
+            check(!keys.on(L"display.fastlogin"), "startup and login are independent");
+            keys.set(L"display.fastlogin", L"1");
+            keys.set(L"display.keyboardnavigation", L"1");
+            keys.set(L"outputs.customrouting", L"0");
+            keys.set(L"display.keyvolume", L"H");
+            check(errors(keys), "single key overlaps Premium Exit");
+            keys.set(L"display.keyvolume", L"T+R");
+            check(errors(keys), "reversed chord conflicts");
+            keys.set(L"display.keyvolume", L"Q+Q");
+            check(errors(keys), "duplicate key");
+            keys.set(L"display.keyvolume", L"F8");
+            keys.set(L"display.keyrestart", L"Off");
+            check(!errors(keys), "custom binding and disabled shortcut");
+            keys.save(keys_path, keys.loaded);
+            auto saved = Model::open(keys_path);
+            check(saved.on(L"display.faststartup"), "fast startup roundtrip");
+            check(saved.on(L"display.fastlogin") && saved.on(L"display.keyboardnavigation") &&
+                      saved.get(L"display.keyvolume") == L"F8" && saved.get(L"display.keyrestart") == L"Off",
+                  "keyboard roundtrip");
+        }
         auto model = Model::open(path);
         check(!model.loaded.exists && !model.dirty() && !std::filesystem::exists(path), "load must not create file");
         check(model.get(L"display.width") == L"3840" && model.get(L"display.height") == L"2160",

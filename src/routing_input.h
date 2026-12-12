@@ -7,6 +7,7 @@ struct InputUpdate {
     InputEvent event = InputEvent::None;
     POINT native{0, 0};
 };
+void send_native_pointer(const InputUpdate& update);
 
 // Touch/mouse contact state for one routed destination window. The window is
 // borderless, so `content` is already in client (and backbuffer) space.

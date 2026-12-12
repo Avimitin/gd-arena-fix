@@ -1,5 +1,6 @@
 #include "mod.h"
 #include "config.h"
+#include "navigation.h"
 #include "routing.h"
 #include "routing_bootstrap.h"
 #include <atomic>
@@ -65,10 +66,26 @@ void initialize() {
     if (!validate_game(game))
         throw std::runtime_error("unrecognized gdxg.dll build or modified PE layout/AVS entry points");
     const auto& profile = target::get();
+    if (config.keyboard_navigation) {
+        const auto& handler = profile.routing.input_wndproc;
+        if (std::memcmp(at(handler.address), handler.signature.storage.data(), handler.signature.length) != 0) {
+            log("Keyboard navigation unavailable: native input handler differs");
+            config.keyboard_navigation = false;
+        } else {
+            log("Single-monitor keyboard navigation enabled");
+        }
+    }
     const auto& site = profile.font_projection_constants;
     if (std::memcmp(at(site.address), site.signature.storage.data(), site.signature.length) != 0)
         throw std::runtime_error("font projection signature mismatch; native rendering cannot initialize");
     std::vector<ExtraHook> extra_hooks;
+    if (config.keyboard_navigation) {
+        const auto& poll = profile.keypad_poll;
+        if (std::memcmp(at(poll.address), poll.signature.storage.data(), poll.signature.length) == 0)
+            extra_hooks.push_back(navigation::keypad_hook());
+        else
+            log("PC numpad fallback unavailable: keypad polling function differs");
+    }
     if (routing::requested()) {
         // Every routed guard is verified before any other patch is applied, so
         // a mismatch fails the whole mod transaction instead of leaving timing

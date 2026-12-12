@@ -453,6 +453,25 @@ struct Profile {
     const char *selection_idle_label, *selection_move_label;
     Site category_ready;
     uintptr_t category_motion;
+    // Main-screen navigation. See docs/touchscreen-scenes.md.
+    uintptr_t attract_state, common_action, entry_panel, entry_gate, volume_visible, volume_blocking;
+    uintptr_t entry_step_p1, premium_timer;
+    uintptr_t volume_enabled, volume_open, play_panel, play_sequence, play_frame, play_rules, restart_blocked;
+    Site keypad_poll;
+    uintptr_t guitar_p1_frets;
+    // Optional startup acceleration. The reader retry branch has its own
+    // comparison and must keep its original threshold.
+    Site startup_texture, startup_probe_path, startup_retry;
+    Patch startup_reader_success, startup_coin_delay;
+    uintptr_t startup_phase, startup_group_phase, startup_queue, startup_machine_stage;
+    Site boot_dispatch, boot_session, boot_data, session_peer, startup_fonts, glyph_measure, glyph_draw;
+    uintptr_t boot_index, boot_session_state, glyph_import;
+    Site boot_session_clock, boot_network, queue_service, queue_events, group_update;
+    uintptr_t boot_session_age, network_phase, group_state, group_index, queue_events_busy;
+    Site boot_machine;
+    Patch machine_delay;
+    Site boot_eamuse;
+    uintptr_t eamuse_phase;
     // Physical output routing (native -WINDOW bootstrap, role identity and the
     // presentation seams verified in analysis/ROUTING-SEAMS.txt).
     RoutingProfile routing;
@@ -1909,6 +1928,74 @@ inline constexpr Profile delta{
     .selection_move_label = "move",
     .category_ready = {0x1803edaa1, {0x81, 0xf9, 0xa4, 0x01, 0x00, 0x00}},
     .category_motion = 0x1803eda50,
+    .attract_state = 0x1AEEEBC68,
+    .common_action = 0x182EFA648,
+    .entry_panel = 0x182F4A200,
+    .entry_gate = 0x182F4A2C8,
+    .volume_visible = 0x182EFA2C1,
+    .volume_blocking = 0x182EFA2CE,
+    .entry_step_p1 = 0x1B008E808,
+    .premium_timer = 0x182EFA680,
+    .volume_enabled = 0x182EFA568,
+    .volume_open = 0x182EFA569,
+    .play_panel = 0x1B04C2D80,
+    .play_sequence = 0x1B008B580,
+    .play_frame = 0x1B008B588,
+    .play_rules = 0x1808C49E0,
+    .restart_blocked = 0x18292A20C,
+    .keypad_poll = {0x180234AC0, {0x48, 0x63, 0xc1, 0x48, 0x8d, 0x15, 0xf6, 0x46, 0xd9, 0x2f}},
+    .guitar_p1_frets = 0x1B04D50E8,
+    .startup_texture = {0x18017E8A0, {0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x41, 0x54}},
+    .startup_probe_path = {0x18014D9A5, {0x48, 0x8d, 0x8c, 0x24, 0x60, 0x01, 0x00, 0x00, 0x41, 0xb8, 0xa4, 0x01,
+                                         0x00, 0x00, 0xff, 0x15, 0xbf, 0x74, 0x43, 0x00, 0x85, 0xc0, 0x7f, 0x14}},
+    .startup_retry = {0x18014D9BD, {0xb9, 0x2c, 0x01, 0x00, 0x00, 0xff, 0xc3}},
+    .startup_reader_success = {0x180229B34,
+                               {0x81, 0x3d, 0x0e, 0x51, 0x49, 0x2f, 0xb4, 0, 0, 0},
+                               {0x81, 0x3d, 0x0e, 0x51, 0x49, 0x2f, 0, 0, 0, 0}},
+    .startup_coin_delay = {0x180196AC2, {0xb9, 0xe8, 0x03, 0, 0}, {0xb9, 0x10, 0, 0, 0}},
+    .startup_phase = 0x1AFEC5108,
+    .startup_group_phase = 0x1AFEC37F8,
+    .startup_queue = 0x1808C0468,
+    .startup_machine_stage = 0x182823B80,
+    .boot_dispatch = {0x1801E12B0, {0x48, 0x89, 0x5c, 0x24, 0x8,  0x48, 0x89, 0x74, 0x24, 0x10, 0x57,
+                                    0x48, 0x83, 0xec, 0x20, 0x44, 0x8b, 0x15, 0x66, 0xa9, 0xd0, 0x2e}},
+    .boot_session = {0x180229230, {0x48, 0x89, 0x5c, 0x24, 0x8,  0x48, 0x89, 0x74, 0x24, 0x10, 0x57,
+                                   0x48, 0x83, 0xec, 0x20, 0x44, 0x8b, 0x5,  0xe2, 0x1a, 0x39, 0x2f}},
+    .boot_data = {0x18022B7A0,
+                  {0x40, 0x53, 0x41, 0x57, 0x48, 0x83, 0xec, 0x38, 0x44, 0xf, 0xb6, 0x5, 0x6c, 0x99, 0xc9, 0x2f}},
+    .session_peer = {0x18044D8F0, {0x44, 0xf, 0xb6, 0x1d, 0x48, 0xc0, 0x2b, 0x30, 0x4c, 0x8d, 0x4c, 0x24, 0x8}},
+    .startup_fonts = {0x1800DD1D0,
+                      {0x48, 0x8b, 0xc4, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xec, 0xb0, 0x0, 0x0, 0x0}},
+    .glyph_measure = {0x1800A719B, {0xff, 0x15, 0x5f, 0xcf, 0x4d, 0x0}},
+    .glyph_draw = {0x1800A72E6, {0xff, 0x15, 0x14, 0xce, 0x4d, 0x0}},
+    .boot_index = 0x1AEEEBC2C,
+    .boot_session_state = 0x1AF5BAD28,
+    .glyph_import = 0x180584100,
+    .boot_session_clock = {0x180229263,
+                           {0x8b, 0x05, 0xc3, 0x1a, 0x39, 0x2f, 0x2b, 0xcb, 0x74, 0x0f, 0x3b, 0xcb, 0x0f, 0x85, 0x7b,
+                            1,    0,    0,    0x8b, 0xdf, 0xe9, 0x74, 1,    0,    0,    0x3d, 0xb4, 0,    0,    0}},
+    .boot_network = {0x18022A630,
+                     {0x48, 0x89, 0x5c, 0x24, 0x10, 0x56, 0x48, 0x83, 0xec, 0x20, 0x80, 0x3d, 0xfe, 0xe9, 0xd9, 0x2f}},
+    .queue_service = {0x18017E1B0,
+                      {0x48, 0x83, 0xec, 0x48, 0x48, 0x8b, 0x15, 0xad, 0x22, 0x74, 0, 0x0f, 0xb7, 0x42, 4}},
+    .queue_events = {0x180188780,
+                     {0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x48, 0x83, 0xec, 0x30, 0x44, 0x8b, 0x25, 0x17, 0xe6, 0xc0,
+                      0x14}},
+    .group_update = {0x1801F9C50,
+                     {0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec, 0x20}},
+    .boot_session_age = 0x1AF5BAD2C,
+    .network_phase = 0x1AFEC5120,
+    .group_state = 0x1AFEC37EC,
+    .group_index = 0x1AFEC37F0,
+    .queue_events_busy = 0x194D96DB0,
+    .boot_machine = {0x1801C84E0,
+                     {0x48, 0x8b, 0xc4, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xec, 0x80, 0, 0, 0}},
+    .machine_delay = {0x1801C898D,
+                      {0x83, 0xf8, 0x0a, 0x0f, 0x82, 0xc8, 5, 0, 0},
+                      {0x83, 0xf8, 0x01, 0x0f, 0x82, 0xc8, 5, 0, 0}},
+    .boot_eamuse = {0x1802279F0,
+                    {0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec, 0x40, 0x48, 0x8b, 5, 0x37, 0xd6, 0x5a}},
+    .eamuse_phase = 0x1AFEC5060,
     .routing = {.window_query_ordinal = 234,
                 .window_query_import = 0x180584f88,
                 .window_literal = 0x18062a040,
@@ -1969,6 +2056,21 @@ inline const Profile& get() {
 // Native layouts currently shared by every supported profile. A build with a
 // changed layout/ABI needs a separately verified layout, not just new addresses.
 namespace layout {
+namespace startup {
+inline constexpr size_t queue_tail = 4, queue_head = 6, queue_error = 56;
+inline constexpr size_t queue_step = 22, queue_index = 24, group_name = 22, texture_table = 96;
+inline constexpr size_t probe_path = 0x160;
+} // namespace startup
+inline constexpr size_t entry_phase = 0x44d084, entry_caution_age = 0x44d164;
+namespace navigation {
+inline constexpr size_t timed_mode = 28, can_restart = 138;
+inline constexpr size_t premium_progress = 316;
+inline constexpr size_t action_active = 1, action_state = 4;
+inline constexpr size_t style = 45488, lane = 45496, touch_ready = 48;
+inline constexpr size_t style_busy = 264, style_phase = 276, tutorial_page = 256;
+inline constexpr size_t lane_busy = 168, lane_phase = 176;
+inline constexpr size_t touch_controller = 0x3ebc38, touch_state = 0x5708, touch_receiver = 0x5690;
+} // namespace navigation
 namespace selection {
 inline constexpr size_t owner_size = 4111424, stage = 72, enabled = 60, input_mode = 120;
 inline constexpr size_t lock1 = 4111324, lock2 = 4111328, skip1 = 4111345, skip2 = 4111368, main_ui = 4111400;

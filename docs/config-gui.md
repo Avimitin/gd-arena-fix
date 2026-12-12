@@ -18,6 +18,33 @@ Select the center monitor to see **Game rendering** at the top of the panel. Gam
 
 Changes preview immediately. **Save** or Ctrl+S validates the settings and writes the INI. Closing a sheet keeps pending edits. Closing the application or reloading the file prompts before discarding them. Settings also includes Save as, Reload, Open INI in Notepad, diagnostics, missing-monitor policy and Restore game rendering defaults. Restart the game after saving.
 
+### Fast startup and Fast login
+
+In **Settings**, choose either or both options, save and restart the game.
+Both default to off and work independently of keyboard navigation.
+
+- **Fast startup** processes ready resources together and prepares the
+  font cache in `%LOCALAPPDATA%\gd-arena-fix\glyphs-v1.bin` during device
+  setup. On standalone machines a three-second timer runs alongside reader checks, requests
+  and resource loading. The first launch builds the cache. Clearing the
+  switch disables cache use and restores native startup on the next launch.
+  See the [startup profile](startup-profile.md).
+- **Fast login** shortens the four-second caution after entry for guest
+  and card play. Payment, interactive notices and loading still run.
+
+### Key bindings
+
+Open **Key bindings** next to **Settings**. Enable keyboard navigation,
+select a key button and press one key or hold two keys together. Release
+to record. Esc cancels, × clears an action, and **Restore default keys**
+resets all 10 assignments. The tab uses the same Save and reload controls
+as the output settings. Save and restart the game to apply changes.
+
+The editor identifies duplicate bindings and single keys that would also
+trigger as part of a chord. Keep the assignments separate from external
+Spice and instrument bindings. See the [keyboard guide](keyboard-navigation.md)
+for the supported keys and in-game controls.
+
 ### Display diagnostics
 
 After playing, open **Settings → Display diagnostics**. The report shows the latest logged presentation interval, the saved INI, the configured destination and mode for each enabled output, current Windows display modes, and the NVIDIA frame limit and vertical sync policy for `spice64.exe`. It uses the active global NVIDIA profile if the driver has no application profile. Missing readings appear as unavailable.

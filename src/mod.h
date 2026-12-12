@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "game_profile.h"
+#include "key_bindings.h"
 
 namespace gd {
 struct Config {
@@ -16,6 +17,10 @@ struct Config {
     bool disable_side_compositing = true;
     unsigned animation_timing = 0;
     bool note_smoothing = true;
+    bool keyboard_navigation = false;
+    bool fast_login = false;
+    bool fast_startup = false;
+    navigation::KeyMap keys;
 };
 extern Config config;
 extern HMODULE self, game;

@@ -31,9 +31,8 @@ std::shared_ptr<Context> find(HWND window) {
     const auto found = contexts.find(window);
     return found == contexts.end() ? nullptr : found->second;
 }
-void inject(HWND window, const std::shared_ptr<Context>& context, const InputUpdate& update) {
-    (void)window;
-    (void)context;
+} // namespace
+void send_native_pointer(const InputUpdate& update) {
     if (update.event == InputEvent::None)
         return;
     // The bridge and the native handler must be measured in the same physical
@@ -69,6 +68,7 @@ void inject(HWND window, const std::shared_ptr<Context>& context, const InputUpd
     if (NativeInputHandler handler = native_input_handler())
         handler(target, message, flags, MAKELPARAM(x, y));
 }
+namespace {
 bool handle_touch(HWND window, const std::shared_ptr<Context>& context, WPARAM wparam, LPARAM lparam) {
     const unsigned count = LOWORD(wparam);
     HTOUCHINPUT handle = reinterpret_cast<HTOUCHINPUT>(lparam);
@@ -114,7 +114,7 @@ bool handle_touch(HWND window, const std::shared_ptr<Context>& context, WPARAM w
         else if (input.dwFlags & TOUCHEVENTF_MOVE)
             update = context->tracker.touch_move(input.dwID, point);
         if (context->target.selection)
-            inject(window, context, update);
+            send_native_pointer(update);
         break;
     }
     return true;
@@ -168,7 +168,7 @@ LRESULT handle_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam) 
                 SetCapture(window);
             const InputUpdate update =
                 context->tracker.mouse(down, message == WM_LBUTTONUP, message == WM_MOUSEMOVE, point);
-            inject(window, context, update);
+            send_native_pointer(update);
         }
         if (message == WM_LBUTTONUP)
             ReleaseCapture();
@@ -177,11 +177,11 @@ LRESULT handle_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam) 
         // Losing capture to ourselves is not a release; only a real transfer
         // ends the injected contact.
         if (context && context->target.selection && GetCapture() != window)
-            inject(window, context, context->tracker.cancel());
+            send_native_pointer(context->tracker.cancel());
         return 0;
     case WM_CANCELMODE:
         if (context && context->target.selection)
-            inject(window, context, context->tracker.cancel());
+            send_native_pointer(context->tracker.cancel());
         return 0;
     case WM_ACTIVATE:
         if (LOWORD(wparam) == WA_INACTIVE)
@@ -224,7 +224,7 @@ LRESULT handle_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam) 
     case WM_DESTROY:
         if (context) {
             if (context->target.selection)
-                inject(window, context, context->tracker.cancel());
+                send_native_pointer(context->tracker.cancel());
             detach_window(window);
         }
         return 0;
@@ -403,13 +403,13 @@ void cancel_all_selection() {
         // A re-entrant destroy may have detached the window meanwhile.
         if (!owns_window(entry.first))
             continue;
-        inject(entry.first, entry.second, entry.second->tracker.cancel());
+        send_native_pointer(entry.second->tracker.cancel());
     }
 }
 void cancel_window(HWND window) {
     const auto context = find(window);
     if (context && context->target.selection)
-        inject(window, context, context->tracker.cancel());
+        send_native_pointer(context->tracker.cancel());
 }
 void detach_window(HWND window) {
     std::lock_guard<std::mutex> guard(contexts_lock);
@@ -456,7 +456,7 @@ HWND input_bridge_window() {
     if (!register_class())
         return nullptr;
     // Created, measured and driven inside the same per-monitor context (see
-    // inject()) so the handler's client-fraction normalisation is exact.
+    // send_native_pointer()) so the handler's client-fraction normalisation is exact.
     const ScopedDpiAwareness dpi;
     bridge = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, window_class, L"GD routing input bridge", WS_POPUP, 0,
                              0, LONG(native_touch_width), LONG(native_touch_height), nullptr, nullptr,

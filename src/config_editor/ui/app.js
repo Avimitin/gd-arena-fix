@@ -11,7 +11,7 @@ const roles = ["main","left","right","touch"];
 let locale = initialLanguage();
 const t = key => translate(locale,key);
 const diagnosis=diagnosticsPanel($("diagnosis"),send,()=>locale,t);
-let saved = {}, draft = {}, devices = [], selected = "general", cabinet;
+let bindings = [], saved = {}, draft = {}, devices = [], selected = "general", cabinet;
 let file = "", overrides = "", conversion = false, busy = false, ready = false;
 let noticeKey = "", detail = "", lastDirty = false;
 let instrument = localStorage.getItem("studio.instrument") === "guitar" ? "guitar":"drum";
@@ -62,12 +62,12 @@ const settingsActions = {
   reload() { if (!changed() || confirm(t("discard"))) send("reload"); }
 };
 function renderPanel() {
-  renderSettings({selected, draft, devices, overrides, conversion}, t, settingsActions);
+  renderSettings({selected, bindings, draft, devices, overrides, conversion}, t, settingsActions);
 }
 function openPanel(role){
   if(!ready||busy)return;
   selected=role;renderPanel();paint();$("sheet").scrollTop=0;
-  (role==="general"?$("panel-title"):$("close")).focus({preventScroll:true});
+  ($("tab-"+role)||$("close")).focus({preventScroll:true});
 }
 function closePanel(){
   const previous=selected;
@@ -83,12 +83,12 @@ bridge.addEventListener("message",({data})=>{
   if(diagnosis.receive(data))return;
   busy=false;detail="";
   if(data.type==="state"){
-    ready=true;saved=data.fields;draft={...saved};devices=data.monitors;file=data.path;overrides=data.overrides;conversion=data.convert;
+    ready=true;bindings=data.bindings;saved=data.fields;draft={...saved};devices=data.monitors;file=data.path;overrides=data.overrides;conversion=data.convert;
     noticeKey=data.saved?"saved":"";renderPanel();paint();
   }else if(data.type==="monitors"){devices=data.monitors;renderPanel();}
   else if(data.type==="invalid"){
     const parts=data.field.split(".");
-    openPanel(parts[0]==="output"?parts[1]:["width","height","refresh","animationtiming","notesmoothing"].includes(parts[1])?"main":"general");
+    openPanel(parts[0]==="display" && (parts[1].startsWith("key") || parts[1]==="premiumexit")?"keyboard":parts[0]==="output"?parts[1]:["width","height","refresh","animationtiming","notesmoothing"].includes(parts[1])?"main":"general");
     const control=$(data.field);if(control){const box=control.closest("details");if(box)box.open=true;control.focus();}
     noticeKey=data.detail.includes("separate monitor")?"exclusiveError":data.detail.includes("dimensions")?"pairError":"invalid";
     detail=locale==="en"?data.detail:(control?.closest("label")?.firstChild?.textContent||data.field);
@@ -96,7 +96,8 @@ bridge.addEventListener("message",({data})=>{
   status();
 });
 const updateLeaders = createCabinetLabels(roles, openPanel);
-function drawLeaders() { updateLeaders(cabinet, selected); }
+function drawLeaders() { updateLeaders(cabinet, selected==="keyboard"?"general":selected); }
+for(const role of ["general","keyboard"])$("tab-"+role).onclick=()=>openPanel(role);
 $("close").onclick=closePanel;
 $("save").onclick=()=>save("save");$("reset").onclick=()=>{if(selected!=="general")closePanel();cabinet?.reset();};
 $("instrument").onchange=e=>{instrument=e.target.value;localStorage.setItem("studio.instrument",instrument);cabinet?.setInstrument(instrument);paint();};

@@ -110,6 +110,14 @@ backs up existing files when saving changes, and never launches or restarts the
 game or changes Windows display settings. See
 [docs/config-gui.md](docs/config-gui.md) for the controls and limitations.
 
+### Single-monitor keyboard preview
+
+In **Key bindings**, enable keyboard navigation, choose keys or two-key
+combinations, save and restart. Double-tap pink at song selection for native
+settings. Use blue and yellow to change tabs. See the
+[keyboard guide](docs/keyboard-navigation.md) for setup, controls and
+tested scenes. This feature is disabled by default.
+
 ## INI settings
 
 The packaged `gd-arena-fix.ini` beside the DLL has a `[display]` section for
@@ -147,6 +155,8 @@ Diagnostics=0
 | `DisableSideCompositing` | `0` | Compatibility key for older DLLs. Disabling a side output skips that side's compositing. |
 | `AnimationTiming` | `2` | Above 60 Hz: `0` leaves the game's original animation speed unchanged; `1` corrects supported animation and sprite-effect speed; `2` also smooths supported movement and fades. Sprite artwork retains its original frame count. |
 | `NoteSmoothing` | `1` | `0` draws directly from the reported song position. `1` smooths GuitarFreaks and DrumMania note movement above 60 Hz while following song time. Audio playback and hit judgment are unchanged. |
+| `FastStartup` | `0` | Advance ready startup tasks together, prepare cached glyphs during device setup and overlap the session countdown with loading on standalone machines. See [startup timings and scope](docs/startup-profile.md). |
+| `FastLogin` | `0` | Set to `1` to shorten the post-entry caution. Card, network and payment checks are unchanged. |
 | `Diagnostics` | `0` | `1` enables extra note/selection logging and **Ctrl+Shift+F8** screenshots while the game is focused. Captures are saved beside the DLL and may briefly pause rendering. Leave at `0` for normal play. |
 
 Keys absent from an existing file keep the runtime fallbacks: 1920×1080,

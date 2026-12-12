@@ -22,6 +22,7 @@ label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
 label select, label input[type=number] { width: 100%; min-width: 0; height: 34px; font-weight: 400; }
 .check { display: flex; align-items: center; gap: 8px; min-height: 26px; }
 .check input { margin: 0; accent-color: #196b54; width: 17px; height: 17px; }
+.startup-options { display: flex; flex-wrap: wrap; gap: 2px 20px; }
 #left-character-note, .grid > .output-owner { margin: -6px 0 0 25px; color: #40584d; font-size: 13px; }
 details, #save-panel, .actions { margin-top: 16px; border-top: 1px solid #d2dcd6; }
 .game-rendering { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #d2dcd6; }
@@ -74,7 +75,10 @@ button:disabled, select:disabled { cursor: default; }
   details[data-group="geometry"] .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; }
   details[data-group="geometry"] label:not(.check) { grid-template-columns: minmax(0, 1fr) 50px; font-size: 13px; }
 }
-@media (max-height: 600px) {
+@media (max-height: 655px) {
+  #fields > .actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #fields > .actions button { padding: 2px 4px; font-size: 13px; }
+  #fields > .actions button:is(:first-child, :last-child) { grid-column: 1 / -1; }
   #sheet { padding-block: 6px; }
   #file-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #save-panel { gap: 4px; padding-top: 5px; margin-top: 4px; }
@@ -127,3 +131,14 @@ main { container-type: inline-size; }
   #pick-left, #pick-touch { top: calc(100% - 62px); }
   #reset { right: calc(50% - 17px); }
 }
+.visually-hidden { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+#studio-tabs { display:flex; width:100%; gap:4px; background:#edf3ef; border-radius:8px; padding:3px; }
+#studio-tabs button { flex:1; border:0; background:none; padding:4px; font-weight:600; }
+#studio-tabs [aria-pressed="true"] { color:#125640; background:white; box-shadow:0 1px 3px #143c2a33; }
+.binding-row { display:grid; grid-template-columns:minmax(0,1fr) 113px 28px; align-items:center; gap:5px; margin:5px 0; }
+.binding-row button { font-size:14px; padding:4px 2px; overflow-wrap:anywhere; }
+.binding-row button:last-child { border:0; background:#edf3ef; }
+.binding-row .listening { background:#d1f3e6; border-color:#27886c; }
+.binding-row [aria-invalid="true"] { border-color:#ac3816; color:#ac3816; }
+#binding-feedback { color:#9b3216; font-weight:600; }
+#binding-feedback:empty { display:none; }

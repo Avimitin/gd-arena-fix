@@ -8,7 +8,7 @@ function option(value,text) {return new Option(text,value);}
 const rates = [60,90,120,144,160,240,360].map(n=>[String(n),n+" Hz"]);
 const sizes = ["1280×720","1920×1080","2560×1440","3840×2160"];
 
-export function renderSettings({selected, draft, devices, overrides, conversion}, t, actions) {
+export function renderSettings({selected, bindings, draft, devices, overrides, conversion}, t, actions) {
   const pluginOn=draft["outputs.enabled"]==="1";
   const routed=pluginOn && draft["outputs.customrouting"]==="1";
   function ownerNote(parent){
@@ -112,21 +112,116 @@ export function renderSettings({selected, draft, devices, overrides, conversion}
     routing.setAttribute("aria-describedby",owner.id);
     select(basic,"outputs.missingmonitor","missing",choices(["disable","off"],["primary","primary"]),!routed);
     toggle(basic,"display.diagnostics","diagnostics");
+    const speed=element("div");speed.className="startup-options";basic.append(speed);
+    for(const name of ["fastStartup","fastLogin"]){
+      const input=toggle(speed,"display."+name.toLowerCase(),name);
+      input.parentElement.title=t(name+"Help");
+    }
     const buttons=element("div");buttons.className="actions";parent.append(buttons);
     for(const key of ["diagnose","inventory","identify","restore"]) action(buttons,key,actions[key]);
-    const fileActions=$("file-actions");
-    fileActions.replaceChildren();
-    for(const key of ["saveAs","reload","open"]) action(fileActions,key,actions[key]);
     if(overrides)parent.append(element("p",t("env")+" · "+overrides));
     if(conversion)parent.append(element("p",t("conversion")));
   }
+  function keyboardPanel(parent){
+    const field=key=>"display."+key;
+    toggle(parent,"display.keyboardnavigation","navigation");
+    if(!pluginOn)parent.append(element("p",t("enablePlugin")));
+    const help=element("p",t("captureHelp"));
+    const feedback=element("p");
+    feedback.id="binding-feedback";
+    feedback.setAttribute("role","status");
+    parent.append(help,feedback);
+    const rows=new Map();
+    function refresh(){
+      feedback.textContent="";
+      const assigned=[];
+      for(const [key,button] of rows){
+        const value=draft[field(key)];
+        const parts=value.toUpperCase().split("+");
+        button.textContent=parts[0]==="OFF"?t("off"):value;
+        button.removeAttribute("aria-invalid");
+        if(parts[0]==="OFF")continue;
+        const conflict=assigned.find(item=>parts.every(k=>item.parts.includes(k))||item.parts.every(k=>parts.includes(k)));
+        if(conflict){
+          button.setAttribute("aria-invalid","true");
+          rows.get(conflict.key).setAttribute("aria-invalid","true");
+          feedback.textContent=t("keyConflict")+t(conflict.key)+" / "+t(key);
+        }
+        assigned.push({key,parts});
+      }
+    }
+    function token(event){
+      if(event.ctrlKey||event.altKey||event.metaKey)return "";
+      if(/^(Key[A-Z]|Digit[0-9])$/.test(event.code))return event.code.slice(-1);
+      if(/^Arrow/.test(event.key))return event.key.slice(5);
+      if(event.key===" ")return "Space";
+      return /^(F[1-9]|F1[012]|Shift|Enter|Backspace|Home|End|PageUp|PageDown|Insert|Delete|Tab)$/.test(event.key)?event.key:"";
+    }
+    for(const [key] of bindings){
+      if(key==="premiumexit")parent.append(element("h2",t("holdKeys")));
+      const row=element("div"),label=element("label",t(key)),button=element("button"),clear=element("button","×");
+      row.className="binding-row";
+      label.htmlFor=button.id=field(key);
+      clear.title=t("clearKey")+" · "+t(key);
+      clear.setAttribute("aria-label",clear.title);
+      clear.onclick=()=>{actions.edit(button.id,"Off");refresh();};
+      rows.set(key,button);
+      let pending=null;
+      const cancel=()=>{pending=null;button.classList.remove("listening");refresh();};
+      button.onclick=()=>{
+        button.focus();
+        pending=[];
+        button.classList.add("listening");
+        button.textContent=t("captureNow");
+      };
+      button.onblur=cancel;
+      button.onkeydown=e=>{
+        if(!pending)return;
+        e.preventDefault();e.stopPropagation();
+        if(e.key==="Escape"){cancel();return;}
+        if(e.repeat)return;
+        const name=token(e);
+        if(!name||pending.length>=2||pending.includes(name)){
+          cancel();feedback.textContent=t("badKey");return;
+        }
+        pending.push(name);
+        button.textContent=pending.join(" + ");
+      };
+      button.onkeyup=e=>{
+        if(!pending||!pending.includes(token(e)))return;
+        e.preventDefault();e.stopPropagation();
+        actions.edit(button.id,pending.join("+"));cancel();
+      };
+      row.append(label,button,clear);
+      parent.append(row);
+    }
+    refresh();
+    parent.append(element("p",t("spiceNote")));
+    action(parent,"restoreKeys",()=>{
+      for(const [key,value] of bindings)actions.edit(field(key),value);
+      refresh();
+    });
+  }
+  function files(){
+    const fileActions=$("file-actions");
+    fileActions.replaceChildren();
+    for(const key of ["saveAs","reload","open"]) action(fileActions,key,actions[key]);
+  }
   const fields=$("fields"), expanded=[...fields.querySelectorAll("details[open]")].map(n=>n.dataset.group);
   fields.replaceChildren();
-  const general=selected==="general";
+  const general=selected==="general"||selected==="keyboard";
+  $("studio-tabs").hidden=!general;
+  $("panel-title").classList.toggle("visually-hidden",general);
+  for(const role of ["general","keyboard"]){
+    const button=$("tab-"+role);
+    button.textContent=t(role);
+    button.setAttribute("aria-pressed",String(role===selected));
+  }
+  if(general)files();
   $("close").hidden=general;
   $("save-panel").hidden=!general;
   document.body.classList.toggle("editing",!general);
   $("sheet").querySelector("h1").textContent=t(selected);
-  if(selected==="general")generalPanel(fields);else routePanel(fields);
+  if(selected==="keyboard")keyboardPanel(fields);else if(selected==="general")generalPanel(fields);else routePanel(fields);
   for(const box of fields.querySelectorAll("details"))box.open=expanded.includes(box.dataset.group);
 }

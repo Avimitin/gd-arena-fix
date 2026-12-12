@@ -7,6 +7,8 @@
 #include "timers.h"
 #include "scene_timing.h"
 #include "routing.h"
+#include "navigation.h"
+#include "startup.h"
 #include "../third_party/minhook/include/MinHook.h"
 #include <intrin.h>
 #include <algorithm>
@@ -86,6 +88,10 @@ static int64_t __fastcall capture_cursor(int channel) {
 
 static int64_t __fastcall present() {
     const double begin = seconds();
+    if (config.fast_login)
+        navigation::update_login();
+    if (config.keyboard_navigation)
+        navigation::update();
     const bool routed = routing::suppress_legacy_compose();
     bool output_ready = false;
     if (routed) {
@@ -295,8 +301,13 @@ void install_timing_and_present() {
     const auto timers = timing ? timer_hooks() : std::vector<DiagnosticHook>{};
     for (const auto& hook : timers)
         require_bytes(hook.address, hook.signature);
-    const auto scenes = timing ? scene_timing_hooks() : std::vector<DiagnosticHook>{};
+    auto scenes = timing ? scene_timing_hooks() : std::vector<DiagnosticHook>{};
+    auto scene_patches = timing ? scene_timing_patches() : std::vector<const target::Patch*>{};
     auto inline_hooks = timing ? scene_inline_hooks() : std::vector<InlineHook>{};
+    if (config.fast_startup) {
+        config.fast_startup = startup::configure(profile, scenes, inline_hooks, scene_patches);
+        log(config.fast_startup ? "Fast startup enabled" : "Fast startup unavailable: startup signatures differ");
+    }
     if (timing && (config.note_smoothing || config.diagnostics)) {
         const auto note_hooks = note_inline_hooks();
         inline_hooks.insert(inline_hooks.end(), note_hooks.begin(), note_hooks.end());
@@ -311,7 +322,6 @@ void install_timing_and_present() {
         throw std::runtime_error("DM note clock reader does not reference the profiled raw source");
     for (const auto& hook : scenes)
         require_bytes(hook.address, hook.signature);
-    const auto scene_patches = timing ? scene_timing_patches() : std::vector<const target::Patch*>{};
     for (const auto* patch : scene_patches)
         require_bytes(patch->address, patch->before.copy());
     const auto animations = timing && config.animation_timing ? animation_hooks() : std::vector<DiagnosticHook>{};
@@ -330,7 +340,8 @@ void install_timing_and_present() {
     // Validate the complete transaction, including function detours. Two
     // individually valid signatures must never authorize overlapping writes.
     std::vector<PatchRange> ranges{{profile.present.address, profile.present.signature.length}};
-    for (const auto* group : {&diagnostics, &timers, &scenes, &animations})
+    const std::vector<DiagnosticHook>* groups[] = {&diagnostics, &timers, &scenes, &animations};
+    for (const auto* group : groups)
         for (const auto& hook : *group)
             ranges.push_back({hook.address, hook.signature.size()});
     for (const auto& hook : inline_hooks)

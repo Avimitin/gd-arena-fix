@@ -1,4 +1,5 @@
 #include "model.h"
+#include "../key_bindings.h"
 #include <algorithm>
 #include <atomic>
 #include <limits>
@@ -299,6 +300,11 @@ void Model::parse() {
                               {L"DisableLive2D", L"1"},
                               {L"DisableSideCompositing", L"1"}})
         add(L"display", key, value);
+    add(L"display", L"KeyboardNavigation", L"0");
+    add(L"display", L"FastLogin", L"0");
+    add(L"display", L"FastStartup", L"0");
+    for(auto spec:gd::navigation::bindings)
+        add(L"display",spec.name,spec.fallback);
     add(L"outputs", L"Enabled", L"0");
     add(L"outputs", L"CustomRouting", L"1");
     add(L"outputs", L"MissingMonitor", L"disable");
@@ -425,6 +431,25 @@ std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
     integer(L"display.animationtiming", 0, 2);
     for (auto key : {L"notesmoothing", L"diagnostics"})
         boolean(L"display." + std::wstring(key));
+    boolean(L"display.keyboardnavigation");
+    boolean(L"display.fastlogin");
+    boolean(L"display.faststartup");
+    if (on(L"display.keyboardnavigation")) {
+        std::vector<std::pair<std::wstring, gd::navigation::Binding>> assigned;
+        for (auto spec : gd::navigation::bindings) {
+            const auto id = L"display." + lower(spec.name);
+            const auto value = get(id);
+            if (lower(value) == L"off")
+                continue;
+            auto binding = gd::navigation::parse_binding(value);
+            if (!binding.first)
+                issue(id, L"Use one supported key, two different keys joined with +, or Off.");
+            for (const auto& [other, previous] : assigned)
+                if (binding.conflicts(previous))
+                    issue(id, L"This binding conflicts with " + other + L".");
+            assigned.emplace_back(spec.name, binding);
+        }
+    }
     boolean(L"outputs.enabled");
     boolean(L"outputs.customrouting", on(L"outputs.enabled"));
     if (!on(L"outputs.customrouting"))
