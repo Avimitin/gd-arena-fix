@@ -46,6 +46,10 @@ class Stream {
     bool failed() const;
 };
 void update();
-IDirect3DBaseTexture9* substitute(IDirect3DDevice9* device, IDirect3DBaseTexture9* original);
+inline bool main_region(const RECT* rect) {
+    return rect && rect->left == 691 && rect->top == 0 && rect->right == 2611 && rect->bottom == 1080;
+}
+IDirect3DTexture9* replacement(IDirect3DDevice9* device);
+IDirect3DBaseTexture9* substitute(IDirect3DBaseTexture9* original);
 void reset();
 } // namespace gd::backgrounds

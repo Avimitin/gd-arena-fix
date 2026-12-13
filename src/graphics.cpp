@@ -38,6 +38,7 @@ IDirect3DDevice9* characters::device() {
 }
 static IDirect3DSurface9* canvas = nullptr;
 static bool canvas_bound = false;
+static bool movie_canvas_bound = false;
 static bool canvas_is_backbuffer = false;
 static thread_local std::vector<uint8_t> native_up_vertices;
 static thread_local std::vector<D3DRECT> native_clear_rects;
@@ -119,6 +120,7 @@ void release_canvas() {
     overlay_chain.Reset();
     native_main_chain.Reset();
     canvas_bound = false;
+    movie_canvas_bound = false;
     canvas_is_backbuffer = false;
     if (canvas) {
         canvas->Release();
@@ -355,17 +357,40 @@ bool save_surface_bmp(IDirect3DDevice9Ex* owner, IDirect3DSurface9* surface, con
 using SetTexture = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, DWORD, IDirect3DBaseTexture9*);
 static HRESULT STDMETHODCALLTYPE set_texture(IDirect3DDevice9Ex* object, DWORD stage, IDirect3DBaseTexture9* texture) {
     auto original = reinterpret_cast<SetTexture>(original_method(object, 65));
-    if (object == device && !internal_call && !stage && texture &&
-        texture == *static_cast<IDirect3DBaseTexture9**>(at(target::get().movie_texture)))
-        texture = backgrounds::substitute(object, texture);
+    // Replace the song or score artwork drawn over the main background.
+    // Leave the shared canvas intact for both side screens.
+    if (object == device && !internal_call && !movie_canvas_bound && !stage && texture)
+        texture = backgrounds::substitute(texture);
     return original(object, stage, texture);
+}
+using StretchRect = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, IDirect3DSurface9*, const RECT*,
+                                                IDirect3DSurface9*, const RECT*, D3DTEXTUREFILTERTYPE);
+static HRESULT STDMETHODCALLTYPE stretch_rect(IDirect3DDevice9Ex* object, IDirect3DSurface9* source, const RECT* src,
+                                               IDirect3DSurface9* dest, const RECT* dst, D3DTEXTUREFILTERTYPE filter) {
+    auto original = reinterpret_cast<StretchRect>(original_method(object, 34));
+    // System and arena movies converge here, before the lanes and result UI.
+    if (object == device && !internal_call && backgrounds::main_region(src) &&
+        source == *static_cast<IDirect3DSurface9**>(at(target::get().movie_canvas))) {
+        if (auto custom = backgrounds::replacement(object)) {
+            Microsoft::WRL::ComPtr<IDirect3DSurface9> surface;
+            if (SUCCEEDED(custom->GetSurfaceLevel(0, &surface)) &&
+                SUCCEEDED(original(object, surface.Get(), nullptr, dest, dst, filter)))
+                return D3D_OK;
+            static std::atomic_flag warned{};
+            if (!warned.test_and_set())
+                log("Background: main movie copy failed, keeping original");
+        }
+    }
+    return original(object, source, src, dest, dst, filter);
 }
 static HRESULT STDMETHODCALLTYPE set_render_target(IDirect3DDevice9Ex* object, DWORD index,
                                                    IDirect3DSurface9* surface) {
     auto original = reinterpret_cast<SetRenderTarget>(original_method(object, 37));
     const HRESULT hr = original(object, index, surface);
-    if (object == device && index == 0 && SUCCEEDED(hr))
+    if (object == device && index == 0 && SUCCEEDED(hr)) {
         canvas_bound = surface == canvas;
+        movie_canvas_bound = surface && surface == *static_cast<IDirect3DSurface9**>(at(target::get().movie_canvas));
+    }
     return hr;
 }
 static HRESULT STDMETHODCALLTYPE set_viewport(IDirect3DDevice9Ex* object, const D3DVIEWPORT9* viewport) {
@@ -762,8 +787,10 @@ static HRESULT STDMETHODCALLTYPE create_device(IDirect3D9Ex* object, UINT adapte
     hook_method(device, 134, 16, reinterpret_cast<void*>(reset));
     hook_method(device, 134, 132, reinterpret_cast<void*>(reset_ex));
     hook_method(device, 134, 37, reinterpret_cast<void*>(set_render_target));
-    if (config.backgrounds.enabled())
+    if (config.backgrounds.enabled()) {
+        hook_method(device, 134, 34, reinterpret_cast<void*>(stretch_rect));
         hook_method(device, 134, 65, reinterpret_cast<void*>(set_texture));
+    }
     hook_method(device, 134, 43, reinterpret_cast<void*>(clear));
     hook_method(device, 134, 47, reinterpret_cast<void*>(set_viewport));
     hook_method(device, 134, 48, reinterpret_cast<void*>(get_viewport));

@@ -347,32 +347,49 @@ struct Navigator {
 
 // The native PIN poll uses a cabinet scan code, independent of the shuffled
 // on-screen buttons. Prefer a real keypad event and only supply a PC fallback
-// on release for keys the cabinet did not report. No PIN buffer is needed.
+// on release for keys the cabinet did not report. Overlapping presses must
+// be delivered in press order even if the second key is released first.
 struct Numpad {
-    unsigned down = 0, pending = 0;
+    struct Press {
+        unsigned digit;
+        bool released;
+    };
+    Press pending[10]{};
+    unsigned down = 0, count = 0;
     int page = 0;
+    void consume(unsigned index) {
+        for (unsigned i = index + 1; i < count; ++i)
+            pending[i - 1] = pending[i];
+        pending[--count] = {};
+    }
     int poll(int panel, unsigned held, int native) {
         constexpr int scan[]{0, 1, 5, 9, 2, 6, 10, 3, 7, 11};
         if (page != panel || !panel) {
+            *this = {};
             page = panel;
             down = held;
-            pending = 0;
             return native;
         }
-        pending |= held & ~down;
+        for (unsigned i = 0; i < count; ++i)
+            if (!(held & (1u << pending[i].digit)))
+                pending[i].released = true;
+        for (unsigned i = 0; i < 10 && count < std::size(pending); ++i)
+            if ((held & ~down) & (1u << i))
+                pending[count++] = {i, false};
         down = held;
         if (native >= 0) {
-            for (unsigned i = 0; i < 10; ++i)
-                if (scan[i] == native)
-                    pending &= ~(1u << i);
+            for (unsigned i = 0; i < count; ++i)
+                if (scan[pending[i].digit] == native) {
+                    consume(i);
+                    break;
+                }
             return native;
         }
-        for (unsigned i = 0; i < 10; ++i)
-            if ((pending & ~held) & (1u << i)) {
-                pending &= ~(1u << i);
-                return scan[i];
-            }
-        return native;
+        if (!count || !pending[0].released)
+            return native;
+        const int code = scan[pending[0].digit];
+        consume(0);
+        return code;
     }
 };
 ExtraHook keypad_hook();

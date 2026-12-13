@@ -1,12 +1,25 @@
 #pragma once
+#include <array>
 #include <filesystem>
 #include <string>
 #include <string_view>
 
 namespace gd::backgrounds {
+inline constexpr std::array difficulty_keys{L"GameplayBasic", L"GameplayAdvanced", L"GameplayExtreme", L"GameplayMaster",
+                                            L"GameplayRookieBasic", L"GameplayRookieAdvanced"};
 struct Paths {
     std::wstring songs, gameplay, result;
+    std::array<std::wstring, difficulty_keys.size()> overrides;
+    const std::wstring& for_chart(unsigned level, bool rookie) const {
+        if (level >= (rookie ? 2u : 4u))
+            return gameplay;
+        const auto& path = overrides[rookie ? level + 4 : level];
+        return path.empty() ? gameplay : path;
+    }
     bool enabled() const {
+        for (const auto& path : overrides)
+            if (!path.empty())
+                return true;
         return !songs.empty() || !gameplay.empty() || !result.empty();
     }
 };

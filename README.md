@@ -85,8 +85,9 @@ To investigate refresh rate or output FPS, play a song and open **Settings → D
 
 Click a screen on the cabinet or its **Enabled / Disabled** label to zoom in
 and edit that output. The line from each label points to its screen, including
-outputs that are currently off. Close the panel or press **Esc** to return to
-Settings, then **Save** and restart the game.
+outputs that are currently off. Use the arrows beside the output name to
+switch screens or press **Esc** to return to Settings. You can **Save** from
+any pane. Restart the game to apply changes.
 
 | DrumMania · all four outputs enabled | GuitarFreaks · Touch disabled |
 | --- | --- |
@@ -106,8 +107,9 @@ saving changes. **Save** alone leaves the game closed. See
 ### Custom backgrounds
 
 Under **Settings → Backgrounds**, choose a local image or video independently
-for song selection, gameplay and score results. Clear a row to restore the
-game background. Save and restart to apply. Use PNG, JPEG or H.264 MP4 for
+for song selection, gameplay and score results. Use **All charts** for the
+gameplay default. Each difficulty can override it, including both Rookie
+charts. Save and restart to apply. Use PNG, JPEG or H.264 MP4 for
 the widest compatibility. See [formats and framing](docs/config-gui.md#backgrounds).
 
 ### Single-monitor keyboard preview
@@ -138,7 +140,7 @@ and both legacy side disables off, with the optional side Live2D characters on.
 Routing is on with the main output on the primary display and the side/touch
 outputs off. Restart the game after changing a setting.
 
-The editor's *Restore game rendering defaults* action restores stock 60 Hz timing and preserves your output layout. The main render resolution is also
+The editor's *Restore Rendering Defaults* action restores stock 60 Hz timing and preserves your output layout. The main render resolution is also
 independent of the destination: the default main output scales the 4K image to
 the primary monitor it presents on, and choosing 1080p or 1440p is an
 intentional reduction of GPU work, not a requirement for a smaller screen.

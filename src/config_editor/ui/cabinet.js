@@ -558,7 +558,7 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
     const began = performance.now();
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     function step(time) {
-      const t = reduced ? 1 : THREE.MathUtils.clamp((time - began) / 480, 0, 1);
+      const t = reduced ? 1 : THREE.MathUtils.clamp((time - began) / 240, 0, 1);
       const ease = t * t * (3 - 2 * t);
       target.lerpVectors(start.target, endTarget, ease);
       yaw = THREE.MathUtils.lerp(start.yaw, endYaw, ease);
@@ -586,7 +586,7 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
         material.needsUpdate = true;
       }
       material.color.setHex(spiceManaged ? 0xe1e7e6 : name ? 0xffffff : 0x888888);
-      outlines[role].material.color.setHex(focus ? 0x38e5b3 : 0x75817e);
+      outlines[role].material.color.setHex(focus ? 0x0a64ff : 0x75818c);
     }
     render();
   }
@@ -600,6 +600,19 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
     return ray.intersectObject(root, true)[0]?.object.userData.role || null;
   }
   let drag = null;
+  canvas.addEventListener('keydown', event => {
+    if (selectedRole || event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = {ArrowLeft:[-0.08,0], ArrowRight:[0.08,0], ArrowUp:[0,0.04], ArrowDown:[0,-0.04]}[event.key];
+    if (!step) return;
+    event.preventDefault();
+    cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    target.copy(overviewTarget);
+    framing = 0;
+    yaw = THREE.MathUtils.clamp(yaw + step[0], -maxYaw, maxYaw);
+    elevation = THREE.MathUtils.clamp(elevation + step[1], 0.02, 0.38);
+    updateCamera();
+  });
   canvas.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0) return;
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, yaw, elevation, moved: false };
@@ -622,14 +635,14 @@ export function mountCabinet(container, { onSelect, onViewChange }) {
     } else {
       const role = roleAt(event);
       if (role !== hovered) { hovered = role; paint(); }
-      canvas.style.cursor = role ? 'pointer' : 'grab';
+      canvas.style.cursor = role || selectedRole ? 'default' : 'grab';
     }
   });
   canvas.addEventListener('pointerup', event => {
     if (!drag || event.pointerId !== drag.id) return;
     const role = !drag.moved && roleAt(event);
     drag = null;
-    canvas.style.cursor = role ? 'pointer' : 'grab';
+    canvas.style.cursor = role || selectedRole ? 'default' : 'grab';
     if (role) onSelect(role);
   });
   canvas.addEventListener('lostpointercapture', () => { drag = null; });

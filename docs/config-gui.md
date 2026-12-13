@@ -4,11 +4,11 @@ Open `gd-arena-config.exe` beside the INI, or run `gd-arena-config.exe --config 
 
 Settings opens on the right. Choose DrumMania or GuitarFreaks. Each screen has a clickable label showing **Enabled** or **Disabled** in the current draft. Lines track the screens as you rotate the cabinet. Click a screen or its label to zoom in and open that output's settings. Disabled outputs can be selected too.
 
-Close the output settings or press Escape to return to the overview, destination INI path and Save button. Keyboard focus returns to the output's label. Use Tab and Enter to select another screen. The four labels also work when 3D rendering is unavailable. The language selector supports English, 简体中文 and 繁體中文. Language and cabinet preferences are stored in the editor's local profile.
+Use the arrows beside the output name to move between screens. Click **Settings** or press **Esc** to return to the overview. Keyboard focus returns to the output's label. Use **Tab** and **Enter** to select another screen, or focus the cabinet and use the arrow keys to rotate it. The four labels also work when 3D rendering is unavailable. The editor remembers your cabinet and language choices (English, 简体中文 or 繁體中文).
 
 **Enable plugin** controls the DLL. **Custom output routing** chooses who manages the screens. With both enabled, GD Arena Fix uses the saved assignments with `-gdalayout 4`. Turn off custom routing to let Spice2x manage output while the plugin applies game rendering and timing settings. Use `-gdalayout 1` for the single-monitor touch overlay. Settings shows the selected owner immediately. Save and restart the game to apply it. Switching owners preserves the saved layout.
 
-**Identify displays** labels connected monitors. Changing the cabinet model switches the preview for the same INI.
+**Displays** lists the connected monitors. Click **Identify Displays** to see their names on the physical screens, or **Refresh Displays** after connecting a monitor. Changing the cabinet model switches the preview for the same INI.
 
 Each output has its own enablement, monitor, presentation mode, image fit and geometry. Two zero dimensions mean full monitor. Exclusive fullscreen requires zero offsets and its own monitor. Side screens have independent Live2D switches. Disabled outputs appear grey in the custom layout preview.
 
@@ -16,22 +16,32 @@ New configurations use 120 Hz game rendering with interpolated movement and smoo
 
 Select the center monitor to see **Game rendering** at the top of the panel. Game resolution, refresh, animation timing and note smoothing are always visible above the output routing controls. Game refresh and exclusive output refresh offer **60, 90, 120, 144, 160, 240 and 360 Hz**. **Use desktop refresh rate** stores `0` for an output. Borderless presentation follows the desktop. An existing non-preset rate is displayed as a read-only current value until replaced. The monitor and game must support the selected mode.
 
-Changes preview immediately. **Save** or Ctrl+S validates the settings and writes the INI. Closing a sheet keeps pending edits. Closing the application or reloading the file prompts before discarding them. Settings also includes Save as, Reload, Open INI in Notepad, diagnostics, missing-monitor policy and Restore game rendering defaults. Restart the game after saving.
+Changes preview immediately and stay in the draft when you switch panes. Use **Ctrl+Z** to undo and **Ctrl+Y** to redo before saving. The bottom bar shows the current INI and keeps **Save** (**Ctrl+S**), **Save As…** (**Ctrl+Shift+S**), **Reload File** and **Open in Notepad** available in every pane. Saving validates the settings and clears the undo history. Closing the application or reloading the file prompts before discarding edits. Restart the game after saving.
 
 ### Backgrounds
 
 In **Settings → Backgrounds**, browse for a file or paste its full path.
-Choose each scene separately. The curved arrow clears one row. Enable the
-plugin, save and restart the game. You can also edit the INI directly.
+Choose **All charts** for the shared gameplay background. Select a difficulty
+in the same dropdown to give it its own file. A dot marks each configured
+entry. The curved arrow clears just that entry. Clearing a difficulty restores
+the shared file. Clearing **All charts** keeps any difficulty overrides.
+For two guitar players sharing one screen, P1 chooses the background. A solo
+P2 uses P2's chart. Enable the plugin, save and restart the game.
 
 ```ini
 [backgrounds]
 SongSelect=D:\Backgrounds\library.jpg
 Gameplay=D:\Backgrounds\stage.mp4
+GameplayBasic=
+GameplayAdvanced=
+GameplayExtreme=D:\Backgrounds\extreme.mp4
+GameplayMaster=
+GameplayRookieBasic=
+GameplayRookieAdvanced=
 ScoreResult=D:\Backgrounds\results.png
 ```
 
-Blank entries use the game artwork. Files stay in place. If a file becomes
+Without an override or shared file the game uses its own artwork. Files stay in place. If a file becomes
 unavailable or Windows cannot decode it, the game keeps its own background
 and the plugin logs the failure. The game still draws its own notes, lanes,
 menus and score graphics. The preview in Characters uses its sample scene.
@@ -40,15 +50,17 @@ menus and score graphics. The preview in Characters uses its sample scene.
   Windows Imaging Component.
 - **Videos** use Windows Media Foundation for MP4, M4V, MOV, WMV, AVI, MKV
   and WebM. Playback starts on scene entry and loops silently. Game audio
-  is unchanged. Codec availability varies, particularly for WebM and WebP.
+  is unchanged. Codec availability varies, particularly for AV1 in MP4,
+  WebM and WebP. If an MP4 fails to play, try an H.264 copy.
 - **Framing** uses a centered 16:9 crop at up to 1920 × 1080. For smooth
   playback try a 720p or 1080p H.264 MP4 at 30 fps. The game continues
   processing its own movie while the plugin decodes the replacement.
 
 ### Start Game
 
-Choose **GuitarFreaks** or **DrumMania** in the header, then click **Start
-Game**. With pending changes, **Save & Start** validates and saves the draft
+Choose **GuitarFreaks** or **DrumMania** in the toolbar. **Launch Options**
+shows whether the game uses **Single screen** or **Custom outputs**. Click the green
+**Start Game** button at the upper left. With pending changes, **Save & Start** validates and saves the draft
 first. **Save** by itself only writes the configuration. The editor minimizes
 when Spice starts. Closing it leaves the game running.
 
@@ -67,7 +79,7 @@ files before starting. All three XML paths are relative to `contents/prop`.
 | Plugin on, custom routing off | Single Spice window with touch overlay | `-gdalayout 1 -k gd-arena-fix.dll` |
 | Plugin off | Single Spice window, plugin omitted | `-gdalayout 1` |
 
-**Launch options** shows the base command. The launcher passes
+**Launch Options** shows the base command. The launcher passes
 `-cmdoverride` so the supplied options take priority over conflicting
 SpiceCfg values. SpiceCfg still supplies other settings and can contribute
 additional DLL hooks. Remove redundant hooks there. If you use a script

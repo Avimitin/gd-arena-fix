@@ -41,6 +41,8 @@ inline Config read_config(const wchar_t* path) {
     };
     background(L"SongSelect", result.backgrounds.songs);
     background(L"Gameplay", result.backgrounds.gameplay);
+    for (size_t i = 0; i < backgrounds::difficulty_keys.size(); ++i)
+        background(backgrounds::difficulty_keys[i], result.backgrounds.overrides[i]);
     background(L"ScoreResult", result.backgrounds.result);
     for (size_t i = 0; i < result.characters.size(); ++i) {
         const auto n = GetPrivateProfileStringW(L"characters", characters::names[i], L"", file.data(),

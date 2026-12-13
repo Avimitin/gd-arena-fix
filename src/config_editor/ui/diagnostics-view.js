@@ -10,7 +10,7 @@ export function createDiagnosticsView(dialog, actions) {
   return {
     open(title, closeLabel, text) {
       get("diagnosis-title").textContent = title;
-      close.setAttribute("aria-label", closeLabel);
+      close.textContent = closeLabel;
       choose.textContent = text("choose");
       rerun.textContent = text("rerun");
       copy.textContent = text("copy");
@@ -26,7 +26,7 @@ export function createDiagnosticsView(dialog, actions) {
         node.textContent = value;
         return node;
       }));
-      dialog.scrollTop = 0;
+      body.scrollTop = 0;
     },
     copyLabel(value) { copy.textContent = value; },
     selectReport() {

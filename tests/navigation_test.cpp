@@ -216,6 +216,19 @@ int main() {
     CHECK(pad.poll(6, 4, -1) == -1 && pad.poll(8, 0, -1) == -1);
     CHECK(pad.poll(8, 4, -1) == -1 && pad.poll(8, 0, -1) == 5);
     CHECK(pad.poll(0, 4, -1) == -1 && pad.poll(0, 0, -1) == -1);
+    for (int page : {6, 8}) {
+        CHECK(pad.poll(page, 0, -1) == -1);
+        // Press 9 then 2, release 2 first and press it again before 9 is up.
+        CHECK(pad.poll(page, 512, -1) == -1 && pad.poll(page, 516, -1) == -1);
+        CHECK(pad.poll(page, 512, -1) == -1 && pad.poll(page, 516, -1) == -1);
+        CHECK(pad.poll(page, 0, -1) == codes[9]);
+        CHECK(pad.poll(page, 0, -1) == codes[2]);
+        CHECK(pad.poll(page, 0, -1) == codes[2]);
+        CHECK(pad.poll(page, 0, -1) == -1);
+        // A cabinet event for the first press must not drop the next one.
+        CHECK(pad.poll(page, 512, -1) == -1 && pad.poll(page, 516, codes[9]) == codes[9]);
+        CHECK(pad.poll(page, 0, -1) == codes[2] && pad.poll(page, 0, -1) == -1);
+    }
     {
         namespace l = gd::target::layout::login;
         const auto& p = gd::target::delta;

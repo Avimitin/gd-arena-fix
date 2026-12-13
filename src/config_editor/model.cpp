@@ -309,6 +309,8 @@ void Model::parse() {
     add(L"launcher", L"ExtraFlags", L"");
     add(L"backgrounds", L"SongSelect", L"");
     add(L"backgrounds", L"Gameplay", L"");
+    for (auto key : gd::backgrounds::difficulty_keys)
+        add(L"backgrounds", key, L"");
     add(L"backgrounds", L"ScoreResult", L"");
     add(L"characters", L"AutoFit", L"1");
     for (auto name : gd::characters::names) {
@@ -412,8 +414,8 @@ void Model::restore_rendering() {
 }
 std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
     std::vector<Issue> result;
-    for (auto id : {L"backgrounds.songselect", L"backgrounds.gameplay", L"backgrounds.scoreresult"}) {
-        if (!fields.at(id).changed() || get(id).empty())
+    for (const auto& [id, field] : fields) {
+        if (!id.starts_with(L"backgrounds.") || !field.changed() || get(id).empty())
             continue;
         std::error_code error;
         if (gd::backgrounds::kind(get(id)) == gd::backgrounds::Kind::Invalid ||

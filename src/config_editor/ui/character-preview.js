@@ -3,7 +3,7 @@ const names=["Rio","Kyoka","Gen"];
 const key=name=>"characters."+name.toLowerCase();
 const limits={scale:[25,300,100,"modelScale"],x:[-100,100,0,"modelX"],y:[-100,100,0,"modelY"]};
 
-export function characterPreview(send,edit,t) {
+export function characterPreview(send,edit,t,editGroup) {
   const root=$("portrait"), image=$("portrait-image"), frame=$("frame"), note=$("portrait-note");
   let slot="", fields={}, timer, sequence=0, source=null, state="portraitEmpty", drag;
   const identity={scale:1,x:0,y:0};
@@ -19,10 +19,10 @@ export function characterPreview(send,edit,t) {
     const [min,max,initial]=limits[axis], v=Number(fields[slot+axis]);
     return Number.isInteger(v)&&v>=min&&v<=max?v:initial;
   }
-  function set(axis,v){
+  function set(axis,v,gesture){
     const [min,max]=limits[axis];
     const next=String(Math.max(min,Math.min(max,Math.round(v))));
-    if(next!==fields[slot+axis])edit(slot+axis,next);
+    if(next!==fields[slot+axis])edit(slot+axis,next,gesture);
   }
   for(const [axis,[min,max]] of Object.entries(limits)){
     const label=document.createElement("label"), title=document.createElement("span");
@@ -68,7 +68,7 @@ export function characterPreview(send,edit,t) {
     });
     for(const [axis,{slider,number,title}] of Object.entries(controls)){
       const text=t(limits[axis][3]);
-      title.textContent=text;
+      title.textContent=text+":";
       number.id=slot+axis;
       for(const input of [slider,number]){
         input.setAttribute("aria-label",text+" (%)");
@@ -81,7 +81,9 @@ export function characterPreview(send,edit,t) {
     const scale=value("scale")/100;
     image.style.transform="translate("+(value("x")+base.x*scale)+"%,"+(value("y")+base.y*scale)+"%) scale("+scale*base.scale+")";
   }
-  $("placement-reset").onclick=()=>{for(const axis of Object.keys(limits))set(axis,limits[axis][2]);};
+  $("placement-reset").onclick=()=>editGroup(()=>{
+    for(const axis of Object.keys(limits))set(axis,limits[axis][2]);
+  });
   frame.onpointerdown=e=>{
     if(state||e.button!==0)return;
     frame.setPointerCapture(e.pointerId);
@@ -91,8 +93,11 @@ export function characterPreview(send,edit,t) {
   frame.onpointermove=e=>{
     if(drag?.id!==e.pointerId)return;
     const rect=frame.getBoundingClientRect();
-    set("x",drag.x+100*(e.clientX-drag.left)/rect.width);
-    set("y",drag.y+100*(e.clientY-drag.top)/rect.height);
+    const dx=e.clientX-drag.left,dy=e.clientY-drag.top;
+    if(!drag.moving&&Math.hypot(dx,dy)<3)return;
+    drag.moving=true;
+    set("x",drag.x+100*dx/rect.width,drag);
+    set("y",drag.y+100*dy/rect.height,drag);
   };
   frame.onwheel=e=>{
     if(state||e.ctrlKey||!e.deltaY)return;

@@ -73,13 +73,22 @@ async function test() {
         assert.equal(await page.locator("#scene canvas").count(),1);
         await page.locator("#language").selectOption("en");
         await page.locator("#instrument").selectOption("drum");
-        await page.locator("#start-game").click();
+        assert(await page.locator(".drum-icon").isVisible());
+        assert(await page.locator(".guitar-icon").isHidden());
+        const start=page.locator("#start-game");
+        assert.equal(await start.innerText(),"Start Game");
+        assert.equal(await page.locator(".toolbar button").first().getAttribute("id"),"start-game");
+        // Clicking the artwork itself must execute the same command as the caption.
+        await start.click({position:{x:46,y:16}});
         await page.locator("#launch-error").getByText(/spice64\.exe/).waitFor();
         assert.match(await page.locator("#launch-command").innerText(),/ea3-config-dm.xml .*app-config-jd.xml .*avs-config-jd.xml -gdalayout 1$/);
         assert(await page.locator("#launch-confirm").isDisabled());
         await page.locator("#launch-done").click();
         await page.locator("#instrument").selectOption("guitar");
+        assert(await page.locator(".guitar-icon").isVisible());
+        assert(await page.locator(".drum-icon").isHidden());
         await page.locator("#launch-options").click();
+        assert.equal(await page.locator("#launch-mode").innerText(),"GuitarFreaks · Single screen");
         await page.locator("#launch-command").getByText(/ea3-config-gf.xml .*app-config-jc.xml .*avs-config-jc.xml/).waitFor();
         const extra=page.locator('[id="launcher.extraflags"]');
         await extra.fill("-gdalayout 4");
@@ -169,14 +178,25 @@ async function test() {
         }
         assert.equal(await page.locator("#pick-main small").textContent(),"Spice2x");
         const routingSwitch=page.getByRole("checkbox",{name:"Custom output routing"});
-        assert.match(await page.locator("#launch-options").textContent(),/Single screen/);
+        assert.doesNotMatch(await page.locator(".cabinet-picker").innerText(),/Single screen/);
         assert(await routingSwitch.isDisabled());
         await page.getByLabel("Enable plugin",{exact:true}).check();
+        await page.keyboard.press("Control+z");
+        assert(!await page.getByLabel("Enable plugin",{exact:true}).isChecked());
+        await page.locator("#redo").click();
+        await page.locator("#reload").click();
+        assert(await page.locator("#discard").isVisible());
+        assert(await page.locator("#cancel").evaluate(el=>el===document.activeElement));
+        await page.keyboard.press("Escape");
+        assert(!await page.locator("#discard").isVisible());
         assert.equal(await page.locator("#pick-main small").textContent(),"Enabled");
         assert(await routingSwitch.isChecked());
-        assert.match(await page.locator("#launch-options").textContent(),/Custom outputs/);
-        assert.equal(await page.locator("#start-game").textContent(),"Save & Start");
+        assert.doesNotMatch(await page.locator(".cabinet-picker").innerText(),/Custom outputs/);
+        assert.equal(await page.locator("#launch-options").innerText(),"Launch Options");
+        assert.equal(await start.innerText(),"Save & Start");
+        assert(await start.locator("svg").isVisible());
         await page.locator("#launch-options").click();
+        assert.equal(await page.locator("#launch-mode").innerText(),"GuitarFreaks · Custom outputs");
         await page.locator("#launch-command").getByText(/-gdalayout 4 -k gd-arena-fix.dll$/).waitFor();
         await page.locator("#launch-done").click();
         const routedPreview=await page.locator("#scene canvas").screenshot();
@@ -199,6 +219,10 @@ async function test() {
         assert.equal(await page.locator("#leaders polyline[points]").count(),4);
         await page.locator("#pick-touch").click();
         assert.equal(await page.locator("#panel-title").textContent(),"Touch panel");
+        await page.locator("#next-output").click();
+        assert.equal(await page.locator("#panel-title").textContent(),"Center monitor");
+        await page.locator("#previous-output").click();
+        assert.equal(await page.locator("#panel-title").textContent(),"Touch panel");
         await page.locator("#close").click();
         assert(await page.locator("#pick-touch").evaluate(button=>button===document.activeElement));
         await page.waitForTimeout(600);
@@ -208,6 +232,10 @@ async function test() {
         await page.locator("#close").click();
         const lead=page.locator("#leaders polyline").first();
         const front=await lead.getAttribute("points");
+        await page.locator("#scene canvas").focus();
+        await page.keyboard.press("ArrowLeft");
+        assert.notEqual(await lead.getAttribute("points"),front);
+        await page.locator("#reset").click();
         const canvas=await page.locator("#scene canvas").boundingBox();
         const fromX=canvas.x+canvas.width/2, fromY=canvas.y+canvas.height/2;
         await page.mouse.move(fromX,fromY);
@@ -233,7 +261,7 @@ async function test() {
                     await page.getByLabel("Enable this output").uncheck();
                     await page.locator("#close").click();
                 }
-                await page.locator("#panel-title").focus();
+                await page.locator("#tab-general").focus();
                 await page.mouse.move(0,0);
                 await page.waitForFunction(()=>performance.getEntriesByType("resource").filter(r=>r.name.endsWith(".webp")).length>=5);
                 await page.waitForTimeout(800);
@@ -251,26 +279,37 @@ async function test() {
                 const sheet = document.getElementById("sheet");
                 const language = document.getElementById("language");
                 const issues = [];
-                if(sheet.clientWidth>368 || sheet.clientWidth>innerWidth/3)
+                const fields=document.getElementById("fields");
+                if(sheet.clientWidth>400 || sheet.clientWidth>innerWidth/3)
                     issues.push({panelWidth:sheet.clientWidth,windowWidth:innerWidth});
                 for (const locale of ["en","zh-CN","zh-TW"]) {
                     language.value = locale;
                     language.dispatchEvent(new Event("change"));
-                    for (const role of ["general","main","left","right","touch"]) {
-                        if (role !== "general") document.getElementById("pick-"+role).click();
-                        const controls=[...sheet.querySelectorAll("#fields > .grid:first-of-type > label")];
+                    const toolbar=document.querySelector(".toolbar");
+                    const play=document.querySelector("#start-game svg").getBoundingClientRect();
+                    if(toolbar.offsetHeight!==56 || play.width!==32 || play.height!==32 ||
+                       document.getElementById("start-game").offsetWidth<88)
+                        issues.push({locale,layout:"unexpected launch toolbar size"});
+                    for(const item of toolbar.querySelectorAll("select,button")){
+                        if(item.scrollWidth>item.clientWidth+1 || item.scrollHeight>item.clientHeight+1)
+                            issues.push({locale,layout:"clipped toolbar command",id:item.id});
+                    }
+                    for (const role of ["general","characters","keyboard","main","left","right","touch"]) {
+                        (document.getElementById("pick-"+role)||document.getElementById("tab-"+role)).click();
+                        const controls=[...sheet.querySelectorAll("#fields .grid > label")];
                         if(controls.some((control,i)=>i && control.offsetTop < controls[i-1].offsetTop+controls[i-1].offsetHeight-1))
                             issues.push({locale,role,layout:"overlapping setting rows"});
                         sheet.querySelectorAll("details").forEach(section => section.open = true);
-                        if (sheet.scrollHeight > sheet.clientHeight + 1 || sheet.scrollWidth > sheet.clientWidth + 1)
-                            issues.push({locale,role,needed:sheet.scrollHeight,available:sheet.clientHeight});
+                        // Only the fields scroll. Navigation and file commands stay in view.
+                        fields.scrollTop=fields.scrollHeight;
+                        const save=document.getElementById("save").getBoundingClientRect();
+                        if (sheet.scrollHeight > sheet.clientHeight+1 || sheet.scrollWidth > sheet.clientWidth+1 ||
+                            fields.scrollWidth > fields.clientWidth+1 || save.bottom>innerHeight || !save.width ||
+                            save.right>innerWidth || fields.getBoundingClientRect().bottom>save.top ||
+                            document.documentElement.scrollWidth>innerWidth)
+                            issues.push({locale,role,needed:fields.scrollWidth,available:fields.clientWidth});
                     }
                     document.getElementById("close").click();
-                    document.getElementById("tab-characters").click();
-                    if(sheet.scrollWidth>sheet.clientWidth+1)
-                        issues.push({locale,role:"characters",width:sheet.scrollWidth,available:sheet.clientWidth,
-                            overflow:[...sheet.querySelectorAll("*")].filter(n=>n.getBoundingClientRect().right>sheet.getBoundingClientRect().left+sheet.clientWidth+1).map(n=>n.id||n.className||n.tagName)});
-                    document.getElementById("tab-general").click();
                 }
                 return issues;
             });
@@ -291,8 +330,12 @@ async function test() {
         await field("display.fastlogin").check();
         await field("outputs.enabled").check();
         const background=path.join(root,"src/config_editor/ui/textures/result.png");
-        for (const scene of ["songselect","gameplay","scoreresult"]) {
+        const charts=["Basic","Advanced","Extreme","Master","RookieBasic","RookieAdvanced"];
+        const selector=page.locator("#background-difficulty");
+        for (const scene of ["songselect","gameplay","scoreresult",...charts.map(k=>"gameplay"+k.toLowerCase())]) {
+            if(scene.startsWith("gameplay"))await selector.selectOption(scene);
             const input=field("backgrounds."+scene);
+            assert(await input.isVisible());
             assert.equal(await input.inputValue(),"");
             await input.fill(background);
             const reset=input.locator("..").locator("button").last();
@@ -301,6 +344,8 @@ async function test() {
             assert(await reset.isDisabled());
             await input.fill(background);
         }
+        await selector.selectOption("gameplay");
+        assert.equal(await field("backgrounds.gameplay").inputValue(),background);
         await page.locator("#tab-characters").click();
         assert.equal(await page.locator(".model-card").count(),3);
         assert(await page.locator("#scene").isHidden());
@@ -333,6 +378,17 @@ async function test() {
         const unit=score.width/1280;
         assert(Math.abs(frame.width/unit-540)<1 && Math.abs(frame.height/unit-960)<1);
         assert(Math.abs((frame.x-score.x)/unit+10)<1 && Math.abs((frame.y-score.y)/unit+45)<1);
+        // A diagonal drag changes both axes but takes one undo.
+        const x=frame.x+frame.width/2,y=frame.y+frame.height/2;
+        await page.mouse.move(x,y);
+        await page.mouse.down();
+        await page.mouse.move(x+24,y+30,{steps:4});
+        await page.mouse.up();
+        assert(Number(await field("characters.riox").inputValue())>0);
+        assert(Number(await field("characters.rioy").inputValue())>0);
+        await page.locator("#undo").click();
+        assert.equal(await field("characters.riox").inputValue(),"0");
+        assert.equal(await field("characters.rioy").inputValue(),"0");
         await field("characters.rioscale").fill("180");
         await field("characters.riox").fill("8");
         await field("characters.rioy").fill("-12");
@@ -392,7 +448,7 @@ async function test() {
             await field(id).selectOption(rate);
         }
         await page.locator("#language").selectOption("zh-TW");
-        assert(!await page.locator("#save").isVisible());
+        assert(await page.locator("#save").isVisible());
         await page.locator("#close").click();
         assert.equal(await page.locator("#panel-title").textContent(),"設定");
         await page.locator("#save").click();
@@ -402,7 +458,8 @@ async function test() {
         assert.match(result,/KeyVolume=F8/);
         assert.match(result,/FastLogin=1/);
         assert.match(result,/FastStartup=1/);
-        for(const key of ["SongSelect","Gameplay","ScoreResult"]) assert(result.includes(key+"="+background));
+        for(const key of ["SongSelect","Gameplay","ScoreResult",...charts.map(k=>"Gameplay"+k)])
+            assert(result.includes(key+"="+background));
         assert(result.includes("Kyoka="+pmx));
         assert.match(result,/KyokaX=-20/);
         assert.match(result,/AutoFit=0/);

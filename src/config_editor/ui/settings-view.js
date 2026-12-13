@@ -1,4 +1,5 @@
 const $ = id => document.getElementById(id);
+let gameplayLevel="gameplay";
 function element(tag,text) {
   const node = document.createElement(tag);
   if(text !== undefined) node.textContent = text;
@@ -18,7 +19,7 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     return note;
   }
   function select(parent,id,key,items,disabled=false) {
-    const label=element("label",t(key)), input=element("select");
+    const label=element("label",t(key)+":"), input=element("select");
     input.id=id;input.disabled=disabled;
     const value=draft[id];
     for(const [v,name] of items)input.add(option(v,name));
@@ -27,7 +28,8 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
       current.disabled=true;input.add(current);
     }
     input.value=value;
-    input.onchange=()=>actions.edit(id,input.value);
+    input.title=input.selectedOptions[0]?.textContent||"";
+    input.onchange=()=>{input.title=input.selectedOptions[0].textContent;actions.edit(id,input.value);};
     label.append(input);parent.append(label);return input;
   }
   function choices(...pairs){return pairs.map(([value,key])=>[value,t(key)]);}
@@ -39,7 +41,7 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     return input;
   }
   function number(parent,id,key,disabled){
-    const label=element("label",t(key)),input=element("input");input.type="number";input.id=id;
+    const label=element("label",t(key)+":"),input=element("input");input.type="number";input.id=id;
     input.value=draft[id];input.disabled=disabled;input.oninput=()=>actions.edit(id,input.value);
     label.append(input);parent.append(label);
   }
@@ -49,7 +51,24 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     box.append(element("summary",t(key)));parent.append(box);return grid(box);
   }
   function action(parent,key,click){
-    const button=element("button",t(key));button.onclick=click;parent.append(button);
+    const button=element("button",t(key));button.onclick=click;button.id=key;parent.append(button);
+  }
+  function section(parent,key){
+    const node=element("section"),title=element("h2",t(key));
+    title.id=key+"-title";
+    node.setAttribute("aria-labelledby",title.id);
+    node.append(title);parent.append(node);return node;
+  }
+  function displayTools(parent){
+    const list=element("ul");
+    list.className="monitors";
+    for(const device of devices){
+      const item=element("li",device.name.replace(/^\\\\\.\\/,""));
+      item.title=device.name;list.append(item);
+    }
+    const buttons=element("div");buttons.className="actions";
+    for(const key of ["identify","inventory"])action(buttons,key,actions[key]);
+    parent.append(list,buttons);
   }
   function gameRendering(parent){
     const section=element("section"), heading=element("h2",t("rendering"));
@@ -58,7 +77,7 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     section.className="game-rendering";
     parent.append(section);section.append(heading);
     const render=grid(section);
-    const size=element("label",t("size")),input=element("select");input.id="display.width";
+    const size=element("label",t("size")+":"),input=element("select");input.id="display.width";
     for(const v of sizes)input.add(option(v,v));
     const current=draft["display.width"]+"×"+draft["display.height"];
     if(!sizes.includes(current)){const old=option(current,t("previous")+" · "+current);old.disabled=true;input.add(old);}
@@ -71,8 +90,9 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
   function routePanel(parent){
     const p="output."+selected+".", locked=!routed;
     if(selected==="main")gameRendering(parent);
-    if(locked)ownerNote(parent);
-    const basic=grid(parent);
+    const route=section(parent,"routing");
+    if(locked)ownerNote(route);
+    const basic=grid(route);
     toggle(basic,p+"enabled","enabled",locked);
     const monitorOptions=[["primary",t("primary")],...devices.map(m=>[m.id,m.name])];
     select(basic,p+"monitor","monitor",monitorOptions,locked);
@@ -81,11 +101,11 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     const exclusive=draft[p+"mode"].toLowerCase()==="exclusive";
     const automatic=draft[p+"refresh"]==="0";
     const label=element("label");label.className="check";
-    const auto=element("input");auto.type="checkbox";auto.checked=automatic;auto.disabled=locked||!exclusive;
+    const auto=element("input");auto.id="desktop-rate";auto.type="checkbox";auto.checked=automatic;auto.disabled=locked||!exclusive;
     auto.onchange=()=>actions.desktop(selected,auto.checked);
     label.append(auto,document.createTextNode(t("desktop")));basic.append(label);
     if(automatic){
-      const rateLabel=element("label",t("refresh")), rate=element("select");
+      const rateLabel=element("label",t("refresh")+":"), rate=element("select");
       rate.disabled=true;
       for(const [value,name] of rates)rate.add(option(value,name));
       rate.selectedIndex=-1;
@@ -100,8 +120,9 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
         basic.append(note);
       }
     }
-    const geom=group(parent,"geometry");
+    const geom=group(route,"geometry");
     for(const key of ["width","height","x","y"])number(geom,p+key,key,locked||(exclusive && ["x","y"].includes(key)));
+    displayTools(section(parent,"displays"));
   }
   function backgroundPanel(parent){
     const section=element("section"), heading=element("h2",t("backgrounds"));
@@ -110,45 +131,77 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     const help=element("p",t(pluginOn?"backgroundHelp":"backgroundDisabled"));
     help.id="background-help";heading.title=help.textContent;
     section.append(heading);
-    for(const key of ["songSelect","gameplay","scoreResult"]){
+    const levels=["","Basic","Advanced","Extreme","Master","Rookie Basic","Rookie Advanced"];
+    const selector=element("select");
+    selector.id="background-difficulty";
+    selector.setAttribute("aria-label",t("gameplayLevel"));
+    selector.title=t("gameplayLevel");
+    for(const level of levels){
+      const key="gameplay"+level.replace(" ","").toLowerCase();
+      selector.add(option(key,level||t("gameplayAll")));
+    }
+    selector.value=gameplayLevel;
+    selector.onchange=()=>{
+      gameplayLevel=selector.value;
+      section.querySelectorAll("[data-level]").forEach(row=>row.hidden=row.dataset.level!==gameplayLevel);
+    };
+    function rowFor(key,name,level=false){
       const id="backgrounds."+key.toLowerCase();
-      const row=element("div"),label=element("label",t(key)),input=element("input");
+      const row=element("div"),label=element("label",name+":"),input=element("input");
+      if(level){
+        row.dataset.level=key;
+        row.hidden=key!==gameplayLevel;
+        label.className="visually-hidden";
+      }
       const browse=element("button",t("browseModel")),reset=element("button","↺");
       label.htmlFor=id;
       input.id=id;input.type="text";input.spellcheck=false;input.maxLength=32766;
-      input.value=draft[id];input.placeholder=t("originalBackground");
+      input.value=draft[id];input.placeholder=t(level&&key!=="gameplay"?"inheritGameplay":"originalBackground");
       input.setAttribute("aria-describedby",help.id);
-      browse.setAttribute("aria-label",t(key)+" · "+t("browseModel"));
-      reset.title=t(key)+" · "+t("resetModel");
+      browse.setAttribute("aria-label",name+" · "+t("browseModel"));
+      reset.title=name+" · "+t("resetModel");
       reset.setAttribute("aria-label",reset.title);
       function sync(){
         reset.disabled=!input.value;
-        input.title=input.value||t("backgroundHelp");
+        input.title=input.value||input.placeholder;
+        if(level)selector.querySelector('[value="'+key+'"]').textContent=name+(input.value?" •":"");
       }
       input.oninput=()=>{sync();actions.edit(id,input.value);};
       browse.onclick=()=>actions.chooseBackground(id);
       reset.onclick=()=>{input.value="";input.oninput();input.focus();};
       sync();row.append(label,input,browse,reset);section.append(row);
     }
+    rowFor("songSelect",t("songSelect"));
+    const line=element("label",t("gameplay")+":");
+    line.className="gameplay-level";line.append(selector);section.append(line);
+    for(const item of Array.from(selector.options))rowFor(item.value,item.textContent,true);
+    rowFor("scoreResult",t("scoreResult"));
     section.append(help);parent.append(section);
   }
   function generalPanel(parent){
-    const basic=grid(parent);
+    const basic=grid(section(parent,"routing"));
     toggle(basic,"outputs.enabled","plugin");
     const routing=toggle(basic,"outputs.customrouting","customRouting",!pluginOn);
     const owner=ownerNote(basic);
     owner.id="output-owner";
     routing.setAttribute("aria-describedby",owner.id);
     select(basic,"outputs.missingmonitor","missing",choices(["disable","off"],["primary","primary"]),!routed);
-    toggle(basic,"display.diagnostics","diagnostics");
-    const speed=element("div");speed.className="startup-options";basic.append(speed);
+    const speed=section(parent,"startup");
+    speed.className="startup-options";
     for(const name of ["fastStartup","fastLogin"]){
       const input=toggle(speed,"display."+name.toLowerCase(),name);
       input.parentElement.title=t(name+"Help");
+      const help=element("p",t(name+"Help"));
+      help.id=name+"-help";
+      input.setAttribute("aria-describedby",help.id);
+      speed.append(help);
     }
     backgroundPanel(parent);
-    const buttons=element("div");buttons.className="actions";parent.append(buttons);
-    for(const key of ["diagnose","inventory","identify","restore"]) action(buttons,key,actions[key]);
+    displayTools(section(parent,"displays"));
+    const tools=section(parent,"tools");
+    toggle(tools,"display.diagnostics","diagnostics");
+    const buttons=element("div");buttons.className="actions";tools.append(buttons);
+    for(const key of ["diagnose","restore"]) action(buttons,key,actions[key]);
     if(overrides)parent.append(element("p",t("env")+" · "+overrides));
     if(conversion)parent.append(element("p",t("conversion")));
   }
@@ -253,28 +306,24 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     refresh();
     parent.append(element("p",t("spiceNote")));
     action(parent,"restoreKeys",()=>{
-      for(const [key,value] of bindings)actions.edit(field(key),value);
+      actions.editGroup(()=>{
+        for(const [key,value] of bindings)actions.edit(field(key),value);
+      });
       refresh();
     });
-  }
-  function files(){
-    const fileActions=$("file-actions");
-    fileActions.replaceChildren();
-    for(const key of ["saveAs","reload","open"]) action(fileActions,key,actions[key]);
   }
   const fields=$("fields"), expanded=[...fields.querySelectorAll("details[open]")].map(n=>n.dataset.group);
   fields.replaceChildren();
   const tabs=["general","keyboard","characters"],general=tabs.includes(selected);
   $("studio-tabs").hidden=!general;
-  $("panel-title").classList.toggle("visually-hidden",general);
+  $("route-head").hidden=general;
+  $("sheet").setAttribute("aria-labelledby",general?"tab-"+selected:"panel-title");
+  fields.dataset.pane=selected;
   for(const role of tabs){
     const button=$("tab-"+role);
     button.textContent=t(role);
     button.setAttribute("aria-pressed",String(role===selected));
   }
-  if(general)files();
-  $("close").hidden=general;
-  $("save-panel").hidden=!general;
   document.body.classList.toggle("editing",!general);
   $("sheet").querySelector("h1").textContent=t(selected);
   if(selected==="characters")characterPanel(fields);

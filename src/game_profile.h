@@ -447,7 +447,8 @@ struct Profile {
     // Passive probes for the shared main/touchscreen song selection controller.
     Site selection_request, selection_update;
     uintptr_t selection_owner, selection_index, selection_pending;
-    uintptr_t movie_texture;
+    uintptr_t movie_texture, movie_canvas, chart_level, chart_rookie;
+    uintptr_t song_picture, texture_lookup, texture_names, texture_regions, texture_handles;
     Site selection_ready;
     uintptr_t selection_motion;
     uint32_t selection_ready_frame;
@@ -1928,6 +1929,17 @@ inline constexpr Profile delta{
     .selection_pending = 0x1b04c7818,
     // Native 3302 x 1080 system movie texture allocated in the movie manager.
     .movie_texture = 0x195E17050,
+    // sub_180176C20 splits this render target into main, left and right.
+    .movie_canvas = 0x181493718,
+    // sub_180339E30 reads this chart number and the Rookie flag for score labels.
+    .chart_level = 0x1B04C77D8,
+    .chart_rookie = 0x1B04C782C,
+    // sub_1802878A0 caches IMG_BK00 for songs with a still background.
+    .song_picture = 0x1B008B470,
+    .texture_lookup = 0x180416210,
+    .texture_names = 0x1B05C9280,
+    .texture_regions = 0x1B0515280,
+    .texture_handles = 0x18123B540,
     .selection_ready = {0x1803eccc8, {0x81, 0xf9, 0xa4, 0x01, 0x00, 0x00}},
     .selection_motion = 0x1803ecc70,
     .selection_ready_frame = 420,
@@ -2091,6 +2103,9 @@ inline const Profile& get() {
 // Native layouts currently shared by every supported profile. A build with a
 // changed layout/ABI needs a separately verified layout, not just new addresses.
 namespace layout {
+inline constexpr size_t chart_player_stride = 20;
+inline constexpr size_t region_count = 0x4800, region_stride = 40, region_index = 16;
+inline constexpr size_t texture_owner = 16, texture_object = 8;
 namespace characters {
 inline constexpr size_t loaded = 16, visible = 645, hidden = 920, matrix = 8;
 inline constexpr size_t core_model = 160, model_matrix = 104;

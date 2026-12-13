@@ -60,9 +60,11 @@ At 120 Hz the native check took about half a second.
 
 The mod reads the active entry and selection controllers. It draws borders
 over the original Main cards and copies live regions from the 800 × 1280
-SMALL render target for the keypad, plans and other controls. PC numpad input uses the native
-digit codes, independent of the shuffle order. The plugin stores no PIN. Taps use the existing native input
-bridge. The keyboard needs game focus and a fresh press after a transition.
+SMALL render target for the keypad, plans and other controls. With Num Lock
+on, pressing numpad 7 enters digit 7 wherever it appears on the screen.
+Overlapping PC numpad keys are processed in press order. The plugin discards
+pending presses on focus loss or a panel change and does not save the PIN.
+The keyboard needs game focus and a fresh press after a transition.
 
 Tested on GuitarFreaks Delta M32-007-2025122301 at 3840 × 2160 and 120 Hz
 with one Spice-managed window. The guest path, returning-card sign-in,
@@ -76,7 +78,9 @@ ending it early, and refusing restart after Premium Free expired.
 At 1280 × 720 in a windowed GuitarFreaks session, Spice P1 inputs
 confirmed Skip and the registration choice. On the new-card PIN pad,
 Green and Red moved down and up, and Pick Down and Pick Up moved right
-and left. This check stopped before entering digits. The returning-card
+and left. PC numpad entry worked for registration, confirmation and
+returning-card login across three different shuffled layouts, including
+overlapping presses released in reverse order. The returning-card
 keypad and payment hold still need live guitar checks. Other payment layouts,
 reauthentication, event screens, DrumMania and custom output routing
 also need live checks. Fixed plan positions can focus an unavailable

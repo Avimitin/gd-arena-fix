@@ -143,12 +143,14 @@ int main(int argc, char** argv) {
             auto m = Model::open(path);
             m.set(L"backgrounds.songselect", image.wstring());
             m.set(L"backgrounds.gameplay", clip.wstring());
+            m.set(L"backgrounds.gameplayextreme", image.wstring());
             m.set(L"backgrounds.scoreresult", image.wstring());
             check(!errors(m), "background paths");
             m.save(path, m.loaded);
             auto saved = Model::open(path);
             check(saved.get(L"backgrounds.songselect") == image.wstring() &&
                   saved.get(L"backgrounds.gameplay") == clip.wstring() &&
+                  saved.get(L"backgrounds.gameplayextreme") == image.wstring() &&
                   saved.get(L"backgrounds.scoreresult") == image.wstring(), "Unicode backgrounds round trip");
             saved.set(L"backgrounds.gameplay", L"");
             saved.save(path, saved.loaded);
@@ -156,6 +158,9 @@ int main(int argc, char** argv) {
             std::filesystem::remove(image);
             auto existing = Model::open(path);
             check(!errors(existing), "offline background does not prevent unrelated edits");
+            existing.set(L"backgrounds.gameplayrookieadvanced", image.wstring());
+            check(errors(existing), "new missing chart background rejected");
+            existing.set(L"backgrounds.gameplayrookieadvanced", L"");
             existing.set(L"backgrounds.gameplay", image.wstring());
             check(errors(existing), "new missing image rejected");
             existing.set(L"backgrounds.gameplay", path.wstring());

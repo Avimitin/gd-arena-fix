@@ -3,6 +3,24 @@
 #include <cstdio>
 using namespace gd::backgrounds;
 int wmain(int argc, wchar_t** argv) {
+    Paths paths;
+    if (paths.enabled())
+        return 7;
+    paths.overrides[2] = L"extreme";
+    if (!paths.enabled() || !paths.for_chart(0, false).empty())
+        return 8;
+    paths.gameplay = L"default";
+    if (paths.for_chart(2, false) != L"extreme" || paths.for_chart(1, true) != L"default" ||
+        paths.for_chart(4, false) != L"default" || paths.for_chart(~0u, true) != L"default")
+        return 9;
+    for (unsigned i = 0; i < difficulty_keys.size(); ++i) {
+        paths.overrides[i] = difficulty_keys[i];
+        if (paths.for_chart(i % 4, i >= 4) != difficulty_keys[i])
+            return 10;
+    }
+    const RECT main{691, 0, 2611, 1080}, left{0, 0, 691, 1080}, right{2611, 0, 3302, 1080};
+    if (!main_region(&main) || main_region(&left) || main_region(&right) || main_region(nullptr))
+        return 11;
     Detector d;
     if (d.sample(false, false, 0, 5, 24, 1, true, 0) != Scene::None ||
         d.sample(false, true, 7, 0, 24, 1, true, 1) != Scene::Songs ||
@@ -21,8 +39,8 @@ int wmain(int argc, wchar_t** argv) {
         return 2;
     for (int i = 1; i < argc; i++) {
         if (std::filesystem::path(argv[i]).extension() == L".ini") {
-            auto paths = gd::read_config(argv[i]).backgrounds;
-            if (i < 3 || paths.songs != argv[1] || paths.gameplay != argv[2] || paths.result != argv[2])
+            auto saved = gd::read_config(argv[i]).backgrounds;
+            if (i < 3 || saved.songs != argv[1] || saved.gameplay != argv[2] || saved.result != argv[2])
                 return 5;
             continue;
         }

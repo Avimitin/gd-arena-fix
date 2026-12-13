@@ -255,15 +255,45 @@ std::unique_ptr<Stream> stream;
 Microsoft::WRL::ComPtr<IDirect3DTexture9> texture;
 Frame frame;
 bool displayed = false;
+IDirect3DBaseTexture9* picture = nullptr;
 
 void stop() {
     stream.reset();
     texture.Reset();
     frame = {};
     displayed = false;
+    picture = nullptr;
 }
 template <class T> T field(uintptr_t va) {
     return *static_cast<T*>(at(va));
+}
+// The game draws a separate full-screen sprite over the movie on results
+// and on songs with static art. Resolve just that asset using its own name
+// table and texture handle, never a size match against arbitrary UI artwork.
+IDirect3DBaseTexture9* scene_picture(Scene scene) {
+    using namespace target::layout;
+    const auto& p = target::get();
+    const uint16_t* region = nullptr;
+    if (scene == Scene::Gameplay) {
+        region = field<const uint16_t*>(p.song_picture);
+    } else if (scene == Scene::Result) {
+        auto names = field<void*>(p.texture_names);
+        if (!names)
+            return nullptr;
+        using Lookup = const uint8_t**(__fastcall*)(void*, const char*);
+        auto record = reinterpret_cast<Lookup>(at(p.texture_lookup))(names, "COM_BACKALL00");
+        if (!record || !*record)
+            return nullptr;
+        auto id = *reinterpret_cast<const uint64_t*>(*record + region_index);
+        if (!id)
+            return nullptr;
+        region = static_cast<const uint16_t*>(at(p.texture_regions + id % region_count * region_stride));
+    }
+    if (!region || !*region || *region == 0xffff)
+        return nullptr;
+    auto handle = field<const uint8_t*>(p.texture_handles + *region * sizeof(void*));
+    auto owner = handle ? *reinterpret_cast<const uint8_t* const*>(handle + texture_owner) : nullptr;
+    return owner ? *reinterpret_cast<IDirect3DBaseTexture9* const*>(owner + texture_object) : nullptr;
 }
 } // namespace
 void reset() {
@@ -285,11 +315,19 @@ void update() {
     current = scene;
     if (scene == Scene::None)
         return;
-    const auto& path = scene == Scene::Songs      ? config.backgrounds.songs
-                       : scene == Scene::Gameplay ? config.backgrounds.gameplay
-                                                  : config.backgrounds.result;
+    const auto& paths = config.backgrounds;
+    // Both guitar players share one background. Prefer P1 if both are playing.
+    const bool second = !field<uint8_t>(p.player_active) && field<uint8_t>(p.player_active + 1);
+    const auto level = field<unsigned>(p.chart_level + (second ? target::layout::chart_player_stride : 0));
+    const bool rookie = field<uint8_t>(p.chart_rookie) != 0;
+    const auto& path = scene == Scene::Songs ? paths.songs
+                       : scene == Scene::Gameplay ? paths.for_chart(level, rookie)
+                                                  : paths.result;
+    if (scene == Scene::Gameplay)
+        log("Background: P%u chart %u rookie=%d override=%d", second ? 2u : 1u, level, rookie, &path != &paths.gameplay);
     if (path.empty())
         return;
+    picture = scene_picture(scene);
     try {
         stream = std::make_unique<Stream>(path);
         log("Background: loading %s", scene == Scene::Songs      ? "song selection"
@@ -299,21 +337,22 @@ void update() {
         log("Background: could not start decoder, keeping original");
     }
 }
-IDirect3DBaseTexture9* substitute(IDirect3DDevice9* device, IDirect3DBaseTexture9* original) {
+IDirect3DBaseTexture9* substitute(IDirect3DBaseTexture9* original) {
+    if (texture && (original == picture ||
+                    (current == Scene::Gameplay && original == field<IDirect3DBaseTexture9*>(target::get().movie_texture))))
+        return texture.Get();
+    return original;
+}
+IDirect3DTexture9* replacement(IDirect3DDevice9* device) {
     if (!stream)
-        return original;
+        return nullptr;
     if (stream->failed()) {
         log("Background: media unavailable or unsupported, keeping original");
         stop();
-        return original;
+        return nullptr;
     }
     if (stream->take(frame)) {
-        // The native movie UVs put the main view in the central 1920 of
-        // 3302 pixels in menus. Song movies sample the full texture.
-        // The render targets and the game's movie remain owned
-        // by the game. Preserve its format and update only on new samples.
-        const unsigned pad = current == Scene::Gameplay ? 0 : MulDiv(frame.width, 691, 1920);
-        const unsigned width = frame.width + 2 * pad;
+        const unsigned width = frame.width;
         D3DSURFACE_DESC desc{};
         if (texture && (FAILED(texture->GetLevelDesc(0, &desc)) || desc.Width != width || desc.Height != frame.height))
             texture.Reset();
@@ -321,29 +360,27 @@ IDirect3DBaseTexture9* substitute(IDirect3DDevice9* device, IDirect3DBaseTexture
                                                      D3DPOOL_DEFAULT, &texture, nullptr))) {
             log("Background: could not allocate texture, keeping original");
             stop();
-            return original;
+            return nullptr;
         }
         D3DLOCKED_RECT dst{};
         if (FAILED(texture->LockRect(0, &dst, nullptr, D3DLOCK_DISCARD))) {
             log("Background: texture lock failed, keeping original");
             stop();
-            return original;
+            return nullptr;
         }
         for (unsigned y = 0; y < frame.height; y++) {
             auto row = static_cast<BYTE*>(dst.pBits) + y * dst.Pitch;
-            memset(row, 0, pad * 4);
-            memcpy(row + pad * 4, frame.pixels.data() + y * frame.width * 4, frame.width * 4);
-            memset(row + (pad + frame.width) * 4, 0, pad * 4);
+            memcpy(row, frame.pixels.data() + y * width * 4, width * 4);
         }
         if (FAILED(texture->UnlockRect(0))) {
             log("Background: texture upload failed, keeping original");
             stop();
-            return original;
+            return nullptr;
         }
         if (!displayed)
-            log("Background: showing %u x %u", frame.width, frame.height);
+            log("Background: ready %u x %u (main, picture=%d)", frame.width, frame.height, picture != nullptr);
         displayed = true;
     }
-    return texture ? texture.Get() : original;
+    return texture.Get();
 }
 } // namespace gd::backgrounds

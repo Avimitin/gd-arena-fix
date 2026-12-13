@@ -1,7 +1,7 @@
 const strings = {
   check:["Checking this PC…","正在检查本机…","正在檢查本機…"],
-  choose:["Choose spice2x log…","选择 spice2x 日志…","選擇 spice2x 記錄…"],
-  rerun:["Check again","重新检查","重新檢查"], copy:["Copy report","复制报告","複製報告"], copied:["Copied","已复制","已複製"],
+  choose:["Choose spice2x Log…","选择 spice2x 日志…","選擇 spice2x 記錄…"],
+  rerun:["Check Again","重新检查","重新檢查"], copy:["Copy Report","复制报告","複製報告"], copied:["Copied","已复制","已複製"],
   sample:["Last plugin sample","插件最近一次采样","外掛最近一次取樣"],
   cadence:["Present callbacks","呈现回调频率","呈現回呼頻率"], ready:["Frames ready","准备就绪的帧数","就緒影格數"],
   none:["No presentation sample found for this run.","未找到本次运行的呈现采样。","找不到本次執行的呈現取樣。"],
