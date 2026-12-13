@@ -172,8 +172,10 @@ After all checks pass, it publishes the binary ZIP to the pushed tag's GitHub
 Release. The checksum is available among the workflow artifacts. Actions are
 pinned to commits and use the built-in `GITHUB_TOKEN` with `contents: write`.
 
-Before tagging a release, update `VERSION` in `package.py` to match the
-release version, since that value determines the ZIP filenames.
+Before tagging, update `VERSION` in `package.py` and the startup log in
+`src/entry.cpp` to match the release version. The workflow marks tags
+containing `-beta` as GitHub prereleases so testers can download them
+while the latest stable release stays available.
 
 CI does not run the game or the Direct3D smoke test. Those checks require
 the supported game image or a suitable graphics environment.
