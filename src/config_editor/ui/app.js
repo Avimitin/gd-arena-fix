@@ -79,8 +79,8 @@ function edit(id, value, gesture) {
     draft[prefix + "x"] = draft[prefix + "y"] = "0";
   }
   noticeKey = detail = "";
-  if (id.endsWith(".mode") ||
-      (id.startsWith("output.") && id.endsWith(".refresh") && (value === "0" || previous === "0"))) {
+  if (id.endsWith(".mode") || id.endsWith(".monitor") ||
+      (id.startsWith("output.") && id.endsWith(".refresh"))) {
     const focus=document.activeElement.id;
     renderPanel();
     $(focus)?.focus({preventScroll:true});
@@ -111,7 +111,6 @@ const settingsActions = {
       edit("display.height", height);
     });
   },
-  desktop(role, enabled) { edit("output." + role + ".refresh", enabled ? "0" : "60"); },
   diagnose: diagnosis.open, restore: restoreRendering,
   inventory: () => send("monitors"), identify: () => send("identify")
 };
@@ -131,13 +130,61 @@ function closePanel(){
 function request(command){
   if(command==="preview")previews++;
   // Send the entire draft. A save can finish between an edit and its undo.
-  let message=command==="start"||command==="preview"?command+"\n"+instrument:command;
+  let message=["start","startAnyway","preview"].includes(command)?command+"\n"+instrument:command;
   for(const id of Object.keys(draft))message+="\n"+id+"="+draft[id];
   send(message);
 }
 function save(command){
   if(busy||!ready)return;
   busy=true;status();request(command);
+}
+function showDisplayCheck(data){
+  devices=data.monitors;
+  renderPanel();
+  const dialog=$("display-check"),details=$("check-details");
+  const changes=Object.entries(data.changes);
+  $("check-title").textContent=t(data.blocked?"checkBlocked":"checkWarning");
+  details.replaceChildren();
+  for(const issue of data.issues){
+    const section=document.createElement("section");
+    const heading=document.createElement("strong");
+    const message=document.createElement("p");
+    heading.textContent=[t(issue.role),issue.device].filter(Boolean).join(" · ");
+    message.textContent=t(issue.kind).replace("{game}",issue.requested).replace("{rate}",issue.suggested);
+    if(issue.kind==="unsupportedMode")
+      message.textContent+="\n"+t("requestedMode")+"  "+issue.requested+"\n"+t("desktopMode")+"  "+issue.desktop;
+    section.append(heading,message);
+    if(changes.length&&issue.suggested){
+      const fix=document.createElement("p");
+      fix.className="proposed";
+      if(issue.kind==="unsupportedMode")fix.textContent=t("useMode")+"  "+issue.suggested;
+      if(issue.kind==="timingMismatch"&&data.changes["display.refresh"])fix.textContent=t("syncTiming")+"  "+issue.suggested;
+      if(fix.textContent)section.append(fix);
+    }
+    details.append(section);
+  }
+  const apply=$("check-apply"),proceed=$("check-proceed"),editButton=$("check-edit");
+  apply.hidden=!changes.length;
+  apply.textContent=t("applyStart");
+  apply.onclick=()=>{
+    dialog.close();
+    checkpoint();
+    Object.assign(draft,data.changes);
+    renderPanel();status();save("start");
+  };
+  proceed.hidden=data.blocked;
+  proceed.textContent=t("startAnyway");
+  proceed.onclick=()=>{dialog.close();save("startAnyway");};
+  editButton.textContent=t("editDisplays");
+  editButton.onclick=()=>{
+    dialog.close();
+    const issue=data.issues.find(x=>x.kind==="unsupportedMode")||data.issues[0];
+    openPanel(issue.kind==="timingMismatch"?"main":issue.role);
+  };
+  $("check-cancel").textContent=t("cancel");
+  $("check-cancel").onclick=()=>dialog.close();
+  dialog.showModal();
+  (changes.length?apply:editButton).focus();
 }
 function showLaunch(data){
   $("launch-title").textContent=t("launchOptions");
@@ -177,7 +224,9 @@ bridge.addEventListener("message",({data})=>{
   }
   const automatic=!busy;
   busy=false;detail="";
-  if(data.type==="launch"){
+  if(data.type==="displayCheck"){
+    showDisplayCheck(data);
+  }else if(data.type==="launch"){
     if(data.error)showLaunch(data);
     else {running=true;noticeKey="gameRunning";}
   }else if(data.type==="state"){

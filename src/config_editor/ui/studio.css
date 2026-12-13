@@ -268,6 +268,11 @@ dialog footer button {min-width:74px}
 #launcher input,#launch-command {display:block;width:100%;margin-top:5px;font:12px/17px Menlo,Monaco,Consolas,monospace}
 #launch-command {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:white;padding:8px;border:var(--rule);margin-bottom:12px}
 #launch-error {overflow-wrap:anywhere;user-select:text}
+#output-mode-hint {grid-column:1/-1;margin:0;color:#924500}
+#check-details {overflow-wrap:anywhere;user-select:text}
+#check-details section {background:white;border:var(--rule);padding:10px 12px;margin:8px 0}
+#check-details p {margin:4px 0 0;white-space:pre-line}
+#check-details .proposed {color:#126335;font-weight:600}
 #diagnosis {width:min(680px,96vw)}
 #diagnosis[open] {display:flex;flex-direction:column}
 #report {min-height:0;user-select:text;overflow:auto;overflow-wrap:anywhere;background:#fff;border:1px solid #bcbcbc;padding:12px}

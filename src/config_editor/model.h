@@ -3,6 +3,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include "../display_modes.h"
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -36,6 +37,7 @@ struct Monitor {
     std::wstring device, target, name;
     RECT bounds{};
     bool primary = false;
+    gd::display::Modes modes;
     std::wstring selector() const;
 };
 std::wstring lower(std::wstring value);

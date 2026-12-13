@@ -1,5 +1,6 @@
 #include "../src/config_editor/model.h"
 #include "../src/config_editor/game_launch.h"
+#include "../src/config_editor/display_check.h"
 #include "../src/config_editor/spice_launch.h"
 #include <algorithm>
 #include <fstream>
@@ -13,6 +14,53 @@ void check(bool pass, const char* message) {
     ++assertions;
     if (!pass)
         throw std::runtime_error(message);
+}
+void display_check_test(Model model) {
+    Monitor main{LR"(\\.\DISPLAY1)", L"", L"Main", {0, 0, 3840, 2160}, true};
+    Monitor touch{LR"(\\.\DISPLAY2)", L"", L"Portrait", {3840, 0, 5040, 1920}, false};
+    auto mode = [](UINT w, UINT h, UINT hz) {
+        return D3DDISPLAYMODEEX{sizeof(D3DDISPLAYMODEEX), w, h, hz, D3DFMT_X8R8G8B8, D3DSCANLINEORDERING_PROGRESSIVE};
+    };
+    main.modes.desktop = mode(3840, 2160, 60);
+    main.modes.progressive = {main.modes.desktop, mode(1920, 1080, 120), mode(1920, 1080, 144)};
+    touch.modes.desktop = mode(1200, 1920, 60);
+    touch.modes.progressive = {touch.modes.desktop};
+    main.modes.complete = touch.modes.complete = true;
+    model.set(L"output.main.refresh", L"120");
+    model.set(L"output.touch.enabled", L"1");
+    model.set(L"output.touch.monitor", touch.device);
+    model.prepare_studio();
+    const auto problem = check_displays(model, {main, touch});
+    check(problem.blocked && problem.issues.front().kind == L"unsupportedMode" &&
+              problem.changes.at(L"output.main.refresh") == L"60" && problem.changes.at(L"display.refresh") == L"60",
+          "4K120 rejected despite 1080p120 support, suggests 4K60 and matching game timing");
+    auto corrected = model;
+    for (const auto& [key, value] : problem.changes)
+        corrected.set(key, value);
+    check(check_displays(corrected, {main, touch}).issues.empty(), "accepted correction passes recheck");
+    model.set(L"output.main.width", L"1920");
+    model.set(L"output.main.height", L"1080");
+    check(check_displays(model, {main, touch}).issues.empty(), "slower auxiliary monitor does not cap main");
+    model.set(L"output.main.refresh", L"0");
+    check(check_displays(model, {main, touch}).changes.at(L"output.main.refresh") == L"120",
+          "desktop rate must also match explicit size");
+    model.set(L"output.main.width", L"1111");
+    auto fix = check_displays(model, {main, touch});
+    check(fix.blocked && fix.changes.at(L"output.main.width") == L"0" && fix.changes.at(L"output.main.height") == L"0",
+          "invalid geometry can revert to desktop size");
+    model.set(L"output.main.mode", L"borderless");
+    auto warning = check_displays(model, {main, touch});
+    check(!warning.blocked && warning.issues.front().kind == L"timingMismatch",
+          "borderless ignores exclusive mode and warns about timing");
+    auto missing = check_displays(corrected, {main});
+    check(!missing.blocked && missing.issues.front().kind == L"missingDisplay", "missing touch warns");
+    main.modes.complete = false;
+    auto unknown = check_displays(corrected, {main, touch});
+    check(!unknown.blocked && unknown.issues.front().kind == L"unknownModes", "failed enumeration warns");
+    corrected.set(L"output.main.enabled", L"0");
+    check(check_displays(corrected, {main}).blocked, "all disconnected prevents launch");
+    corrected.set(L"output.touch.enabled", L"0");
+    check(check_displays(corrected, {main, touch}).blocked, "all disabled prevents launch");
 }
 template <class F> void rejects(F action, const char* message) {
     bool rejected = false;
@@ -84,6 +132,7 @@ int main(int argc, char** argv) {
             std::filesystem::create_directory(root / L"prop");
             check(studio_ini(root) == root / L"modules/gd-arena-fix.ini", "fixed config under launcher directory");
             auto game = Model::open(studio_ini(root));
+            display_check_test(game);
             auto missing = plan_game(root, game, L"guitar");
             check(missing.error == L"launchMissing" && missing.detail == L"spice64.exe", "missing launcher");
             rejects([&] { plan_game(root, game, L"guitar -w"); }, "cabinet is an enum");

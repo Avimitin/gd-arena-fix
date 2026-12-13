@@ -28,7 +28,7 @@ Settings save automatically and take effect on the next launch. If your batch fi
 
 ## Help
 
-- **Launch problems?** Check `modules/gd-arena-fix.log`. The launcher requires [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+- **Launch problems?** Save a copy of `modules/gd-arena-fix.log` before restarting. Each launch starts a fresh log. The launcher requires [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
 - **Low FPS?** Play a song, then open [Settings → Display Diagnostics](docs/config-gui.md#display-diagnostics).
 
 [Controls](docs/keyboard-navigation.md) · [Displays](docs/output-routing.md) · [Backgrounds](docs/config-gui.md#backgrounds) · [Characters](docs/config-gui.md#characters-experimental) · [INI settings](gd-arena-fix.ini) · [Build and test](docs/development.md#build)

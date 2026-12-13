@@ -1,4 +1,5 @@
 #include "routing_exclusive.h"
+#include "display_modes.h"
 #include <cstdio>
 #include <cstring>
 
@@ -39,40 +40,20 @@ bool ExclusiveOutput::create(IDirect3DDevice9Ex* source, HWND window, HWND focus
     if (failed(source->GetDirect3D(&base), "source factory", error) ||
         failed(base.As(&factory), "native D3D9Ex factory", error))
         return false;
-    UINT adapter = UINT_MAX;
-    for (UINT index = 0; index < factory->GetAdapterCount(); ++index) {
-        MONITORINFOEXW info{};
-        info.cbSize = sizeof(info);
-        if (GetMonitorInfoW(factory->GetAdapterMonitor(index), &info) &&
-            !_wcsicmp(info.szDevice, monitor.device.c_str())) {
-            adapter = index;
-            break;
-        }
-    }
+    const auto modes = display::enumerate(factory.Get(), monitor.device);
+    const auto adapter = modes.adapter;
     if (adapter == UINT_MAX) {
         error = "exclusive monitor has no native D3D9 adapter";
         return false;
     }
-    D3DDISPLAYMODEEX desktop{sizeof(desktop)};
-    if (failed(factory->GetAdapterDisplayModeEx(adapter, &desktop, nullptr), "desktop mode", error))
-        return false;
-    const unsigned hz = refresh ? refresh : desktop.RefreshRate;
-    D3DDISPLAYMODEFILTER filter{sizeof(filter), D3DFMT_X8R8G8B8, D3DSCANLINEORDERING_PROGRESSIVE};
-    D3DDISPLAYMODEEX mode{sizeof(mode)};
-    bool found = false;
-    for (UINT index = 0; index < factory->GetAdapterModeCountEx(adapter, &filter); ++index) {
-        mode.Size = sizeof(mode);
-        if (SUCCEEDED(factory->EnumAdapterModesEx(adapter, &filter, index, &mode)) && mode.Width == width &&
-            mode.Height == height && mode.RefreshRate == hz) {
-            found = true;
-            break;
-        }
-    }
-    if (!found) {
-        error = "exclusive monitor does not support " + std::to_string(width) + "x" + std::to_string(height) + " @ " +
-                std::to_string(hz) + " Hz progressive";
+    const unsigned hz = refresh ? refresh : modes.desktop.RefreshRate;
+    const auto* selected = modes.find(width, height, refresh);
+    if (!selected) {
+        error = modes.complete ? "exclusive monitor does not support " : "could not verify exclusive mode ";
+        error += std::to_string(width) + "x" + std::to_string(height) + " @ " + std::to_string(hz) + " Hz progressive";
         return false;
     }
+    auto mode = *selected;
     D3DPRESENT_PARAMETERS pp{};
     pp.BackBufferWidth = width;
     pp.BackBufferHeight = height;

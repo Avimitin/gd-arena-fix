@@ -9,11 +9,21 @@ function option(value,text) {return new Option(text,value);}
 const rates = [60,90,120,144,160,240,360].map(n=>[String(n),n+" Hz"]);
 const sizes = ["1280×720","1920×1080","2560×1440","3840×2160"];
 
+export function outputRates(devices,draft,prefix) {
+  const id=draft[prefix+"monitor"].toLowerCase();
+  const primary=devices.find(m=>m.primary);
+  const selected=id==="primary"?primary:devices.find(m=>[m.id,m.device].some(key=>key.toLowerCase()===id));
+  const screen=selected||(draft["outputs.missingmonitor"].toLowerCase()==="primary"?primary:null);
+  if(!screen?.modes)return null;
+  const width=Number(draft[prefix+"width"])||screen.width;
+  const height=Number(draft[prefix+"height"])||screen.height;
+  const values=screen.modes.filter(([w,h,hz])=>w===width&&h===height&&hz<=1000).map(mode=>mode[2]);
+  return {rates:[...new Set(values)].sort((a,b)=>a-b),desktop:screen.hz};
+}
+
 export function renderSettings({selected, bindings, draft, devices, overrides, conversion}, t, actions) {
-  function select(parent,id,key,items,disabled=false) {
-    const label=element("label",t(key)+":"), input=element("select");
-    input.id=id;input.disabled=disabled;
-    const value=draft[id];
+  function populate(input,items,value) {
+    input.replaceChildren();
     for(const [v,name] of items)input.add(option(v,name));
     if(!items.some(([v])=>v===value)){
       const current=option(value,t("previous")+" · "+(value||"—"));
@@ -21,6 +31,11 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     }
     input.value=value;
     input.title=input.selectedOptions[0]?.textContent||"";
+  }
+  function select(parent,id,key,items,disabled=false) {
+    const label=element("label",t(key)+":"), input=element("select");
+    input.id=id;input.disabled=disabled;
+    populate(input,items,draft[id]);
     input.onchange=()=>{input.title=input.selectedOptions[0].textContent;actions.edit(id,input.value);};
     label.append(input);parent.append(label);return input;
   }
@@ -36,6 +51,7 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     const label=element("label",t(key)+":"),input=element("input");input.type="number";input.id=id;
     input.value=draft[id];input.disabled=disabled;input.oninput=()=>actions.edit(id,input.value);
     label.append(input);parent.append(label);
+    return input;
   }
   function grid(parent){const node=element("div");node.className="grid";parent.append(node);return node;}
   function group(parent,key){
@@ -93,15 +109,25 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     const automatic=draft[p+"refresh"]==="0";
     const label=element("label");label.className="check";
     const auto=element("input");auto.id="desktop-rate";auto.type="checkbox";auto.checked=automatic;auto.disabled=!exclusive;
-    auto.onchange=()=>actions.desktop(selected,auto.checked);
     label.append(auto,document.createTextNode(t("desktop")));basic.append(label);
-    if(automatic){
-      const rateLabel=element("label",t("refresh")+":"), rate=element("select");
-      rate.disabled=true;
-      for(const [value,name] of rates)rate.add(option(value,name));
-      rate.selectedIndex=-1;
-      rateLabel.append(rate);basic.append(rateLabel);
-    }else select(basic,p+"refresh","refresh",rates,!exclusive);
+    const rate=select(basic,p+"refresh","refresh",[],automatic||!exclusive);
+    const hint=element("p");
+    hint.id="output-mode-hint";basic.append(hint);
+    rate.setAttribute("aria-describedby",hint.id);
+    function updateRates(){
+      const info=outputRates(devices,draft,p);
+      const items=info?info.rates.map(n=>[String(n),n+" Hz"]):rates;
+      const current=automatic?info?.desktop:Number(draft[p+"refresh"]);
+      populate(rate,items,automatic&&current?String(current):draft[p+"refresh"]);
+      if(automatic&&!current)rate.selectedIndex=-1;
+      auto.disabled=!exclusive||(automatic&&!items.length);
+      const unsupported=info&&!info.rates.includes(current);
+      hint.hidden=!exclusive||(!unsupported&&!!info);
+      hint.textContent=t(!info?"unknownModes":!items.length?"noRates":"unsupportedMode");
+      auto.onchange=()=>actions.edit(p+"refresh",auto.checked?"0":
+        String(info?.rates.includes(info.desktop)?info.desktop:(items[0]?.[0]||60)));
+    }
+    updateRates();
     if(selected==="left"||selected==="right"){
       const characters=toggle(basic,p+"renderlive2d","renderCharacters");
       if(selected==="left"){
@@ -112,7 +138,10 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
       }
     }
     const geom=group(route,"geometry");
-    for(const key of ["width","height","x","y"])number(geom,p+key,key,(exclusive && ["x","y"].includes(key)));
+    for(const key of ["width","height","x","y"]){
+      const control=number(geom,p+key,key,(exclusive && ["x","y"].includes(key)));
+      if(key==="width"||key==="height")control.addEventListener("input",updateRates);
+    }
     displayTools(section(parent,"displays"));
   }
   function backgroundPanel(parent){

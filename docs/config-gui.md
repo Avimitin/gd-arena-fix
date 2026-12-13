@@ -14,7 +14,9 @@ Each output has its own enablement, monitor, presentation mode, image fit and ge
 
 New configurations use 120 Hz game rendering with interpolated movement and smooth notes. Studio preserves existing timing choices.
 
-Select the center monitor to see **Game rendering** at the top of the panel. Game resolution, refresh, animation timing and note smoothing are always visible above the output routing controls. Game refresh and exclusive output refresh offer **60, 90, 120, 144, 160, 240 and 360 Hz**. **Use desktop refresh rate** stores `0` for an output. Borderless presentation follows the desktop. An existing non-preset rate is displayed as a read-only current value until replaced. The monitor and game must support the selected mode.
+Select the center monitor to see **Game rendering** above the output routing controls. Game refresh offers **60, 90, 120, 144, 160, 240 and 360 Hz**. The **Output refresh rate** list shows the progressive fullscreen rates Direct3D reports for the selected monitor and output size. Changing the game's internal render size has no effect on this list. **Use desktop refresh rate** stores `0` and follows the current desktop rate. Borderless presentation always follows the desktop.
+
+If the saved rate is unsupported, Studio keeps it visible until you choose a replacement. If it cannot read the monitor's modes, Studio shows the preset rates with a warning. Use **Refresh Displays** after changing monitors.
 
 Studio automatically saves valid edits 650 ms after the last change. Typing and dragging keep their focus. **Ctrl+Z** and **Ctrl+Y** undo and redo edits even after autosave. **Save** (**Ctrl+S**) writes immediately. **Reload File** restores the version on disk. Invalid edits stay in the editor. Closing the window attempts to save pending edits and prompts if it cannot save. Restart the game to apply changes.
 
@@ -79,6 +81,18 @@ files before starting. All three XML paths are relative to `contents/prop`.
 | Only Main, default placement | Single Spice window with touch overlay | `-gdalayout 1 -k gd-arena-fix.dll` |
 
 Default placement means the primary monitor, exclusive mode, desktop refresh, zero size and offsets, and contain fit. The render resolution and game timing are independent. Studio sets the DLL's Enabled and CustomRouting values on save or launch. Older INIs with no output assignments start with Main enabled.
+
+### Display checks before launch
+
+**Start Game** and **Save & Start** scan the connected displays again before starting Spice2x. Studio checks each enabled custom exclusive output using the same Direct3D 9Ex mode list as the DLL. You can save a layout for another computer without launching it.
+
+- An unsupported mode stops the launch. Studio tries to keep the selected resolution, then offers the monitor's desktop mode if needed. **Save changes and launch** applies the listed corrections and checks again. **Edit settings** returns to the affected screen.
+- If game timing exceeds the refresh of the output that controls frame pacing, Studio offers to lower it when the rate is at least 60 Hz. A slower secondary screen does not limit Main.
+- A disconnected display or an incomplete mode scan triggers a warning. **Launch anyway** accepts warnings for that launch. A layout with no connected active output or a shared exclusive monitor must be corrected first.
+
+Manual batch launches skip these checks. The DLL still verifies exclusive fullscreen at startup and retries Main at the desktop mode if the requested mode fails.
+
+### Launch options
 
 **Launch Options** shows the base command. The launcher passes
 `-cmdoverride` so the supplied options take priority over conflicting
@@ -191,7 +205,7 @@ counter means Windows supplied no sample for that adapter.
 
 After playing, open **Settings → Display diagnostics**. The report shows the latest logged presentation interval, the saved INI, the configured destination and mode for each enabled output, current Windows display modes, and the NVIDIA frame limit and vertical sync policy for `spice64.exe`. It uses the active global NVIDIA profile if the driver has no application profile. Missing readings appear as unavailable.
 
-The editor reads `gd-arena-fix.log` beside `spice64.exe`. It finds the newest `log.txt`, `spice2x.log`, or `spice.log` there or in the parent game directory when the INI is under `modules`. **Choose spice2x log** opens a log from another location. The report distinguishes the launcher’s requested refresh and D3D9 display mode from the plugin’s callback rate and frames ready. A missing, incomplete, or older plugin log can still yield a timing sample if spice2x captured one for that launch. A sample taken during startup or pause can be slower than gameplay. The estimated ready-frame rate is the callback rate multiplied by the fraction of callbacks with output ready. With multiple routed screens, a callback counts once if any output presented. Individual monitors’ delivered FPS and input latency are outside this measurement. The report compares the sample with the refresh requested during that run when available, and labels comparisons against the saved configuration when the log omits the request.
+The editor reads `gd-arena-fix.log` beside the plugin INI. Save a copy before restarting the game. The first log entry of each launch replaces the previous session. It finds the newest `log.txt`, `spice2x.log`, or `spice.log` there or in the parent game directory when the INI is under `modules`. **Choose spice2x log** opens a log from another location. The report distinguishes the launcher’s requested refresh and D3D9 display mode from the plugin’s callback rate and frames ready. A missing, incomplete, or older plugin log can still yield a timing sample if spice2x captured one for that launch. A sample taken during startup or pause can be slower than gameplay. The estimated ready-frame rate is the callback rate multiplied by the fraction of callbacks with output ready. With multiple routed screens, a callback counts once if any output presented. Individual monitors’ delivered FPS and input latency are outside this measurement. The report compares the sample with the refresh requested during that run when available, and labels comparisons against the saved configuration when the log omits the request.
 
 The spice2x section lists recognized display and plugin options from the last launch. When the command line and SpiceCfg specify different values, it shows the winner recorded by the launcher. Findings cover Arena layout, exclusive output, refresh, buffering, and flags that disable the F12 overlay. A missing launch header is reported as unavailable.
 

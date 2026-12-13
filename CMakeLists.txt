@@ -86,10 +86,10 @@ add_custom_target(default-ini ALL
     VERBATIM
 )
 add_library(config-editor-model STATIC src/config_editor/model.cpp src/config_editor/spice_launch.cpp
-    src/config_editor/game_launch.cpp)
+    src/config_editor/game_launch.cpp src/config_editor/display_check.cpp)
 target_compile_definitions(config-editor-model PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_compile_options(config-editor-model PRIVATE /W4 /EHsc /utf-8)
-target_link_libraries(config-editor-model PUBLIC user32 shell32)
+target_link_libraries(config-editor-model PUBLIC user32 shell32 d3d9)
 include(FetchContent)
 FetchContent_Declare(webview2
     URL https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg
@@ -184,6 +184,8 @@ if(BUILD_TESTING)
     add_test(NAME output-policy COMMAND gd-routing-test --test-policy)
     add_test(NAME output-resolve COMMAND gd-routing-test --test-resolve)
     add_test(NAME output-input COMMAND gd-routing-test --test-input)
+    add_test(NAME per-launch-log COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/launch_log.py"
+        "$<TARGET_FILE:gd-routing-test>")
     set_tests_properties(output-config output-policy output-resolve output-input PROPERTIES
         WORKING_DIRECTORY "${GD_TEST_DIR}")
     set_tests_properties(config-default config-high-refresh config-side-compositing output-resolutions animation-clock method-lookup timing note-clock note-config note-rendering dm-note-rendering inline-hook

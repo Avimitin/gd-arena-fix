@@ -1,5 +1,6 @@
 #include "model.h"
 #include "game_launch.h"
+#include "display_check.h"
 #include "character_preview.h"
 #include "../key_bindings.h"
 #include "diagnose.h"
@@ -95,14 +96,59 @@ void launch_status(const LaunchPlan& plan, bool preview) {
          L",\"routed\":" + (plan.routed ? L"true" : L"false") + L",\"error\":" + quote(plan.error) + L",\"detail\":" +
          quote(plan.detail) + L"}");
 }
-std::wstring display_list() {
+std::wstring display_list(const std::vector<Monitor>& displays) {
     std::wstring list = L"[";
-    for (const auto& m : monitors()) {
+    for (const auto& m : displays) {
         if (list.size() > 1)
             list += L",";
-        list += L"{\"id\":" + quote(m.selector()) + L",\"name\":" + quote(m.device + L" · " + m.name) + L"}";
+        list += L"{\"id\":" + quote(m.selector()) + L",\"device\":" + quote(m.device) + L",\"name\":" +
+                quote(m.device + L" · " + m.name) + L",\"primary\":" + (m.primary ? L"true" : L"false") +
+                L",\"width\":" + std::to_wstring(m.bounds.right - m.bounds.left) + L",\"height\":" +
+                std::to_wstring(m.bounds.bottom - m.bounds.top) + L",\"hz\":" +
+                std::to_wstring(m.modes.desktop.RefreshRate) + L",\"modes\":";
+        if (!m.modes.complete) {
+            list += L"null}";
+            continue;
+        }
+        list += L"[";
+        for (const auto& mode : m.modes.progressive) {
+            if (list.back() != L'[')
+                list += L",";
+            list += L"[" + std::to_wstring(mode.Width) + L"," + std::to_wstring(mode.Height) + L"," +
+                    std::to_wstring(mode.RefreshRate) + L"]";
+        }
+        list += L"]}";
     }
     return list + L"]";
+}
+// Recheck after a correction or hot-plug. Only the same warnings may be acknowledged.
+std::optional<DisplayCheck> pending_check;
+bool confirm_displays(const Model& next, const std::vector<Monitor>& displays, bool proceed) {
+    auto result = check_displays(next, displays);
+    const bool accepted = proceed && !result.blocked && pending_check == result;
+    pending_check.reset();
+    if (result.issues.empty() || accepted)
+        return true;
+    std::wstring json = L"{\"type\":\"displayCheck\",\"monitors\":" + display_list(displays) + L",\"blocked\":" +
+                        (result.blocked ? L"true" : L"false") + L",\"issues\":[";
+    for (const auto& item : result.issues) {
+        if (json.back() != L'[')
+            json += L",";
+        json += L"{\"kind\":" + quote(item.kind) + L",\"role\":" + quote(item.role) + L",\"device\":" +
+                quote(item.device) + L",\"requested\":" + quote(item.requested) + L",\"suggested\":" +
+                quote(item.suggested) + L",\"desktop\":" + quote(item.desktop) + L"}";
+    }
+    json += L"],\"changes\":{";
+    if (result.fixable) {
+        for (const auto& [field, value] : result.changes) {
+            if (json.back() != L'{')
+                json += L",";
+            json += quote(field) + L":" + quote(value);
+        }
+    }
+    pending_check = std::move(result);
+    post(json + L"}}");
+    return false;
 }
 void state(bool saved = false, bool automatic = false) {
     std::wstring fields = L"{";
@@ -130,8 +176,8 @@ void state(bool saved = false, bool automatic = false) {
         overrides += name;
     }
     post(L"{\"type\":\"state\",\"fields\":" + fields + L"},\"bindings\":" + bindings + L"],\"monitors\":" +
-         display_list() + L",\"path\":" + quote(model.path.wstring()) + L",\"overrides\":" + quote(overrides) +
-         L",\"convert\":" + (model.encoding_warning.empty() ? L"false" : L"true") + L",\"saved\":" +
+         display_list(probe_displays()) + L",\"path\":" + quote(model.path.wstring()) + L",\"overrides\":" +
+         quote(overrides) + L",\"convert\":" + (model.encoding_warning.empty() ? L"false" : L"true") + L",\"saved\":" +
          (saved ? L"true" : L"false") + L"}");
 }
 void clear_labels() {
@@ -199,7 +245,7 @@ void message(const std::wstring& body) {
             return;
         }
         if (command == L"monitors") {
-            post(L"{\"type\":\"monitors\",\"monitors\":" + display_list() + L"}");
+            post(L"{\"type\":\"monitors\",\"monitors\":" + display_list(probe_displays()) + L"}");
             return;
         }
         if (command == L"identify") {
@@ -269,7 +315,8 @@ void message(const std::wstring& body) {
                           SW_SHOW);
             return;
         }
-        const bool launch = command == L"start" || command == L"preview";
+        const bool proceed = command == L"startAnyway";
+        const bool launch = command == L"start" || proceed || command == L"preview";
         if (!launch && !automatic && command != L"save")
             return;
         if (automatic)
@@ -313,13 +360,16 @@ void message(const std::wstring& body) {
                 return;
             }
         }
-        for (const auto& issue : next.validate(monitors())) {
+        const auto displays = launch ? probe_displays() : monitors();
+        for (const auto& issue : next.validate(displays)) {
             if (issue.error) {
                 post(L"{\"type\":\"invalid\",\"field\":" + quote(issue.field) + L",\"detail\":" + quote(issue.message) +
                      L"}");
                 return;
             }
         }
+        if (launch && !confirm_displays(next, displays, proceed))
+            return;
         cancel_autosave();
         if (!launch || next.dirty() || !model.loaded.exists || !next.encoding_warning.empty()) {
             next.save(!automatic || autosave_backup);

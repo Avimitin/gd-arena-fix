@@ -28,7 +28,7 @@
 
 ## 常见问题
 
-- **无法启动游戏？** 检查 `modules/gd-arena-fix.log`。启动器需要安装 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
+- **无法启动游戏？** 请在重启游戏前备份 `modules/gd-arena-fix.log`，每次启动都会重新生成日志。启动器需要安装 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
 - **帧率偏低？** 先玩一首歌，再打开[设置 → 显示诊断](docs/config-gui.md#display-diagnostics)。
 
 [操作指南](docs/keyboard-navigation.md) · [多屏设置](docs/output-routing.md) · [自定义背景](docs/config-gui.md#backgrounds) · [角色替换](docs/config-gui.md#characters-experimental) · [INI 配置](gd-arena-fix.ini) · [构建与测试](docs/development.md#build)

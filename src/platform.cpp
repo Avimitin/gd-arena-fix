@@ -25,8 +25,12 @@ void log(const char* format, ...) {
         slash[1] = 0;
     wcscat_s(path, L"gd-arena-fix.log");
     FILE* file = nullptr;
-    _wfopen_s(&file, path, L"a");
+    // The first successful open starts this launch's log, including early
+    // configuration errors. The mutex also serializes concurrent first writes.
+    static bool started = false;
+    _wfopen_s(&file, path, started ? L"a" : L"w");
     if (file) {
+        started = true;
         fprintf(file, "[%.6f] %s\n", seconds(), text);
         fclose(file);
     }

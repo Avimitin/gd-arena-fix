@@ -410,9 +410,10 @@ bool load(const wchar_t* ini_path) {
         const auto& route = parsed.routes[index];
         if (!route.enabled)
             continue;
-        log("Output route %s: monitor=%ls x=%d y=%d size=%ux%u fit=%s render_live2d=%d", role_name(Role(index)),
-            route.monitor.c_str(), route.x, route.y, route.width, route.height, route.stretch ? "stretch" : "contain",
-            route.render_live2d ? 1 : 0);
+        log("Output route %s: monitor=%ls x=%d y=%d size=%ux%u fit=%s render_live2d=%d mode=%s refresh=%u",
+            role_name(Role(index)), route.monitor.c_str(), route.x, route.y, route.width, route.height,
+            route.stretch ? "stretch" : "contain", route.render_live2d ? 1 : 0,
+            route.mode == OutputMode::Exclusive ? "exclusive" : "borderless", route.refresh);
     }
     return true;
 }

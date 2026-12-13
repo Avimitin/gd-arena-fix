@@ -471,11 +471,20 @@ async function test() {
         assert.equal(await field("display.animationtiming").inputValue(),"2");
         assert(await field("display.notesmoothing").isChecked());
         const rates = ["60","90","120","144","160","240","360"];
-        for(const [id,rate] of [["display.refresh","160"],["output.main.refresh","240"]]) {
-            if(id.startsWith("output.")) await page.getByLabel("使用桌面刷新率").uncheck();
-            assert.deepEqual(await field(id).locator("option").evaluateAll(opts=>opts.map(o=>o.value)),rates);
-            await field(id).selectOption(rate);
-        }
+        assert.deepEqual(await field("display.refresh").locator("option").evaluateAll(opts=>opts.map(o=>o.value)),rates);
+        await field("display.refresh").selectOption("160");
+        const filtered=await page.evaluate(async()=>{
+            const {outputRates}=await import("./settings-view.js");
+            const devices=[{primary:true,id:"a",device:"m1",width:3840,height:2160,hz:60,
+                modes:[[3840,2160,60],[1920,1080,120],[1920,1080,60],[1920,1080,120]]},
+                {id:"b",device:"m2",width:1200,height:1920,hz:75,modes:[[1200,1920,75]]}];
+            const read=(monitor,width=0,height=0)=>outputRates(devices,{monitor,width,height},"").rates;
+            return [read("primary"),read("a",1920,1080),read("M2")];
+        });
+        assert.deepEqual(filtered,[[60],[60,120],[75]]);
+        await page.getByLabel("使用桌面刷新率").uncheck();
+        const selectedRate=await field("output.main.refresh").inputValue();
+        assert(Number(selectedRate)>0);
         await page.locator("#language").selectOption("zh-TW");
         assert(await page.locator("#save").isVisible());
         await page.locator("#close").click();
@@ -496,7 +505,7 @@ async function test() {
         assert.match(result,/Refresh=160/);
         assert.match(result,/AnimationTiming=2/);
         assert.match(result,/NoteSmoothing=1/);
-        assert.match(result,/Refresh=240/);
+        assert(result.split("[output.main]").pop().split("[output.left]")[0].includes("Refresh="+selectedRate));
         assert.match(result,/untouched=42/);
         assert(fs.readdirSync(dir).some(name=>name.includes(".bak-")));
         await page.getByText("重新載入檔案",{exact:true}).click();
@@ -525,6 +534,7 @@ async function test() {
         await page.locator("#close").click();
         await page.locator("#pick-main").click();
         await page.locator("#desktop-rate").check();
+        await field("display.refresh").selectOption("60");
         await page.locator("#close").click();
         await page.locator("#instrument").selectOption("drum");
         fs.mkdirSync(path.join(game,"prop"));
@@ -533,13 +543,65 @@ async function test() {
         fs.writeFileSync(path.join(game,"launcher-test.marker"),"");
         fs.writeFileSync(path.join(dir,"gd-arena-fix.dll"),"");
         fs.copyFileSync(path.resolve(path.dirname(exe),"../tests/gd-config-editor-test.exe"),path.join(game,"spice64.exe"));
-        await page.locator("#launch-options").click();
-        await extra.fill('-k "extra hook.dll"');
-        await page.locator("#launch-confirm").click();
         const trace=path.join(game,"launcher-test.argv");
+        await page.locator("#pick-main").click();
+        await field("output.main.enabled").uncheck();
+        await start.click();
+        await page.locator("#display-check[open]").waitFor();
+        assert.match(await page.locator("#check-details").innerText(),/Enable at least one output/);
+        assert(await page.locator("#check-apply").isHidden());
+        assert(await page.locator("#check-proceed").isHidden());
+        assert(!fs.existsSync(trace));
+        await page.locator("#check-cancel").click();
+        await field("output.main.enabled").check();
+        await page.getByText("Output geometry",{exact:true}).click();
+        await field("output.main.width").fill("123");
+        await field("output.main.height").fill("456");
+        await start.click();
+        await page.locator("#display-check[open]").waitFor();
+        assert(!fs.existsSync(trace));
+        const verified=await page.locator("#check-proceed").isHidden();
+        if(verified){
+            assert.match(await page.locator("#check-details").innerText(),/123×456/);
+            await page.locator("#check-edit").click();
+            assert.equal(await field("output.main.width").inputValue(),"123");
+            await start.click();
+            await page.locator("#check-apply").click();
+            for(let i=0;i<60&&!fs.existsSync(trace);++i)await delay(100);
+            assert.match(fs.readFileSync(trace,"utf8"),/-gdalayout\n4\n/);
+            // WebView2 stops animation frames while the game has Studio minimized.
+            await page.waitForFunction(()=>!document.getElementById("start-game").disabled,null,{polling:100});
+            fs.unlinkSync(trace);
+            assert.equal(await field("output.main.width").inputValue(),"0");
+            await page.locator("#desktop-rate").evaluate(el=>el.click());
+        }else{
+            await page.locator("#check-cancel").click();
+            await field("output.main.width").fill("0");
+            await field("output.main.height").fill("0");
+        }
+        await page.evaluate(()=>{
+            // Simulate a high game refresh preserved from an existing INI.
+            const rate=document.getElementById("display.refresh");
+            rate.add(new Option("999 Hz","999"));
+            rate.value="999";
+            rate.dispatchEvent(new Event("change"));
+            document.getElementById("close").click();
+            document.getElementById("launch-options").click();
+            const flags=document.getElementById("launcher.extraflags");
+            flags.value='-k "extra hook.dll"';
+            flags.dispatchEvent(new Event("input"));
+        });
+        await page.waitForFunction(()=>!document.getElementById("launch-confirm").disabled,null,{polling:100});
+        await page.locator("#launch-confirm").evaluate(el=>el.click());
+        await page.waitForFunction(()=>!!document.querySelector("#display-check[open]"),null,{polling:100});
+        assert(!fs.existsSync(trace));
+        assert(await page.locator("#check-proceed").evaluate(el=>!el.hidden));
+        if(verified)assert.match(await page.locator("#check-details").textContent(),/999 Hz/);
+        await page.locator("#check-proceed").evaluate(el=>el.click());
         for(let i=0;i<60&&!fs.existsSync(trace);++i)await delay(100);
         assert.match(fs.readFileSync(trace,"utf8"),/ea3-config-dm.xml\n-a\nprop\/app-config-jd.xml\n-v\nprop\/avs-config-jd.xml\n-gdalayout\n1\n-k\ngd-arena-fix.dll\n-k\nextra hook.dll\n$/);
         assert.match(readIni(),/ExtraFlags=-k "extra hook.dll"/);
+        assert.match(readIni(),/Refresh=999/);
         assert.match(readIni(),/\[outputs\]\s+Enabled=1\s+CustomRouting=0/);
         assert(!fs.existsSync(path.join(game,"gd-arena-fix.ini")));
         passed=true;
