@@ -3,7 +3,7 @@
 #include <wrl/client.h>
 
 namespace gd::routing::detail {
-// One independent fullscreen device per selected display. The hidden game
+// One independent fullscreen device per selected display. The game's rendering
 // device retains its four logical sources; it never owns a fullscreen group.
 class ExclusiveOutput {
   public:

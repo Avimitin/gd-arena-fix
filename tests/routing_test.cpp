@@ -911,6 +911,26 @@ void input_test() {
     gd::routing::detach_window(other);
     DestroyWindow(other);
     {
+        HWND native = CreateWindowExA(0, "STATIC", "SMALL", WS_POPUP, 0, 0, 1000, 1000, nullptr, nullptr,
+                                      GetModuleHandleW(nullptr), nullptr);
+        check(native && gd::routing::attach_native_window(native, target), "borrow ANSI game window");
+        recording = {};
+        SendMessageW(native, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(500, 500));
+        check(recording.count == 1 && recording.client.x == 533 && recording.client.y == 720,
+              "borrowed touch HWND maps once through bridge");
+        PostMessageW(native, WM_KEYDOWN, VK_F12, 0);
+        gd::routing::pump_window_messages();
+        MSG key{};
+        check(PeekMessageW(&key, native, WM_KEYDOWN, WM_KEYDOWN, PM_REMOVE) && key.wParam == VK_F12,
+              "game retains keyboard queue");
+        check(gd::routing::detach_native_window(native) && IsWindow(native) && !gd::routing::owns_window(native),
+              "detach keeps game HWND alive");
+        check(recording.count == 2 && recording.message == WM_LBUTTONUP, "detach cancels native contact");
+        check(gd::routing::attach_native_window(native, target), "reborrow after release");
+        DestroyWindow(native);
+        check(!gd::routing::owns_window(native), "native destruction invalidates attachment");
+    }
+    {
         // A pending quit must be left for the game's loop: the pump returns and
         // the WM_QUIT stays queued (no absorb, no spin).
         PostQuitMessage(7);
@@ -1013,9 +1033,16 @@ void exclusive_d3d_test() {
             }
             Resolution resolution;
             resolve(config, inventory, resolution);
-            check(prepare(source_device.Get(), resolution, error), error.c_str());
+            SourceWindows native{};
+            const auto primary = cadence_role(resolution);
+            native[size_t(primary)] = host;
+            const auto style = GetWindowLongPtrW(host, GWL_STYLE);
+            const auto ex = GetWindowLongPtrW(host, GWL_EXSTYLE);
+            RECT before{};
+            GetWindowRect(host, &before);
+            check(prepare(source_device.Get(), resolution, error, native), error.c_str());
             const HWND focus = destination_window(cadence_role(resolution));
-            check(focus != nullptr, "exclusive cadence window exists without requiring main");
+            check(focus == host && IsWindowVisible(host), "exclusive cadence reuses the game's device HWND");
             SetForegroundWindow(focus);
             pump_window_messages();
             // Verify that the source device can still render AFTER exclusive
@@ -1032,7 +1059,8 @@ void exclusive_d3d_test() {
                 }
                 check(chain != nullptr, "exclusive route has a swapchain");
                 D3DPRESENT_PARAMETERS actual{};
-                check(SUCCEEDED(chain->GetPresentParameters(&actual)) && !actual.Windowed,
+                check(SUCCEEDED(chain->GetPresentParameters(&actual)) && !actual.Windowed &&
+                          actual.hDeviceWindow == destination_window(Role(i)),
                       "actual exclusive swapchain, not borderless fallback");
                 ComPtr<IDirect3DDevice9> owner;
                 ComPtr<IDirect3DDevice9Ex> owner_ex;
@@ -1050,6 +1078,10 @@ void exclusive_d3d_test() {
             frame = present(sources, resolution);
             check(frame.presented == enabled && !frame.failed, "exclusive frame reuse is synchronized");
             release();
+            RECT after{};
+            check(GetWindowRect(host, &after) && EqualRect(&before, &after) && !owns_window(host) &&
+                      GetWindowLongPtrW(host, GWL_STYLE) == style && GetWindowLongPtrW(host, GWL_EXSTYLE) == ex,
+                  "exclusive teardown restores original window");
         }
     }
     {
@@ -1062,7 +1094,8 @@ void exclusive_d3d_test() {
             failure.placement[role].destination = inventory.front().desktop;
             failure.placement[role].stretch = true;
         }
-        check(prepare(source_device.Get(), failure, error), "unavailable native adapter is isolated");
+        check(prepare(source_device.Get(), failure, error, {host}), "unavailable native adapter is isolated");
+        check(IsWindow(host) && !owns_window(host), "both failed attempts return the native HWND intact");
         check(!destination_chain(Role::Main) && destination_chain(Role::Touch),
               "failed main leaves touch fullscreen available");
         ComPtr<IDirect3DDevice9> owner;
@@ -1074,6 +1107,24 @@ void exclusive_d3d_test() {
         auto frame = present(sources, failure);
         check(frame.presented == 1 && frame.cadence, "surviving touch becomes cadence after main failure");
         owner.Reset();
+        release();
+    }
+    {
+        Resolution invalid;
+        invalid.routed[0] = true;
+        invalid.monitor[0] = inventory.front();
+        auto& placement = invalid.placement[0];
+        placement.mode = OutputMode::Exclusive;
+        placement.destination = inventory.front().desktop;
+        placement.refresh = 999;
+        check(prepare(source_device.Get(), invalid, error, {host}), "retry unsupported custom mode");
+        auto chain = destination_chain(Role::Main);
+        D3DPRESENT_PARAMETERS actual{};
+        check(chain && SUCCEEDED(chain->GetPresentParameters(&actual)) && actual.hDeviceWindow == host &&
+                  !actual.Windowed && actual.FullScreen_RefreshRateInHz != 999,
+              "desktop recovery retains exclusive fullscreen on the native HWND");
+        SetForegroundWindow(host);
+        check(present(sources, invalid).cadence, "recovered exclusive output displays");
         release();
     }
     // Exercise the cross-adapter fallback on one GPU by disabling sharing in
@@ -1188,7 +1239,9 @@ void d3d_test() {
     resolution.placement[3].destination = {monitor.desktop.left + 730, monitor.desktop.top + 20,
                                            monitor.desktop.left + 890, monitor.desktop.top + 276};
     std::string error;
-    check(gd::routing::detail::prepare(device, resolution, error), "prepare destinations");
+    check(gd::routing::detail::prepare(device, resolution, error, {host, host}), "prepare destinations");
+    check(destination_window(Role::Main) == host && destination_window(Role::Left) != host,
+          "borrow a shared native window only once");
     check(gd::routing::detail::prepared(), "destinations are prepared");
     for (unsigned index = 0; index < 4; ++index) {
         check(destination_chain(sources[index].role) != nullptr && destination_window(sources[index].role) != nullptr,
@@ -1252,11 +1305,12 @@ void d3d_test() {
     check(idle.presented == 0 && idle.copied == 0 && idle.failed == 0, "all-off presents nothing");
 
     // Reset: destinations must be released first and rebuilt afterwards.
-    check(gd::routing::detail::prepare(device, resolution, error), "prepare before reset");
+    check(gd::routing::detail::prepare(device, resolution, error, {host}), "prepare before reset");
     gd::routing::detail::release();
     check(!gd::routing::detail::prepared() && destination_chain(Role::Main) == nullptr, "release drops chains");
     check(SUCCEEDED(device->ResetEx(&pp, nullptr)), "device ResetEx");
-    check(gd::routing::detail::prepare(device, resolution, error), "prepare after reset");
+    check(gd::routing::detail::prepare(device, resolution, error, {host}), "prepare after reset");
+    check(destination_window(Role::Main) == host, "reset reuses game HWND");
     const auto after_reset = gd::routing::detail::present(bindings, resolution);
     check(after_reset.presented == 4, "routing survives a device reset");
 
@@ -1313,7 +1367,8 @@ int wmain(int argc, wchar_t** argv) {
             return 0;
         }
         fprintf(stderr,
-                "usage: gd-routing-test --test-parse|--test-policy|--test-resolve|--test-input|--test-routing-d3d\n");
+                "usage: gd-routing-test "
+                "--test-parse|--test-policy|--test-resolve|--test-input|--test-routing-d3d|--test-exclusive-d3d\n");
         return 2;
     } catch (const std::exception& e) {
         fprintf(stderr, "FAIL: %s\n", e.what());

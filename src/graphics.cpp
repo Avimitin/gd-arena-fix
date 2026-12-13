@@ -615,7 +615,7 @@ static HRESULT STDMETHODCALLTYPE get_chain(IDirect3DDevice9Ex* object, UINT inde
     }
     return hr;
 }
-// The hidden game device retains four windowed logical sources. Borderless
+// The game device retains four windowed logical sources. Borderless
 // destinations use its additional swapchains; exclusive destinations use
 // separate native devices. Legacy mode is untouched.
 static void force_windowed_presentation(D3DPRESENT_PARAMETERS* parameters, const char* where) {
@@ -623,7 +623,7 @@ static void force_windowed_presentation(D3DPRESENT_PARAMETERS* parameters, const
         return;
     parameters->Windowed = TRUE;
     parameters->FullScreen_RefreshRateInHz = 0;
-    log("Routed mode forces the hidden source device windowed at %s; destinations own scanout", where);
+    log("Routed mode keeps the source device windowed at %s; destinations own scanout", where);
 }
 struct MainParameters {
     D3DPRESENT_PARAMETERS* pp;

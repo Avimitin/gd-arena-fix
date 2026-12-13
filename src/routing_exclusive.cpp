@@ -97,8 +97,8 @@ bool ExclusiveOutput::create(IDirect3DDevice9Ex* source, HWND window, HWND focus
     D3DPRESENT_PARAMETERS actual{};
     if (failed(chain_->GetPresentParameters(&actual), "presentation verification", error))
         return false;
-    if (actual.Windowed || actual.BackBufferWidth != width || actual.BackBufferHeight != height ||
-        actual.FullScreen_RefreshRateInHz != mode.RefreshRate) {
+    if (actual.Windowed || actual.hDeviceWindow != window || actual.BackBufferWidth != width ||
+        actual.BackBufferHeight != height || actual.FullScreen_RefreshRateInHz != mode.RefreshRate) {
         error = "exclusive device did not retain the requested fullscreen mode";
         return false;
     }

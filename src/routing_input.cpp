@@ -1,4 +1,5 @@
 #include "routing_input.h"
+#include <commctrl.h>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -15,6 +16,8 @@ constexpr LPARAM promotion_signature = 0xFF515700;
 struct Context {
     WindowTarget target;
     TouchTracker tracker;
+    bool borrowed = false;
+    bool registered_touch = false;
 };
 std::mutex contexts_lock;
 // shared_ptr keeps a context alive across a window callback even if another
@@ -255,6 +258,28 @@ LRESULT CALLBACK output_window_proc(HWND window, UINT message, WPARAM wparam, LP
         return DefWindowProcW(window, message, wparam, lparam);
     }
 }
+// Keep the game, Spice and D3D window procedures in the chain. In particular
+// never post a key or WM_CLOSE back to the same HWND from its own callback.
+LRESULT CALLBACK native_output_proc(HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
+    if (selection_message(message))
+        return output_window_proc(window, message, wp, lp);
+    switch (message) {
+    case WM_CAPTURECHANGED:
+    case WM_CANCELMODE:
+    case WM_KILLFOCUS:
+    case WM_ACTIVATE:
+    case WM_ACTIVATEAPP:
+    case WM_DISPLAYCHANGE:
+    case WM_DPICHANGED:
+        output_window_proc(window, message, wp, lp);
+        break;
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(window, native_output_proc, id);
+        output_window_proc(window, WM_DESTROY, 0, 0);
+        break;
+    }
+    return DefSubclassProc(window, message, wp, lp);
+}
 } // namespace
 
 void TouchTracker::configure(const RECT& content, unsigned native_width, unsigned native_height) {
@@ -334,21 +359,46 @@ InputUpdate TouchTracker::cancel() {
     return {InputEvent::Up, last_};
 }
 
-void attach_window(HWND window, const WindowTarget& target) {
+namespace {
+bool attach(HWND window, const WindowTarget& target, bool borrowed) {
     if (!window)
-        return;
+        return false;
+    auto context = std::make_shared<Context>();
+    context->borrowed = borrowed;
+    context->target = target;
+    context->tracker.configure(target.content, target.native_width, target.native_height);
     {
         std::lock_guard<std::mutex> guard(contexts_lock);
-        auto context = contexts[window];
-        if (!context) {
-            context = std::make_shared<Context>();
-            contexts[window] = context;
-        }
-        context->target = target;
-        context->tracker.configure(target.content, target.native_width, target.native_height);
+        if (!contexts.emplace(window, context).second)
+            return false;
     }
-    if (target.selection)
-        RegisterTouchWindow(window, 0);
+    if (borrowed && !SetWindowSubclass(window, native_output_proc, 1, 0)) {
+        detach_window(window);
+        return false;
+    }
+    if (target.selection && !IsTouchWindow(window, nullptr))
+        context->registered_touch = RegisterTouchWindow(window, 0) != FALSE;
+    return true;
+}
+} // namespace
+void attach_window(HWND window, const WindowTarget& target) {
+    attach(window, target, false);
+}
+bool attach_native_window(HWND window, const WindowTarget& target) {
+    return GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId() && attach(window, target, true);
+}
+bool detach_native_window(HWND window) {
+    auto context = find(window);
+    if (!context || !context->borrowed)
+        return false; // already destroyed, possibly a recycled HWND
+    cancel_window(window);
+    if (GetCapture() == window)
+        ReleaseCapture();
+    if (context->registered_touch)
+        UnregisterTouchWindow(window);
+    RemoveWindowSubclass(window, native_output_proc, 1);
+    detach_window(window);
+    return true;
 }
 void cancel_all_selection() {
     std::vector<std::pair<HWND, std::shared_ptr<Context>>> selected;
@@ -387,7 +437,8 @@ void pump_window_messages() {
         std::lock_guard<std::mutex> guard(contexts_lock);
         windows.reserve(contexts.size());
         for (const auto& entry : contexts)
-            windows.push_back(entry.first);
+            if (!entry.second->borrowed)
+                windows.push_back(entry.first);
     }
     // A pending quit belongs to the game's loop: leave it queued and stop
     // pumping instead of absorbing it or spinning on it.
@@ -465,8 +516,8 @@ bool native_input_allowed(HWND window, UINT message) {
     if (!selection_message(message))
         return true;
     // Only the fixed-extent bridge may drive the game's selection state; the
-    // hidden native source windows (and any synthetic input Spice forwards
-    // there) are rejected. Uses the cached handle: the gate must never create
+    // output windows route selection through the bridge before this gate.
+    // Uses the cached handle: the gate must never create
     // a window from inside another window's message handler.
     return window != nullptr && window == bridge;
 }

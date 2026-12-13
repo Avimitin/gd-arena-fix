@@ -16,6 +16,10 @@ namespace routing_layout = target::layout::routing;
 struct Destination {
     Role role = Role::Main;
     HWND window = nullptr;
+    bool borrowed = false;
+    LONG_PTR style = 0, extended = 0;
+    RECT original{};
+    bool first_present = true;
     IDirect3DSwapChain9* chain = nullptr;
     unsigned width = 0, height = 0;
     bool cadence = false;
@@ -30,6 +34,7 @@ struct State {
     bool dirty = false;
     IDirect3DDevice9Ex* device = nullptr;
     Resolution resolution;
+    detail::SourceWindows windows{};
     std::array<Destination, role_count> destinations;
     std::array<Destination*, role_count> pending{};
     unsigned pending_count = 0;
@@ -152,34 +157,20 @@ bool read_record_vector(RecordVector& out, std::string& error) {
     out.count = count;
     return true;
 }
-// Hides every native output window. Called after each successful acquisition
-// because the game re-shows its windows while rebuilding presentation.
-void hide_source_windows() {
-    if (!game)
-        return;
+// Records are in device slot order, which need not match logical role order.
+bool read_source_windows(detail::SourceWindows& windows, std::string& error) {
     RecordVector vector;
-    std::string error;
-    if (!read_record_vector(vector, error)) {
-        log("WARNING: native source windows cannot be hidden: %s", error.c_str());
-        return;
+    if (!detail::validate_role_table(error) || !read_record_vector(vector, error))
+        return false;
+    auto table = *reinterpret_cast<const int* const*>(at(target::get().routing.role_table));
+    for (unsigned index = 0; index < role_count; ++index) {
+        auto record = vector.begin + size_t(table[index]) * routing_layout::record_stride;
+        HWND window = *reinterpret_cast<HWND*>(record + routing_layout::record_window);
+        DWORD process = 0;
+        if (window && GetWindowThreadProcessId(window, &process) && process == GetCurrentProcessId())
+            windows[index] = window;
     }
-    unsigned hidden = 0;
-    for (unsigned index = 0; index < vector.count; ++index) {
-        HWND window = *reinterpret_cast<HWND*>(vector.begin + size_t(index) * routing_layout::record_stride +
-                                               routing_layout::record_window);
-        if (window) {
-            ShowWindow(window, SW_HIDE);
-            ++hidden;
-        }
-    }
-    log("Routed mode: %u native source window(s) hidden; destination windows own presentation", hidden);
-}
-HWND main_source_window() {
-    RecordVector vector;
-    std::string error;
-    if (!read_record_vector(vector, error) || !vector.count)
-        return nullptr;
-    return *reinterpret_cast<HWND*>(vector.begin + routing_layout::record_window);
+    return true;
 }
 double now_seconds() {
     if (!state.frequency.QuadPart)
@@ -243,6 +234,64 @@ HWND create_destination_window(Role role, bool focusable, const RECT& rectangle)
                      rectangle.bottom - rectangle.top, SWP_NOACTIVATE);
     return window;
 }
+void release_window(Destination& d) {
+    if (!d.window)
+        return;
+    if (d.borrowed) {
+        if (detach_native_window(d.window)) {
+            SetWindowLongPtrW(d.window, GWL_STYLE, d.style);
+            SetWindowLongPtrW(d.window, GWL_EXSTYLE, d.extended);
+            const auto& r = d.original;
+            // Exclusive D3D can promote the focus window to the topmost band.
+            // Writing GWL_EXSTYLE alone does not undo that promotion.
+            SetWindowPos(d.window, d.extended & WS_EX_TOPMOST ? HWND_TOPMOST : HWND_NOTOPMOST, r.left, r.top,
+                         r.right - r.left, r.bottom - r.top,
+                         SWP_FRAMECHANGED | SWP_NOACTIVATE | (d.style & WS_VISIBLE ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+        }
+    } else {
+        cancel_window(d.window);
+        detach_window(d.window);
+        DestroyWindow(d.window);
+    }
+    d.window = nullptr;
+    d.borrowed = false;
+}
+bool setup_window(Destination& d, HWND source, const Placement& placement, bool focusable) {
+    const auto& r = placement.destination;
+    d.width = unsigned(r.right - r.left);
+    d.height = unsigned(r.bottom - r.top);
+    WindowTarget target;
+    target.role = d.role;
+    target.selection = d.role == Role::Touch;
+    target.content = content_rect(d.width, d.height, native_touch_width, native_touch_height, placement.stretch);
+    if (source && !(GetWindowLongPtrW(source, GWL_STYLE) & WS_CHILD) && GetWindowRect(source, &d.original) &&
+        attach_native_window(source, target)) {
+        d.borrowed = true;
+        d.window = source;
+        d.style = GetWindowLongPtrW(source, GWL_STYLE);
+        d.extended = GetWindowLongPtrW(source, GWL_EXSTYLE);
+        auto ex = d.extended & ~(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE | WS_EX_DLGMODALFRAME |
+                                 WS_EX_NOACTIVATE | WS_EX_TRANSPARENT);
+        SetWindowLongPtrW(source, GWL_STYLE, (d.style & ~(WS_OVERLAPPEDWINDOW | WS_MINIMIZE | WS_MAXIMIZE)) | WS_POPUP);
+        SetWindowLongPtrW(source, GWL_EXSTYLE, focusable ? ex : ex | WS_EX_NOACTIVATE);
+        RECT client{};
+        POINT origin{};
+        if (SetWindowPos(source, HWND_TOP, r.left, r.top, d.width, d.height,
+                         SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOACTIVATE) &&
+            GetClientRect(source, &client) && ClientToScreen(source, &origin) && origin.x == r.left &&
+            origin.y == r.top && client.right == LONG(d.width) && client.bottom == LONG(d.height) &&
+            IsWindowVisible(source))
+            return true;
+        release_window(d);
+    }
+    if (source)
+        log("Routed %s: native HWND %p unavailable, trying dedicated window", role_name(d.role), source);
+    d.window = create_destination_window(d.role, focusable, r);
+    if (!d.window)
+        return false;
+    attach_window(d.window, target);
+    return true;
+}
 bool create_destination_chain(IDirect3DDevice9Ex* device, Destination& destination, bool cadence, std::string& error) {
     D3DPRESENT_PARAMETERS parameters{};
     parameters.BackBufferWidth = destination.width;
@@ -276,8 +325,6 @@ void prepare_game_outputs(const std::array<IDirect3DSurface9*, role_count>& sour
         return;
     }
     state.blocked = false;
-    hide_source_windows();
-    set_game_window(main_source_window());
     IDirect3DDevice9Ex* native_device = nullptr;
     for (auto* surface : sources) {
         if (!surface)
@@ -417,10 +464,10 @@ void apply_source_contract(int64_t params, int slot) {
         *record_width = width;
         *record_height = height;
     }
-    // Hide the freshly created native window immediately: the game shows it in
-    // this function, long before source acquisition completes.
-    if (HWND window = *reinterpret_cast<HWND*>(record + routing_layout::record_window))
-        ShowWindow(window, SW_HIDE);
+    // Keep enabled HWNDs available until we know which ones can present.
+    if (!config().routes[role].enabled)
+        if (HWND window = *reinterpret_cast<HWND*>(record + routing_layout::record_window))
+            ShowWindow(window, SW_HIDE);
 }
 bool read_game_sources(std::array<IDirect3DSurface9*, role_count>& sources, std::string& error) {
     sources.fill(nullptr);
@@ -511,13 +558,21 @@ bool validate_role_table(std::string& error) {
     }
     return true;
 }
-bool prepare(IDirect3DDevice9Ex* native_device, const Resolution& resolution, std::string& error) {
+bool prepare(IDirect3DDevice9Ex* native_device, const Resolution& resolution, std::string& error,
+             const SourceWindows& windows) {
     error.clear();
     if (!native_device) {
         error = "no native device";
         return false;
     }
-    if (state.prepared && state.device == native_device && same_resolution(state.resolution, resolution))
+    SourceWindows sources = windows;
+    if (game) {
+        if (!read_source_windows(sources, error))
+            return false;
+        set_game_window(sources[size_t(Role::Main)]);
+    }
+    if (state.prepared && state.device == native_device && state.windows == sources &&
+        same_resolution(state.resolution, resolution))
         return true;
     const ScopedDpiAwareness dpi;
     // Hold a strong reference across release(): the caller may pass the same
@@ -526,100 +581,99 @@ bool prepare(IDirect3DDevice9Ex* native_device, const Resolution& resolution, st
     release();
     state.device = native_device;
     state.resolution = resolution;
+    state.windows = sources;
     state.prepared = true; // a deliberate all-off configuration is a valid mode.
     ensure_input_bridge();
-    Role cadence = cadence_role(resolution);
-    // All device windows must exist before any exclusive device is created.
-    // Every fullscreen device uses the same focus window, with its own device
-    // window and its own physical adapter (no ADAPTERGROUP_DEVICE).
+    Resolution viable = resolution;
     for (unsigned index = 0; index < role_count; ++index) {
-        const auto role = Role(index);
-        auto& destination = state.destinations[index];
-        destination = Destination{};
-        destination.role = role;
+        auto& d = state.destinations[index];
+        d = Destination{};
+        d.role = Role(index);
+        const HWND source = sources[index];
         if (!resolution.routed[index])
             continue;
-        const RECT rectangle = resolution.placement[index].destination;
-        destination.width = unsigned(rectangle.right - rectangle.left);
-        destination.height = unsigned(rectangle.bottom - rectangle.top);
-        destination.window = create_destination_window(role, role == cadence, rectangle);
-        if (!destination.window) {
-            error = "destination window creation failed";
-            log("ERROR: routed %s destination window failed: %lu", role_name(role), GetLastError());
-            continue;
+        // A Spice configuration may map multiple records onto a single HWND.
+        // Never move or hide a window already assigned to another output.
+        const HWND candidate = source && !owns_window(source) ? source : nullptr;
+        if (!setup_window(d, candidate, resolution.placement[index], d.role == cadence_role(resolution))) {
+            viable.routed[index] = false;
+            log("ERROR: routed %s destination window failed: %lu", role_name(d.role), GetLastError());
         }
-        WindowTarget target;
-        target.role = role;
-        target.selection = role == Role::Touch;
-        target.content = content_rect(destination.width, destination.height, native_touch_width, native_touch_height,
-                                      resolution.placement[index].stretch);
-        target.native_width = native_touch_width;
-        target.native_height = native_touch_height;
-        attach_window(destination.window, target);
     }
-    Resolution viable = resolution;
-    for (unsigned index = 0; index < role_count; ++index)
-        viable.routed[index] = resolution.routed[index] && state.destinations[index].window;
+    // Create the common focus device first. If that fails we can re-elect
+    // focus without touching any working fullscreen devices.
     HWND focus = nullptr;
-    // If the cadence route fails, re-elect from the surviving routes and
-    // recreate their devices with that visible common focus window. A bad main
-    // mode must not leave a valid touch/side fullscreen device tied to a hidden
-    // failed main window. At least one candidate is removed on each retry.
-    for (unsigned attempt = 0; attempt < role_count && viable.routed_count(); ++attempt) {
-        cadence = cadence_role(viable);
-        focus = destination_window(cadence);
-        for (unsigned index = 0; index < role_count; ++index) {
-            auto& destination = state.destinations[index];
-            if (!viable.routed[index])
-                continue;
-            const auto role = Role(index);
-            LONG_PTR style = GetWindowLongPtrW(destination.window, GWL_EXSTYLE);
-            style = role == cadence ? style & ~LONG_PTR(WS_EX_NOACTIVATE) : style | WS_EX_NOACTIVATE;
-            SetWindowLongPtrW(destination.window, GWL_EXSTYLE, style);
-            const RECT rectangle = resolution.placement[index].destination;
-            bool created;
-            if (resolution.placement[index].mode == OutputMode::Exclusive) {
-                destination.exclusive = std::make_unique<ExclusiveOutput>();
-                created = destination.exclusive->create(
-                    native_device, destination.window, focus, resolution.monitor[index], destination.width,
-                    destination.height, resolution.placement[index].refresh, role == cadence, error);
-                if (created) {
-                    destination.chain = destination.exclusive->chain();
-                    destination.chain->AddRef();
-                    destination.cadence = role == cadence;
+    while (viable.routed_count()) {
+        const Role role = cadence_role(viable);
+        const auto index = size_t(role);
+        auto& d = state.destinations[index];
+        const bool cadence = !focus;
+        auto placement = resolution.placement[index];
+        bool desktop_retry = false;
+        viable.routed[index] = false;
+        for (;;) {
+            const auto style = GetWindowLongPtrW(d.window, GWL_EXSTYLE);
+            SetWindowLongPtrW(d.window, GWL_EXSTYLE,
+                              cadence ? style & ~LONG_PTR(WS_EX_NOACTIVATE) : style | WS_EX_NOACTIVATE);
+            if (placement.mode == OutputMode::Exclusive) {
+                d.exclusive = std::make_unique<ExclusiveOutput>();
+                if (d.exclusive->create(native_device, d.window, focus ? focus : d.window, resolution.monitor[index],
+                                        d.width, d.height, placement.refresh, cadence, error)) {
+                    d.chain = d.exclusive->chain();
+                    d.chain->AddRef();
+                    d.cadence = cadence;
                 } else {
-                    destination.exclusive.reset();
+                    d.exclusive.reset();
                 }
             } else {
-                created = create_destination_chain(native_device, destination, role == cadence, error);
+                create_destination_chain(native_device, d, cadence, error);
             }
-            if (!created) {
-                viable.routed[index] = false;
-                log("ERROR: routed %s: %s", role_name(role), error.c_str());
-                // Keep a failed route's HWND alive: it may be the common focus
-                // window used by another fullscreen device. It displays nothing.
-                ShowWindow(destination.window, SW_HIDE);
+            if (d.chain) {
+                if (cadence)
+                    focus = d.window;
+                log("Routed %s: window %p %ux%u at %ld,%ld cadence=%d owner=%s", role_name(role), d.window, d.width,
+                    d.height, placement.destination.left, placement.destination.top, int(cadence),
+                    d.borrowed ? "game" : "plugin");
+                break;
+            }
+            log("ERROR: routed %s (%s HWND): %s", role_name(role), d.borrowed ? "game" : "plugin", error.c_str());
+            const bool retry = d.borrowed;
+            release_window(d);
+            if (retry && setup_window(d, nullptr, placement, cadence)) {
+                log("Retrying %s on a dedicated window with the same presentation mode", role_name(role));
                 continue;
             }
-            log("Routed %s: window %p %ux%u at %ld,%ld cadence=%d", role_name(role), destination.window,
-                destination.width, destination.height, rectangle.left, rectangle.top, int(destination.cadence));
-            if (game) {
-                auto table = *reinterpret_cast<const int* const*>(at(target::get().routing.role_table));
-                if (table)
-                    log("Routed source %s: role slot %d", role_name(role), table[index]);
+            // A custom mode can be unavailable on another PC. Keep the
+            // selected adapter and exclusive presentation, including vsync.
+            const RECT desktop = resolution.monitor[index].desktop;
+            if (role != Role::Main || placement.mode != OutputMode::Exclusive || desktop_retry ||
+                IsRectEmpty(&desktop) || (!placement.refresh && EqualRect(&desktop, &placement.destination)))
+                break;
+            desktop_retry = true;
+            placement.destination = desktop;
+            placement.refresh = 0;
+            log("Retrying main in exclusive fullscreen at the selected monitor's desktop mode");
+            if (!setup_window(d, sources[index], placement, cadence))
+                break;
+        }
+    }
+    for (const auto source : sources)
+        if (source && !owns_window(source))
+            ShowWindow(source, SW_HIDE);
+    if (!focus && resolution.routed_count()) {
+        log("ERROR: no requested display could present. Check the output errors above.");
+        if (routed_mode()) {
+            const int choice =
+                MessageBoxW(nullptr,
+                            L"None of the selected displays could start. Check gd-arena-fix.log beside the DLL.\n"
+                            L"Retry display initialization? Cancel leaves routing suspended until a display change.",
+                            L"GD Arena Fix", MB_RETRYCANCEL | MB_ICONERROR | MB_SETFOREGROUND);
+            if (choice == IDRETRY) {
+                release();
+                error = "display initialization retry requested";
+                return false;
             }
         }
-        if (state.destinations[size_t(cadence)].chain)
-            break;
-        for (auto& destination : state.destinations) {
-            if (destination.chain) {
-                destination.chain->Release();
-                destination.chain = nullptr;
-            }
-            destination.exclusive.reset();
-            destination.cadence = false;
-        }
-        focus = nullptr;
     }
     if (routed_mode() && focus && IsWindowVisible(focus))
         SetForegroundWindow(focus); // keyboard and Alt+F4 keep working through the output window.
@@ -638,23 +692,16 @@ void release() {
         if (!destination.window)
             continue;
         cancel_window(destination.window);
-        detach_window(destination.window);
         if (destination.chain) {
             destination.chain->Release();
             destination.chain = nullptr;
         }
         destination.exclusive.reset();
     }
-    // Destroy the common focus window only after every fullscreen device has
-    // released ownership and restored its display mode.
-    for (auto& destination : state.destinations) {
-        if (!destination.window)
-            continue;
-        DestroyWindow(destination.window);
-        destination.window = nullptr;
-        destination.failures = 0;
-        destination.cadence = false;
-    }
+    // D3D also subclasses the focus window. Release every fullscreen device
+    // before unhooking or restoring a game window, or destroying our own.
+    for (auto& destination : state.destinations)
+        release_window(destination);
     if (state.device) {
         state.device->Release();
         state.device = nullptr;
@@ -662,6 +709,7 @@ void release() {
     state.prepared = false;
     state.pending_count = 0;
     state.resolution = Resolution{};
+    state.windows = {};
 }
 bool prepared() {
     return state.prepared;
@@ -756,8 +804,15 @@ FrameResult present_copies() {
                 result.failed++;
                 continue;
             }
-            if (displayed(hr))
+            if (displayed(hr)) {
+                if (destination->first_present) {
+                    log("First routed %s present: HWND=%p mode=%s owner=%s", role_name(destination->role),
+                        destination->window, destination->exclusive ? "exclusive" : "borderless",
+                        destination->borrowed ? "game" : "plugin");
+                    destination->first_present = false;
+                }
                 result.presented++;
+            }
             if (destination->cadence && displayed(hr))
                 result.cadence = true;
         }
@@ -886,7 +941,7 @@ FrameResult present_frame() {
     }
     state.sources_reported = false;
     Microsoft::WRL::ComPtr<IDirect3DSurface9> composite;
-    if (state.resolution.routed[size_t(Role::Main)]) {
+    if (state.destinations[size_t(Role::Main)].chain) {
         auto& main = sources[size_t(Role::Main)];
         const auto& dest = state.destinations[size_t(Role::Main)];
         composite.Attach(present_routed_overlay(state.device, main, dest.window, dest.width, dest.height,

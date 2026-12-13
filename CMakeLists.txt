@@ -67,7 +67,7 @@ add_library(gd-core OBJECT
 target_compile_options(gd-core PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:/W4;/EHsc>")
 # Preserve direct function addresses for the assembly bridges and unwind checks.
 target_link_options(gd-core INTERFACE /INCREMENTAL:NO)
-target_link_libraries(gd-core PUBLIC minhook bcrypt user32 gdi32 d3d9 windowsapp windowscodecs ole32 mfplat mfreadwrite mfuuid)
+target_link_libraries(gd-core PUBLIC minhook bcrypt user32 comctl32 gdi32 d3d9 windowsapp windowscodecs ole32 mfplat mfreadwrite mfuuid)
 
 # spice2x loads the DLL through LoadLibrary; it exports no link-time API.
 add_library(gd-arena-fix MODULE src/entry.cpp src/licenses.rc)

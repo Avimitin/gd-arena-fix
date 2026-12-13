@@ -50,8 +50,7 @@ class TouchTracker {
     POINT last_{0, 0};
 };
 
-// Destination window plumbing. Every routed window is owned by the mod and
-// created on the device thread; its queue is pumped from present_frame().
+// The game pumps borrowed windows. Only dedicated outputs use the mod's pump.
 struct WindowTarget {
     Role role = Role::Main;
     bool selection = false; // only the routed touch output injects selection input
@@ -59,6 +58,8 @@ struct WindowTarget {
     unsigned native_width = native_touch_width, native_height = native_touch_height;
 };
 void attach_window(HWND window, const WindowTarget& target);
+bool attach_native_window(HWND window, const WindowTarget& target);
+bool detach_native_window(HWND window);
 // Injects a release for a held contact before the window or its device goes
 // away; safe to call at any time.
 void cancel_window(HWND window);
@@ -81,8 +82,7 @@ void cancel_all_selection();
 // input bridge; keyboard, close and lifecycle messages always pass through.
 bool native_input_allowed(HWND window, UINT message);
 bool selection_message(UINT message);
-// The game's own window; keyboard, close and diagnostics keep working through
-// it while the native output windows are hidden.
+// Dedicated windows forward keyboard and close requests to the game's Main HWND.
 void set_game_window(HWND window);
 HWND game_window();
 // Production resolves the verified native handler from the profile; tests
