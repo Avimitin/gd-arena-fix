@@ -47,9 +47,72 @@ struct BatchContext {
 static thread_local BatchContext batch_context;
 struct NoteContext {
     bool active = false;
-    float until = 0, speed = 0;
+    float until = 0, speed = 0, raw_until = 0;
 };
 static thread_local NoteContext context;
+// Aggregate submissions within a native chart pass. No per-note events,
+// logging, texture reads or GPU synchronization in the frame profiler.
+struct AlphaRange {
+    unsigned upcoming = 0, faded = 0, minimum = 255, maximum = 0, crossed = 0;
+
+    void observe(unsigned alpha) {
+        if ((context.raw_until >= 0) != (context.until >= 0))
+            ++crossed;
+        if (!(context.until >= 0))
+            return;
+        ++upcoming;
+        faded += alpha < 255;
+        minimum = std::min(minimum, alpha);
+        maximum = std::max(maximum, alpha);
+    }
+    void flush(const char* name, double now) const {
+        if (!upcoming && !crossed)
+            return;
+        const uint64_t counts = (uint64_t(faded) << 32) | upcoming;
+        const uint64_t range = (uint64_t(crossed) << 16) | (maximum << 8) | (upcoming ? minimum : 0);
+        profile::record(name, now, now, counts, range);
+    }
+};
+struct Appearance {
+    int player;
+    AlphaRange standard{}, alternate{}, special0{}, special1{};
+    unsigned low_speed = UINT_MAX, high_speed = 0;
+    void observe(unsigned alpha, int hit, unsigned char family) {
+        // Families 0 and 1 use their own textures. Only the regular
+        // fret-head path uses hit to switch sprite banks.
+        auto& range = family == 0 ? special0 : family == 1 ? special1 : hit ? alternate : standard;
+        range.observe(alpha);
+        if (context.until >= 0 && context.speed >= 0 && context.speed < 1e6f) {
+            const auto speed = unsigned(context.speed * 1000.0 + .5);
+            low_speed = std::min(low_speed, speed);
+            high_speed = std::max(high_speed, speed);
+        }
+    }
+    void flush() const {
+        const bool upcoming = standard.upcoming || alternate.upcoming || special0.upcoming || special1.upcoming;
+        if (!upcoming && !standard.crossed && !alternate.crossed && !special0.crossed && !special1.crossed)
+            return;
+        const auto now = seconds();
+        standard.flush(player ? "Guitar P2 alpha" : "Guitar P1 alpha", now);
+        alternate.flush(player ? "Guitar P2 alternate alpha" : "Guitar P1 alternate alpha", now);
+        special0.flush(player ? "Guitar P2 family 0 alpha" : "Guitar P1 family 0 alpha", now);
+        special1.flush(player ? "Guitar P2 family 1 alpha" : "Guitar P1 family 1 alpha", now);
+        if (!upcoming)
+            return;
+        const auto& p = target::get();
+        const auto* options = memory<const uint8_t*>(p.note_options);
+        const auto machine = memory<uint32_t>(p.machine_class);
+        uint64_t style = uint64_t(machine) << 32;
+        if (options) {
+            using namespace target::layout;
+            style |= (1u << 24) | (unsigned(options[note_artwork + player * note_artwork_stride]) << 16) |
+                     (unsigned(options[note_fade2 + player]) << 8) | options[note_fade1 + player];
+        }
+        profile::record(player ? "Guitar P2 style" : "Guitar P1 style", now, now, style,
+                        (uint64_t(high_speed) << 32) | low_speed);
+    }
+};
+static thread_local Appearance* appearance;
 static thread_local NoteClock dm_note_clock;
 // The game presents the previous image before sampling the new notes.
 // At that point the frame-entry delta still describes the previous update.
@@ -209,12 +272,19 @@ static int64_t __fastcall batch(int player, float time, unsigned mode, int64_t u
         }
     }
     // Leave traversal, hit state and the shared song clock on the native time.
+    const auto outer = appearance;
+    Appearance sample{player};
+    appearance = config.profile_notes && unsigned(player) < 2 && profile::recording() ? &sample : nullptr;
     const auto result = original_batch(player, time, mode, unused, skin);
+    if (appearance)
+        sample.flush();
+    appearance = outer;
     batch_context = saved_batch;
     return result;
 }
 __declspec(noinline) static int64_t __fastcall position(int player, int lane, float until, float tail, float speed,
                                                         int hit, unsigned mode, unsigned char skin) {
+    const float raw_until = until;
     if (batch_context.active && batch_context.player == player && batch_context.mode == mode &&
         batch_context.skin == skin && std::isfinite(until) && std::isfinite(tail)) {
         const auto caller = _ReturnAddress();
@@ -231,10 +301,10 @@ __declspec(noinline) static int64_t __fastcall position(int player, int lane, fl
             }
         }
     }
-    if (!config.diagnostics)
+    if (!config.diagnostics && !appearance)
         return original_position(player, lane, until, tail, speed, hit, mode, skin);
     const auto saved = context;
-    context = {true, until, speed};
+    context = {true, until, speed, raw_until};
     auto result = original_position(player, lane, until, tail, speed, hit, mode, skin);
     context = saved;
     return result;
@@ -242,8 +312,11 @@ __declspec(noinline) static int64_t __fastcall position(int player, int lane, fl
 static int64_t __fastcall draw(int player, float x, float y, float tail, int lane, unsigned char alpha, int hit,
                                unsigned mode, unsigned char skin) {
     // Match the renderer's outer Y culling. Restrict to ordinary note heads.
-    if (config.diagnostics && context.active && unsigned(player) < 2 && lane >= 0 && lane <= 8 && y >= -100.0f &&
-        y <= 820.0f && (mode != 0 || y >= 300.0f)) {
+    const bool visible = context.active && unsigned(player) < 2 && lane >= 0 && lane <= 8 && y >= -100.0f &&
+                         y <= 820.0f && (mode != 0 || y >= 300.0f);
+    if (visible && appearance && appearance->player == player)
+        appearance->observe(alpha, hit, skin);
+    if (visible && config.diagnostics) {
         auto& s = stats[player];
         if (context.until >= 0) {
             ++s.upcoming;
@@ -268,13 +341,14 @@ static int64_t __fastcall draw(int player, float x, float y, float tail, int lan
 }
 std::vector<DiagnosticHook> note_diagnostic_hooks() {
     std::vector<DiagnosticHook> hooks;
-    if ((config.note_smoothing && gf_callers_valid && config.refresh > 60) || config.diagnostics) {
+    const bool observe = config.diagnostics || config.profile_notes;
+    if ((config.note_smoothing && gf_callers_valid && config.refresh > 60) || observe) {
         hooks.push_back(bind_hook(target::get().note_batch, reinterpret_cast<void*>(batch),
                                   reinterpret_cast<void**>(&original_batch)));
         hooks.push_back(bind_hook(target::get().note_position, reinterpret_cast<void*>(position),
                                   reinterpret_cast<void**>(&original_position)));
     }
-    if (config.diagnostics)
+    if (observe)
         hooks.push_back(bind_hook(target::get().note_draw, reinterpret_cast<void*>(draw),
                                   reinterpret_cast<void**>(&original_draw)));
     return hooks;

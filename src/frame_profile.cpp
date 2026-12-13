@@ -207,14 +207,22 @@ void collect(std::filesystem::path marker, std::filesystem::path output, unsigne
 }
 } // namespace
 
+bool requested(const wchar_t* ini) noexcept {
+    try {
+        const auto marker = std::filesystem::path(ini).replace_extension(L".profile-once");
+        WIN32_FILE_ATTRIBUTE_DATA info{};
+        return GetFileAttributesExW(marker.c_str(), GetFileExInfoStandard, &info) &&
+               !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
+               !info.nFileSizeLow && !info.nFileSizeHigh;
+    } catch (...) {
+        return false;
+    }
+}
 void arm(const wchar_t* ini, unsigned duration_ms) noexcept {
+    if (!requested(ini))
+        return;
     try {
         auto marker = std::filesystem::path(ini).replace_extension(L".profile-once");
-        WIN32_FILE_ATTRIBUTE_DATA info{};
-        if (!GetFileAttributesExW(marker.c_str(), GetFileExInfoStandard, &info) ||
-            (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) || info.nFileSizeLow ||
-            info.nFileSizeHigh)
-            return;
         auto output = std::filesystem::path(ini).replace_extension(
             L".profile-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".csv");
         std::thread(collect, marker, output, duration_ms).detach();

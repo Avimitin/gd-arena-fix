@@ -54,6 +54,7 @@ void initialize() {
         return;
     }
     config = read_config(ini);
+    config.profile_notes = profile::requested(ini);
     // Spice-managed output keeps the native side and touch sources available to its overlay.
     if (!routing::requested()) {
         config.disable_live2d = false;
@@ -122,7 +123,8 @@ void initialize() {
     HMODULE pinned = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                        reinterpret_cast<LPCWSTR>(&initialize), &pinned);
-    profile::arm(ini);
+    if (config.profile_notes)
+        profile::arm(ini);
     active = true;
     log("Hooks installed. Main logical coordinates: 3840x2160; render target: %ux%u. Runtime gameplay validation is "
         "required.",

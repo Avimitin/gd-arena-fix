@@ -206,7 +206,7 @@ struct Profile {
     uintptr_t raw_cursor, afp_return, afp_import;
     uintptr_t audio_format, audio_main, audio_alternate, song_previous, song_raw, song_output, scene_pointer;
     uintptr_t menu_subtick, menu_seconds, menu_paused, play_mode, play_ticks, play_paused;
-    uintptr_t game_mode_pointer, dm_effects, dm_judgments, note_options;
+    uintptr_t game_mode_pointer, dm_effects, dm_judgments, note_options, machine_class;
     // Supporting native routines/globals used by the isolated game-image tests.
     uintptr_t song_reset;
     Site filter_division0, filter_division1;
@@ -769,6 +769,7 @@ inline constexpr Profile delta{
     .dm_effects = 0x182F55B98,
     .dm_judgments = 0x1B04C3784,
     .note_options = 0x1808C4A50,
+    .machine_class = 0x182927B78,
     .song_reset = 0x180287190,
     .filter_division0 = {0x180287060, {0xc5, 0xf2, 0x5e, 0x15, 0x24, 0x19, 0x3e, 0x00}},
     .filter_division1 = {0x180287133, {0xc5, 0xf2, 0x5e, 0x15, 0x51, 0x18, 0x3e, 0x00}},
@@ -2203,6 +2204,7 @@ inline constexpr size_t sprite_object = 0, sprite_active = 12, sprite_frame = 16
 inline constexpr size_t dm_effect_stride = 184, dm_lanes = 9;
 inline constexpr size_t entry_display_cache = 0x551110, entry_fixture_size = 0x556a00, entry_warning_counter = 4;
 inline constexpr size_t note_fade1 = 4188, note_fade2 = 4190;
+inline constexpr size_t note_artwork = 0x1D53, note_artwork_stride = 12;
 // Additional fields needed to exercise native routines in isolated fixtures.
 inline constexpr size_t track_size = 112, track_positions = 24, track_alpha = 56;
 inline constexpr size_t callback_size = 40, callback_function = 8;

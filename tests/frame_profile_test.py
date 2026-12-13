@@ -30,6 +30,19 @@ with tempfile.TemporaryDirectory() as folder:
         assert sum(r.name == name+" frame entry" for r in rows) == 1
     summary = report.analyze(capture)
     assert "Drum clock" in summary and "Video read" in summary
+    assert "Submitted alpha 255\u2013255" in summary and "Submitted alpha 96\u201396" in summary
+    assert "Guitar P1 family 0" in summary and "Guitar P2 family 1" in summary
+    assert "Guitar P1 alternate" in summary and "Submitted alpha 50\u201350" in summary
+    assert "Machine 3" in summary and "skin 5" in summary and "fade flags 0/1" in summary
+    assert "all sampled draws are opaque" in summary and "some draws use transparency" in summary
+    for player in (1, 2):
+        alpha = [report.alpha_sample(r) for r in rows if r.name == f"Guitar P{player} alpha"]
+        assert alpha and all(a["upcoming"] == 1 and a["faded"] == player - 1 for a in alpha)
+        assert all(a["crossed judgment"] == 0 for a in alpha)
+        for suffix in (" alternate alpha", " family 0 alpha", " family 1 alpha"):
+            samples = [report.alpha_sample(r) for r in rows if r.name == f"Guitar P{player}"+suffix]
+            assert samples and all(a["upcoming"] == a["faded"] == 1 for a in samples)
+    assert report.alpha_sample(report.Event(0, 0, 1, "", 0, 2 << 16))["crossed judgment"] == 2
     assert "Guitar P1 clock" in summary and "Guitar P2 clock" in summary
     assert "callback interval" in capture.with_suffix(".html").read_text(encoding="utf8")
     events = json.loads(capture.with_suffix(".trace.json").read_text(encoding="utf8"))["traceEvents"]

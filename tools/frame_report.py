@@ -13,6 +13,10 @@ from typing import NamedTuple
 
 
 CLOCKS = ("Drum clock", "Guitar P1 clock", "Guitar P2 clock")
+GUITAR_PLAYERS = ("Guitar P1", "Guitar P2")
+ALPHA_BANKS = {"standard": " alpha", "alternate": " alternate alpha",
+               "family 0": " family 0 alpha", "family 1": " family 1 alpha"}
+ALPHA_EVENTS = {p+suffix for p in GUITAR_PLAYERS for suffix in ALPHA_BANKS.values()}
 
 
 class Event(NamedTuple):
@@ -44,6 +48,51 @@ def percentile(data, q):
     return sorted(data)[max(0, math.ceil(len(data) * q) - 1)]
 
 
+def alpha_sample(row):
+    return {"upcoming": row.a & 0xffffffff, "faded": row.a >> 32, "min alpha": row.b & 255,
+            "max alpha": (row.b >> 8) & 255, "crossed judgment": row.b >> 16}
+
+
+def note_style(row):
+    style = {"machine": row.a >> 32}
+    if row.a & (1 << 24):
+        style.update({"fade 1": row.a & 255, "fade 2": (row.a >> 8) & 255, "skin": (row.a >> 16) & 255})
+    if row.b & 0xffffffff != 0xffffffff:
+        style.update({"min speed": (row.b & 0xffffffff)/1000, "max speed": (row.b >> 32)/1000})
+    return style
+
+
+def appearance_summary(groups):
+    lines = []
+    for player in GUITAR_PLAYERS:
+        for label, suffix in ALPHA_BANKS.items():
+            alpha = [alpha_sample(r) for r in groups[player+suffix]]
+            if not alpha:
+                continue
+            upcoming = sum(a["upcoming"] for a in alpha)
+            faded = sum(a["faded"] for a in alpha)
+            crossed = sum(a["crossed judgment"] for a in alpha)
+            lines.append(f"{player} {label} · {upcoming} upcoming draws · {faded} faded · "
+                         f"{crossed} crossed the judgment line after smoothing")
+            visible = [a for a in alpha if a["upcoming"]]
+            if not visible:
+                continue
+            low = min(a["min alpha"] for a in visible)
+            high = max(a["max alpha"] for a in visible)
+            lines.append(f"Submitted alpha {low}–{high} of 255 · " +
+                         ("some draws use transparency" if faded else "all sampled draws are opaque"))
+        styles = [note_style(r) for r in groups[player+" style"]]
+        speeds = [(s["min speed"], s["max speed"]) for s in styles if "min speed" in s]
+        if speeds:
+            lines.append(f"Speed scalar {min(a for a, _ in speeds):.3f}–{max(b for _, b in speeds):.3f}")
+        for machine, skin, f1, f2 in sorted({(s["machine"], s["skin"], s["fade 1"], s["fade 2"])
+                                             for s in styles if "skin" in s}):
+            lines.append(f"Machine {machine} · skin {skin} · fade flags {f1}/{f2}")
+    if lines:
+        lines.append("Draw counts include repeated passes. Alpha does not measure texture or display brightness.")
+    return lines
+
+
 def analyze(path):
     session, meta, rows, lost = load(path)
     groups = defaultdict(list)
@@ -68,6 +117,10 @@ def analyze(path):
             event.update(ph="i", s="t", args={"cycles" if r.name == "Presented" else "filetime": str(r.a)})
         elif r.name in ("Guitar P1 frame entry", "Guitar P2 frame entry"):
             event.update(ph="i", s="t")
+        elif r.name in ALPHA_EVENTS:
+            event.update(ph="C", args=alpha_sample(r))
+        elif r.name in ("Guitar P1 style", "Guitar P2 style"):
+            event.update(ph="C", args=note_style(r))
         elif r.name in CLOCKS:
             event.update(ph="C", args={"visual minus raw (ms)": (r.b-r.a)/1000})
         elif r.name == "Memory":
@@ -132,6 +185,7 @@ def analyze(path):
                       f" · {len(large)} large steps · {same} coincided with a late interval"
                       f" · {following} followed a late interval",
                       f"Visual step vs callback interval · RMS difference {error:.3f} ms"]
+    lines.extend(appearance_summary(groups))
     lines += ["", "Resource samples (one CPU core equals 1.00)"]
     for key in ("Process CPU", "Render CPU", "Process IO", "Memory", "GPU busy", "GPU video decode", "GPU dedicated"):
         values = defaultdict(list)

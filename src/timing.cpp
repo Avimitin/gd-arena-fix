@@ -293,8 +293,6 @@ void install_timing_and_present() {
         log("GuitarFreaks note projection disabled: caller validation failed; DrumMania remains enabled");
     }
     const auto diagnostics = [] {
-        if (!config.diagnostics && !(config.note_smoothing && gf_projection_callers_valid() && config.refresh > 60))
-            return std::vector<DiagnosticHook>{};
         auto hooks = note_diagnostic_hooks();
         if (config.diagnostics) {
             const auto selection = selection_diagnostic_hooks();

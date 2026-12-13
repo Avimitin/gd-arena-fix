@@ -15,6 +15,7 @@ namespace gd {
 struct Config {
     unsigned width = 1920, height = 1080, refresh = 60;
     bool diagnostics = false;
+    bool profile_notes = false; // One-shot request, independent of verbose logging.
     bool disable_live2d = true;
     bool disable_side_compositing = true;
     unsigned animation_timing = 0;
