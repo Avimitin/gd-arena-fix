@@ -1,4 +1,5 @@
 #include "characters.h"
+#include "frame_profile.h"
 #include "live2d_fit.h"
 #include <atomic>
 #include <algorithm>
@@ -290,6 +291,7 @@ void measure(Instance& instance, const uint8_t* model, const float* view) {
             instance.fit.x, instance.fit.y);
 }
 intptr_t __fastcall draw(uint8_t* model, const uint8_t* matrix) {
+    profile::Scope span{"Character draw"};
     if (!model || !matrix || !*reinterpret_cast<void**>(model + layout::loaded) || !model[layout::visible] ||
         model[layout::hidden])
         return original_draw(model, matrix);

@@ -21,7 +21,7 @@ export function outputRates(devices,draft,prefix) {
   return {rates:[...new Set(values)].sort((a,b)=>a-b),desktop:screen.hz};
 }
 
-export function renderSettings({selected, bindings, draft, devices, overrides, conversion}, t, actions) {
+export function renderSettings({selected, instrument, bindings, draft, devices, overrides, conversion}, t, actions) {
   function populate(input,items,value) {
     input.replaceChildren();
     for(const [v,name] of items)input.add(option(v,name));
@@ -177,19 +177,26 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
       label.htmlFor=id;
       input.id=id;input.type="text";input.spellcheck=false;input.maxLength=32766;
       input.value=draft[id];input.placeholder=t(level&&key!=="gameplay"?"inheritGameplay":"originalBackground");
-      input.setAttribute("aria-describedby",help.id);
+      const hint=element("small");
+      hint.className="video-hint";hint.id=id+"-hint";hint.setAttribute("role","status");
+      input.setAttribute("aria-describedby",help.id+" "+hint.id);
+      let timer;
       browse.setAttribute("aria-label",name+" · "+t("browseModel"));
       reset.title=name+" · "+t("resetModel");
       reset.setAttribute("aria-label",reset.title);
       function sync(){
         reset.disabled=!input.value;
         input.title=input.value||input.placeholder;
+        clearTimeout(timer);
+        hint.hidden=true;hint.textContent="";
+        if(/\.(mp4|m4v|mov|wmv|avi|mkv|webm)$/i.test(input.value))
+          timer=setTimeout(()=>{if(input.isConnected)actions.checkVideo(id,input.value);},300);
         if(level)selector.querySelector('[value="'+key+'"]').textContent=name+(input.value?" •":"");
       }
       input.oninput=()=>{sync();actions.edit(id,input.value);};
       browse.onclick=()=>actions.chooseBackground(id);
       reset.onclick=()=>{input.value="";input.oninput();input.focus();};
-      sync();row.append(label,input,browse,reset);section.append(row);
+      sync();row.append(label,input,browse,reset,hint);section.append(row);
     }
     rowFor("songSelect",t("songSelect"));
     const line=element("label",t("gameplay")+":");
@@ -197,6 +204,21 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     for(const item of Array.from(selector.options))rowFor(item.value,item.textContent,true);
     rowFor("scoreResult",t("scoreResult"));
     section.append(help);parent.append(section);
+  }
+  function profilePanel(parent){
+    const recording=section(parent,"gameplayProfile");
+    recording.id="profile-control";
+    const capture=element("button",t("recordSong")),help=element("p",t("profileHelp"));
+    capture.id="profile-once";capture.disabled=true;
+    capture.setAttribute("aria-describedby","profile-help");
+    help.id="profile-help";help.setAttribute("role","status");
+    const latest=element("div"),file=element("small"),show=element("button",t("showProfile"));
+    latest.id="profile-latest";latest.hidden=true;
+    file.id="profile-file";file.setAttribute("aria-live","polite");
+    show.id="profile-folder";show.onclick=actions.showProfile;
+    show.setAttribute("aria-describedby","profile-file");
+    latest.append(element("span",t("profileLatest")),file,show);
+    recording.append(capture,help,latest);
   }
   function generalPanel(parent){
     const basic=grid(section(parent,"routing"));
@@ -216,6 +238,7 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     }
     backgroundPanel(parent);
     displayTools(section(parent,"displays"));
+    profilePanel(parent);
     const tools=section(parent,"tools");
     toggle(tools,"display.diagnostics","diagnostics");
     const buttons=element("div");buttons.className="actions";tools.append(buttons);
@@ -254,7 +277,7 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     const feedback=element("p");
     feedback.id="binding-feedback";
     feedback.setAttribute("role","status");
-    parent.append(help,element("p",t("guitarEntry")),feedback);
+    parent.append(help,element("p",t(instrument==="drum"?"drumEntry":"guitarEntry")),feedback);
     const rows=new Map();
     function refresh(){
       feedback.textContent="";

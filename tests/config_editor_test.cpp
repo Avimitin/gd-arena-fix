@@ -422,7 +422,6 @@ int main(int argc, char** argv) {
                          "[display]\nWidth=3840\nLaterOnly=retained\n[outputs]\nEnabled=1\nEnabled=0\n"
                          "[output.main]\nEnabled=1\nMonitor=primary\n[output.main]\nX=999\n"
                          "[unknown]\nA=one\nA=two\n");
-        auto original = read_file(duplicate);
         auto dup = Model::open(duplicate);
         check(dup.get(L"display.width") == L"1920" && dup.get(L"display.refresh") == L"60" &&
                   dup.get(L"output.main.x") == L"0",
@@ -441,11 +440,8 @@ int main(int argc, char** argv) {
         GetPrivateProfileSectionW(L"outputs", section, DWORD(std::size(section)), duplicate.c_str());
         check(std::wstring(section) == L"Enabled=1" && section[wcslen(section) + 1] == 0,
               "runtime gets no duplicate keys");
-        bool backup_found = false;
         for (const auto& entry : std::filesystem::directory_iterator(directory))
-            if (entry.path().filename().wstring().starts_with(L"duplicates.ini.bak-"))
-                backup_found |= read_file(entry.path()) == original;
-        check(backup_found, "backup contains exact original bytes");
+            check(!entry.path().filename().wstring().starts_with(L"duplicates.ini.bak-"), "save leaves no INI backup");
         auto unchanged = read_file(duplicate);
         dup.save();
         check(read_file(duplicate) == unchanged, "compatible no-op save");

@@ -68,7 +68,7 @@ class Model {
     std::vector<Issue> validate(const std::vector<Monitor>& displays = {}) const;
     std::vector<unsigned char> serialize() const;
     // Save only to the opened file and reject changes since the last load.
-    void save(bool backup = true);
+    void save();
 
   private:
     std::wstring text_, newline_ = L"\r\n";

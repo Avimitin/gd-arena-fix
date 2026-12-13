@@ -1,4 +1,5 @@
 #include "mod.h"
+#include "frame_profile.h"
 #include "overlay_pointer.h"
 #include "routing.h"
 #include "navigation.h"
@@ -373,6 +374,7 @@ static HRESULT STDMETHODCALLTYPE stretch_rect(IDirect3DDevice9Ex* object, IDirec
     // System and arena movies converge here, before the lanes and result UI.
     if (object == device && !internal_call && movie_canvas_slot && source == *movie_canvas_slot &&
         backgrounds::main_region(src)) {
+        profile::Scope span{"Main movie copy"};
         if (auto custom = backgrounds::replacement(object)) {
             Microsoft::WRL::ComPtr<IDirect3DSurface9> surface;
             if (SUCCEEDED(custom->GetSurfaceLevel(0, &surface)) &&
@@ -388,7 +390,13 @@ static HRESULT STDMETHODCALLTYPE stretch_rect(IDirect3DDevice9Ex* object, IDirec
 static HRESULT STDMETHODCALLTYPE set_render_target(IDirect3DDevice9Ex* object, DWORD index,
                                                    IDirect3DSurface9* surface) {
     auto original = reinterpret_cast<SetRenderTarget>(original_method(object, 37));
+    const auto begin = profile::start();
     const HRESULT hr = original(object, index, surface);
+    if (begin) {
+        const auto done = seconds();
+        if (done - begin >= .0002)
+            profile::record("Slow SetRenderTarget", begin, done);
+    }
     if (object == device && index == 0 && SUCCEEDED(hr)) {
         canvas_bound = surface == canvas;
         movie_canvas_bound = surface && movie_canvas_slot && surface == *movie_canvas_slot;

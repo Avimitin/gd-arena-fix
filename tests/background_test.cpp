@@ -1,8 +1,20 @@
 #include "../src/backgrounds.h"
 #include "../src/config.h"
+#include "../src/video_transfer.h"
 #include <cstdio>
 using namespace gd::backgrounds;
 int wmain(int argc, wchar_t** argv) {
+    D3D11_TEXTURE2D_DESC desc{1920, 1088, 1, 8, DXGI_FORMAT_NV12, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_DECODER};
+    if (!transfer::decoder_surface(desc, 7, 1920, 1080) || transfer::decoder_surface(desc, 8, 1920, 1080) ||
+        transfer::decoder_surface(desc, 0, 1920, 1090))
+        return 12;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    if (transfer::decoder_surface(desc, 0, 1920, 1080))
+        return 13;
+    desc.BindFlags = D3D11_BIND_DECODER;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    if (transfer::decoder_surface(desc, 0, 1920, 1080))
+        return 14;
     Paths paths;
     if (paths.enabled())
         return 7;
@@ -47,10 +59,52 @@ int wmain(int argc, wchar_t** argv) {
         Stream stream(argv[i]);
         Frame frame;
         const bool video = kind(argv[i]) == Kind::Video;
+        Microsoft::WRL::ComPtr<IDirect3D9Ex> api;
+        Microsoft::WRL::ComPtr<IDirect3DDevice9Ex> device;
+        if (video) {
+            D3DPRESENT_PARAMETERS pp{};
+            pp.Windowed = TRUE;
+            pp.hDeviceWindow = GetDesktopWindow();
+            pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
+            pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+            pp.BackBufferWidth = pp.BackBufferHeight = 32;
+            pp.BackBufferFormat = D3DFMT_X8R8G8B8;
+            if (FAILED(Direct3DCreate9Ex(D3D_SDK_VERSION, &api)) ||
+                FAILED(api->CreateDeviceEx(0, D3DDEVTYPE_HAL, pp.hDeviceWindow, D3DCREATE_HARDWARE_VERTEXPROCESSING,
+                                           &pp, nullptr, &device)))
+                return 15;
+        }
         const auto start = GetTickCount64();
         int count = 0;
         while (GetTickCount64() - start < 5000 && !stream.failed()) {
-            if (!stream.take(frame)) {
+            if (video) {
+                const HRESULT hr = stream.advance(device.Get());
+                if (FAILED(hr) || stream.take(frame))
+                    return 16;
+                if (hr == S_FALSE) {
+                    Sleep(1);
+                    continue;
+                }
+                if (!stream.shared())
+                    return 17;
+                D3DSURFACE_DESC info{};
+                Microsoft::WRL::ComPtr<IDirect3DSurface9> surface, cpu;
+                if (FAILED(stream.get()->GetSurfaceLevel(0, &surface)) || FAILED(surface->GetDesc(&info)) ||
+                    FAILED(device->CreateOffscreenPlainSurface(info.Width, info.Height, info.Format, D3DPOOL_SYSTEMMEM,
+                                                               &cpu, nullptr)) ||
+                    FAILED(device->GetRenderTargetData(surface.Get(), cpu.Get())))
+                    return 18;
+                frame.width = info.Width;
+                frame.height = info.Height;
+                frame.pixels.resize(size_t(info.Width) * info.Height * 4);
+                D3DLOCKED_RECT lock{};
+                if (FAILED(cpu->LockRect(&lock, nullptr, D3DLOCK_READONLY)))
+                    return 19;
+                for (unsigned y = 0; y < info.Height; ++y)
+                    memcpy(frame.pixels.data() + y * info.Width * 4, static_cast<BYTE*>(lock.pBits) + y * lock.Pitch,
+                           info.Width * 4);
+                cpu->UnlockRect();
+            } else if (!stream.take(frame)) {
                 Sleep(1);
                 continue;
             }

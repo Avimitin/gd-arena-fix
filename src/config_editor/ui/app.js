@@ -99,11 +99,40 @@ function restoreRendering() {
   noticeKey = detail = "";
   renderPanel(); paint(); status(); request("draft");
 }
+// A profile is a one-time action. Keep its state separate from INI edits.
+let profileTimer;
+function refreshProfile(){
+  clearTimeout(profileTimer);
+  if($("profile-once"))send("profileStatus");
+}
+function showProfile(data){
+  clearTimeout(profileTimer);
+  const button=$("profile-once");
+  if(!button)return;
+  const help=$("profile-help"),latest=$("profile-latest");
+  button.disabled=running;
+  button.textContent=t(data.armed?"cancelSong":"recordSong");
+  button.onclick=()=>{
+    button.disabled=true;
+    clearTimeout(profileTimer);
+    send(data.armed?"profileCancel":"profileArm");
+  };
+  const key=data.error?"profileFailed":data.revealError?"profileMissing":
+    data.armed?(running?"profileWaiting":"profileReady"):running?"profileRunning":"profileHelp";
+  if(help.textContent!==t(key))help.textContent=t(key);
+  help.classList.toggle("problem",data.error||data.revealError);
+  latest.hidden=!data.latest;
+  const name=$("profile-file");
+  if(name.textContent!==data.latest)name.textContent=name.title=data.latest;
+  if(data.armed&&!data.error)profileTimer=setTimeout(refreshProfile,2000);
+}
 const settingsActions = {
+  showProfile: () => send("profileFolder"),
   edit, editGroup,
   selectCharacter:portrait.select,
   chooseCharacter: id => send("chooseCharacter\n"+id),
   chooseBackground: id => send("chooseBackground\n"+id),
+  checkVideo: (id,path) => send("checkVideo\n"+id+"\n"+path),
   resolution(value) {
     const [width, height] = value.split("×");
     editGroup(()=>{
@@ -115,7 +144,8 @@ const settingsActions = {
   inventory: () => send("monitors"), identify: () => send("identify")
 };
 function renderPanel() {
-  renderSettings({selected, bindings, draft, devices, overrides, conversion}, t, settingsActions);
+  renderSettings({selected, instrument, bindings, draft, devices, overrides, conversion}, t, settingsActions);
+  refreshProfile();
 }
 function openPanel(role){
   if(!ready||busy)return;
@@ -204,14 +234,23 @@ function showLaunch(data){
   }
 }
 bridge.addEventListener("message",({data})=>{
+  if(data.type==="videoHint"){
+    const input=$(data.field), hint=$(data.field+"-hint");
+    if(input && hint && input.value===data.path){
+      hint.textContent=t("videoCompatibility").replace("{codec}",data.codec);
+      hint.hidden=false;
+    }
+    return;
+  }
   if(portrait.receive(data))return;
+  if(data.type==="profileState"){showProfile(data);return;}
   if(diagnosis.receive(data))return;
   if(data.type==="preview"){
     if(--previews===0&&launchDialog.open)showLaunch(data);
     return;
   }
   if(data.type==="gameExit"){
-    running=false;
+    running=false;refreshProfile();
     noticeKey=data.code?"gameExitError":"";
     detail=data.code?String(data.code):"";
     if(launchDialog.open)request("preview");
@@ -228,7 +267,7 @@ bridge.addEventListener("message",({data})=>{
     showDisplayCheck(data);
   }else if(data.type==="launch"){
     if(data.error)showLaunch(data);
-    else {running=true;noticeKey="gameRunning";}
+    else {running=true;refreshProfile();noticeKey="gameRunning";}
   }else if(data.type==="state"){
     past.length=future.length=0;
     lastInput=null;
@@ -295,7 +334,13 @@ extra.oninput=()=>{
 };
 $("save").onclick=()=>save("save");
 $("reset").onclick=()=>cabinet?.reset();
-$("instrument").onchange=e=>{instrument=e.target.value;localStorage.setItem("studio.instrument",instrument);cabinet?.setInstrument(instrument);paint();};
+$("instrument").onchange=e=>{
+  instrument=e.target.value;
+  localStorage.setItem("studio.instrument",instrument);
+  cabinet?.setInstrument(instrument);
+  if(selected==="keyboard")renderPanel();
+  paint();
+};
 $("language").onchange=e=>{locale=e.target.value;localStorage.setItem("studio.locale",locale);send("language\n"+locale);heading();renderPanel();paint();detail="";status();};
 for(const group of [$("studio-tabs"),$("slot-tabs")]){
   group.onkeydown=e=>{

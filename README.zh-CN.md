@@ -10,12 +10,12 @@
 
 | 版本 | 如何选择 |
 | --- | --- |
-| [GuitarFreaks 测试版 · v0.1.21-beta.1](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.21-beta.1) | 体验新启动器、单屏操作、自定义背景和角色替换。 |
+| [GuitarFreaks + DrumMania 测试版 · v0.1.21-beta.2](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.21-beta.2) | 新增鼓垫操作和帧性能分析，改进音符平滑和视频硬件解码。 |
 | [稳定版 · v0.1.20](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.20) | 使用 `gd-arena-config.exe` 和原有启动脚本，详见[稳定版安装指南](https://github.com/Avimitin/gd-arena-fix/blob/v0.1.20/README.zh-CN.md)。 |
 
 ## 启动测试版
 
-1. 下载 [Windows x64 压缩包](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.21-beta.1/gd-arena-fix-0.1.21-beta.1-binary.zip)，解压到 `spice64.exe` 所在目录（通常是 `contents`），合并 `modules` 文件夹。**升级时请保留原有的 `modules/gd-arena-fix.ini`。**
+1. 下载 [Windows x64 压缩包](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.21-beta.2/gd-arena-fix-0.1.21-beta.2-binary.zip)，解压到 `spice64.exe` 所在目录（通常是 `contents`），合并 `modules` 文件夹。**升级时请保留原有的 `modules/gd-arena-fix.ini`。**
 2. 打开 **`gd-arena.exe`**，选择游戏。单屏使用时只需启用 **中央显示器**。
 3. 点击 **中央显示器**，将 **游戏刷新率** 设为与显示器一致。默认渲染设置为 **4K、120 Hz**。如果掉帧，可先将渲染分辨率降到 1080p。
 4. 如需在单屏上登录和输入密码，请在 **按键绑定** 中勾选 **启用键盘导航**。点击 **启动游戏** 或 **保存并启动**。

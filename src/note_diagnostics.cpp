@@ -1,4 +1,5 @@
 #include "note_diagnostics.h"
+#include "frame_profile.h"
 #include "note_clock.h"
 #include "scene_timing.h"
 #include <algorithm>
@@ -50,10 +51,31 @@ struct NoteContext {
 };
 static thread_local NoteContext context;
 static thread_local NoteClock dm_note_clock;
+// The game presents the previous image before sampling the new notes.
+// At that point the frame-entry delta still describes the previous update.
+static thread_local uint64_t note_present_serial = 0;
+static thread_local double note_present_elapsed = 0;
+void note_present_interval(double elapsed) {
+    const auto& frame = scene_frame();
+    note_present_serial = frame.active ? frame.serial : 0;
+    note_present_elapsed = elapsed;
+}
+static double note_interval(const SceneFrame& frame) {
+    return note_present_serial == frame.serial ? note_present_elapsed : frame.elapsed;
+}
+static void record_clock(const char* name, float raw, float visual) {
+    if (!(raw >= 0 && visual >= 0 && raw < 1e9f && visual < 1e9f))
+        return;
+    const auto now = seconds();
+    constexpr auto us = 1e6 / NoteClock::ticks_per_second;
+    profile::record(name, now, now, uint64_t(raw * us + .5), uint64_t(visual * us + .5));
+}
 struct DMCadenceStats {
     uint64_t frame = 0;
     unsigned samples = 0, raw_changed = 0, raw_repeated = 0, visual_changed = 0, visual_repeated = 0;
     float previous_raw = 0, previous_visual = 0;
+    unsigned long_steps = 0, short_steps = 0, late_frames = 0;
+    double max_step_ms = 0;
     double correction_low = 0, correction_high = 0;
     bool have_frame = false, have_previous = false;
     bool have_correction = false;
@@ -80,14 +102,22 @@ static void dm_note_clock_read(InlineContext& c) {
     float visual = raw;
     const bool frame_known = frame.active && frame.serial != 0;
     const bool smoothing = config.note_smoothing && config.refresh > 60 && frame_known;
+    const double elapsed = note_interval(frame);
     if (smoothing && std::isfinite(raw) && raw >= 0)
-        visual = static_cast<float>(dm_note_clock.advance(frame.serial, raw, frame.elapsed));
+        visual = static_cast<float>(dm_note_clock.advance(frame.serial, raw, elapsed));
     else
         dm_note_clock.reset();
 
-    if (config.diagnostics && frame_known && std::isfinite(raw) && std::isfinite(visual) &&
+    if ((config.diagnostics || smoothing) && frame_known && std::isfinite(raw) && std::isfinite(visual) &&
         (!dm_cadence.have_frame || dm_cadence.frame != frame.serial)) {
-        if (dm_cadence.have_previous) {
+        if (dm_cadence.have_previous && dm_cadence.frame + 1 == frame.serial) {
+            const double step = (double(visual) - dm_cadence.previous_visual) / NoteClock::ticks_per_second;
+            if (step >= 0 && step < NoteClock::max_elapsed) {
+                dm_cadence.long_steps += step * config.refresh > 1.5;
+                dm_cadence.short_steps += step * config.refresh < 0.5;
+                dm_cadence.max_step_ms = std::max(dm_cadence.max_step_ms, step * 1000);
+            }
+            dm_cadence.late_frames += elapsed * config.refresh > 1.5;
             if (raw == dm_cadence.previous_raw)
                 ++dm_cadence.raw_repeated;
             else
@@ -98,6 +128,8 @@ static void dm_note_clock_read(InlineContext& c) {
                 ++dm_cadence.visual_changed;
         }
         ++dm_cadence.samples;
+        if (profile::recording())
+            record_clock("Drum clock", raw, visual);
         const double correction = double(visual) - raw;
         if (!dm_cadence.have_correction) {
             dm_cadence.correction_low = dm_cadence.correction_high = correction;
@@ -131,13 +163,25 @@ static int64_t __fastcall batch(int player, float time, unsigned mode, int64_t u
             state.identified = true;
             state.mode = mode;
             state.skin = skin;
-            const auto smoothed = state.clock.advance(frame.serial, time, frame.elapsed);
+            const auto smoothed = state.clock.advance(frame.serial, time, note_interval(frame));
             const auto correction = static_cast<float>(smoothed - double(time));
             visual = time + correction;
             batch_context = {true, player, mode, skin, correction};
         } else {
             state.clock.reset();
             state.identified = false;
+        }
+        if (profile::recording() && frame.active && frame.serial && time >= 0 && visual >= 0) {
+            // Repeated chart passes share one sample, independently for each player.
+            static thread_local uint64_t sampled[2]{};
+            if (sampled[player] != frame.serial) {
+                sampled[player] = frame.serial;
+                record_clock(player ? "Guitar P2 clock" : "Guitar P1 clock", time, visual);
+                if (note_present_serial != frame.serial) {
+                    const auto now = seconds();
+                    profile::record(player ? "Guitar P2 frame entry" : "Guitar P1 frame entry", now, now);
+                }
+            }
         }
         if (config.diagnostics) {
             auto& s = stats[player];
@@ -244,7 +288,7 @@ std::vector<InlineHook> note_inline_hooks() {
     return hooks;
 }
 void report_note_diagnostics(double elapsed) {
-    for (unsigned player = 0; player < 2; ++player) {
+    for (unsigned player = 0; config.diagnostics && player < 2; ++player) {
         const auto& s = stats[player];
         log("NOTE P%u: batches %.2f/s, changed/repeated song positions %u/%u, song %.3f; upcoming %u opaque %u faded "
             "%u alpha %u..%u; past %u; speed scalar %.3f..%.3f; fade flags %u/%u",
@@ -260,10 +304,13 @@ void report_note_diagnostics(double elapsed) {
     }
     if (dm_cadence.samples)
         log("DM NOTE CLOCK: %u render frames (%.2f/s), raw changed/held %u/%u, visual changed/held %u/%u, "
-            "correction %.3f..%.3f ms",
+            "correction %.3f..%.3f ms, visual steps short/long %u/%u, max %.3f ms, late frames %u",
             dm_cadence.samples, dm_cadence.samples / elapsed, dm_cadence.raw_changed, dm_cadence.raw_repeated,
             dm_cadence.visual_changed, dm_cadence.visual_repeated, dm_cadence.correction_low / 0.3,
-            dm_cadence.correction_high / 0.3);
+            dm_cadence.correction_high / 0.3, dm_cadence.short_steps, dm_cadence.long_steps, dm_cadence.max_step_ms,
+            dm_cadence.late_frames);
+    dm_cadence.long_steps = dm_cadence.short_steps = dm_cadence.late_frames = 0;
+    dm_cadence.max_step_ms = 0;
     dm_cadence.samples = dm_cadence.raw_changed = dm_cadence.raw_repeated = 0;
     dm_cadence.visual_changed = dm_cadence.visual_repeated = 0;
     dm_cadence.correction_low = dm_cadence.correction_high = 0;

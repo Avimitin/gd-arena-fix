@@ -1,4 +1,5 @@
 #include "mod.h"
+#include "frame_profile.h"
 #include "timing_math.h"
 #include "note_diagnostics.h"
 #include "selection_diagnostics.h"
@@ -90,7 +91,7 @@ static int64_t __fastcall capture_cursor(int channel) {
 
 static int64_t __fastcall present() {
     const double begin = seconds();
-    if (config.backgrounds.enabled())
+    if (config.backgrounds.enabled() || profile::mode.load(std::memory_order_relaxed) == profile::Mode::Armed)
         backgrounds::update();
     if (config.fast_login)
         navigation::update_login();
@@ -112,12 +113,21 @@ static int64_t __fastcall present() {
     const double composed = seconds();
     const int64_t result = routed ? 0 : original_present();
     const double done = seconds();
+    if (profile::recording()) {
+        profile::record(routed ? "Routed presentation" : "Frame prep", begin, composed);
+        if (!routed)
+            profile::record("Present", composed, done);
+        profile::presented(done);
+    }
     static double last = 0, report_start = 0, total_compose = 0, total_present = 0, max_gap = 0;
     static unsigned frames = 0, ready_frames = 0;
     if (!report_start)
         report_start = done;
-    if (last)
+    if (last) {
+        note_present_interval(done - last);
         max_gap = std::max(max_gap, done - last);
+        backgrounds::record_gap(done - last);
+    }
     last = done;
     ++frames;
     ready_frames += output_ready;
@@ -128,7 +138,8 @@ static int64_t __fastcall present() {
             "ms",
             frames / (done - report_start), ready_frames, frames, max_gap * 1000, total_compose * 1000 / frames,
             total_present * 1000 / frames);
-        if (config.diagnostics)
+        backgrounds::report_uploads();
+        if (config.diagnostics || config.note_smoothing)
             report_note_diagnostics(done - report_start);
         report_animations();
         report_start = done;
@@ -138,6 +149,7 @@ static int64_t __fastcall present() {
     return result;
 }
 static int64_t __fastcall frame(int64_t window, int64_t state, void* arg3) {
+    profile::Scope span{"Game frame"};
     static thread_local double last = 0;
     const double now = seconds();
     begin_timing_frame(last ? now - last : 0);
@@ -164,7 +176,10 @@ static int64_t __fastcall audio(unsigned channel, int index) {
     Capture captured;
     auto previous_capture = pending_capture;
     pending_capture = &captured;
+    const double start_audio = profile::start();
     auto result = original_audio(channel, index);
+    if (start_audio)
+        profile::record("Audio cursor", start_audio, seconds());
     pending_capture = previous_capture;
     if (index >= 0 && index < 2) {
         auto& sample = samples[index];

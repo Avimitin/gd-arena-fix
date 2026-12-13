@@ -10,12 +10,12 @@ Tested on GITADORA Delta `M32-007-2025122301` with spice2x on Windows x64.
 
 | Version | Features |
 | --- | --- |
-| [GuitarFreaks beta · v0.1.21-beta.1](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.21-beta.1) | New launcher, single-monitor controls, custom backgrounds and character replacements. |
+| [GuitarFreaks + DrumMania beta · v0.1.21-beta.2](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.21-beta.2) | Drum controls, smoother notes, hardware video decoding and frame profiling. |
 | [Stable · v0.1.20](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.20) | Uses `gd-arena-config.exe` and your existing launch script. Follow the [stable setup guide](https://github.com/Avimitin/gd-arena-fix/blob/v0.1.20/README.md#download-and-install). |
 
 ## Start the beta
 
-1. Download [the Windows x64 ZIP](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.21-beta.1/gd-arena-fix-0.1.21-beta.1-binary.zip) and extract it beside `spice64.exe` (usually in `contents`). Merge the `modules` folder. **Keep your existing `modules/gd-arena-fix.ini` when upgrading.**
+1. Download [the Windows x64 ZIP](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.21-beta.2/gd-arena-fix-0.1.21-beta.2-binary.zip) and extract it beside `spice64.exe` (usually in `contents`). Merge the `modules` folder. **Keep your existing `modules/gd-arena-fix.ini` when upgrading.**
 2. Open **`gd-arena.exe`** and choose your game. For a single display, leave only **Center monitor** enabled.
 3. Click **Center monitor** and match **Game refresh rate** to your display. The default is **4K at 120 Hz**. Try 1080p if the frame rate drops.
 4. For single-monitor login and PIN entry, turn on **Key Bindings → Enable keyboard navigation**. Click **Start Game** or **Save & Start**.

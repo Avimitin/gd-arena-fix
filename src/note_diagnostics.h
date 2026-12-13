@@ -16,5 +16,6 @@ std::vector<DiagnosticHook> note_diagnostic_hooks();
 std::vector<InlineHook> note_inline_hooks();
 void set_gf_projection_callers_valid(bool valid);
 bool gf_projection_callers_valid();
+void note_present_interval(double elapsed);
 void report_note_diagnostics(double elapsed);
 } // namespace gd

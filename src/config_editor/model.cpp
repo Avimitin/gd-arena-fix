@@ -62,8 +62,7 @@ std::wstring unique_suffix() {
                t.wSecond, t.wMilliseconds, GetCurrentProcessId(), ++serial);
     return value;
 }
-void atomic_save(const Path& path, const Snapshot& expected, const std::vector<unsigned char>& bytes,
-                 bool keep_backup) {
+void atomic_save(const Path& path, const Snapshot& expected, const std::vector<unsigned char>& bytes) {
     if (!(read_file(path) == expected))
         throw std::runtime_error("The file changed on disk. Reload before saving.");
     if (expected.exists && expected.bytes == bytes)
@@ -85,11 +84,8 @@ void atomic_save(const Path& path, const Snapshot& expected, const std::vector<u
         if (!(read_file(path) == expected))
             throw std::runtime_error("The file changed during Save. Reload before saving.");
         if (expected.exists) {
-            Path backup = path;
-            backup += L".bak-" + unique_suffix();
-            if (!ReplaceFileW(path.c_str(), temporary.c_str(), keep_backup ? backup.c_str() : nullptr, 0, nullptr,
-                              nullptr))
-                fail("Cannot replace configuration; any recovery backup has been retained");
+            if (!ReplaceFileW(path.c_str(), temporary.c_str(), nullptr, 0, nullptr, nullptr))
+                fail("Cannot replace configuration");
         } else if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH)) {
             fail("Cannot create configuration");
         }
@@ -619,11 +615,11 @@ std::vector<unsigned char> Model::serialize() const {
                         GetACP() == CP_UTF8 ? nullptr : &replacement);
     return bytes;
 }
-void Model::save(bool backup) {
+void Model::save() {
     for (const auto& issue : validate())
         if (issue.error)
             throw std::runtime_error("Correct the invalid settings before saving.");
-    atomic_save(path, loaded, serialize(), backup);
+    atomic_save(path, loaded, serialize());
     *this = open(path);
 }
 std::wstring Monitor::selector() const {

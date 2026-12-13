@@ -28,6 +28,7 @@ target_compile_options(minhook PRIVATE /W3)
 
 add_library(gd-core OBJECT
     src/platform.cpp
+    src/frame_profile.cpp
     src/graphics.cpp
     src/backgrounds.cpp
     src/characters.cpp
@@ -67,7 +68,7 @@ add_library(gd-core OBJECT
 target_compile_options(gd-core PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:/W4;/EHsc>")
 # Preserve direct function addresses for the assembly bridges and unwind checks.
 target_link_options(gd-core INTERFACE /INCREMENTAL:NO)
-target_link_libraries(gd-core PUBLIC minhook bcrypt user32 comctl32 gdi32 d3d9 windowsapp windowscodecs ole32 mfplat mfreadwrite mfuuid)
+target_link_libraries(gd-core PUBLIC minhook bcrypt user32 comctl32 gdi32 d3d9 d3d11 dxgi dxguid pdh windowsapp windowscodecs ole32 mfplat mfreadwrite mfuuid)
 
 # spice2x loads the DLL through LoadLibrary; it exports no link-time API.
 add_library(gd-arena-fix MODULE src/entry.cpp src/licenses.rc)
@@ -121,7 +122,7 @@ target_compile_options(gd-arena-config PRIVATE /W4 /EHsc /utf-8)
 target_sources(gd-arena-config PRIVATE src/model_assets.cpp src/config_editor/character_preview.cpp)
 target_include_directories(gd-arena-config PRIVATE "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}/build/native/include")
 target_link_libraries(gd-arena-config PRIVATE config-editor-model comdlg32 shell32 shlwapi ole32 version advapi32
-    PurismCore windowscodecs windowsapp crypt32
+    PurismCore windowscodecs windowsapp crypt32 mfplat mfreadwrite mfuuid
     "${webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib")
 target_link_options(gd-arena-config PRIVATE /MANIFEST:NO /INCREMENTAL:NO)
 target_include_directories(gd-arena-config SYSTEM PRIVATE "${nvapi_SOURCE_DIR}")
@@ -144,6 +145,13 @@ if(BUILD_TESTING)
     add_test(NAME character-models COMMAND gd-character-test)
     add_executable(gd-background-test tests/background_test.cpp)
     target_link_libraries(gd-background-test PRIVATE gd-core)
+    # Timing depends on the physical GPU and driver. Run manually on an idle desktop.
+    add_executable(gd-graphics-benchmark EXCLUDE_FROM_ALL tests/graphics_benchmark.cpp)
+    target_link_libraries(gd-graphics-benchmark PRIVATE gd-core)
+    add_executable(gd-frame-profile-test tests/frame_profile_test.cpp)
+    target_link_libraries(gd-frame-profile-test PRIVATE gd-core)
+    add_test(NAME frame-profile COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/frame_profile_test.py"
+        "$<TARGET_FILE:gd-frame-profile-test>")
     add_test(NAME backgrounds COMMAND gd-background-test "${CMAKE_SOURCE_DIR}/src/config_editor/ui/textures/result.png")
     configure_file(gd-arena-fix.ini "${GD_TEST_DIR}/gd-arena-fix.ini" COPYONLY)
     add_executable(gd-config-editor-test tests/config_editor_test.cpp)

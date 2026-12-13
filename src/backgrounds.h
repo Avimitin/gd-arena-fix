@@ -1,6 +1,8 @@
 #pragma once
 #include "mod.h"
+#include <array>
 #include <memory>
+#include <wrl/client.h>
 
 namespace gd::backgrounds {
 enum class Scene { None, Songs, Gameplay, Result };
@@ -32,20 +34,46 @@ struct Frame {
     unsigned width = 0, height = 0;
     std::vector<uint8_t> pixels;
 };
-// A one-frame mailbox. Only the rendering thread ever touches D3D.
+// Only the render thread owns these resources. Only still images use a CPU upload.
+class FrameUpload {
+    using Texture = Microsoft::WRL::ComPtr<IDirect3DTexture9>;
+    Texture display;
+    std::array<Texture, 3> staging;
+    size_t next = 0;
+    unsigned width = 0, height = 0;
+
+  public:
+    HRESULT upload(IDirect3DDevice9* device, const Frame& frame);
+    IDirect3DTexture9* get() const {
+        return display.Get();
+    }
+};
+namespace transfer {
+class Reader;
+}
+// A one-frame mailbox. The decoder never touches the game device.
 class Stream {
     struct State;
     std::shared_ptr<State> state;
+    FrameUpload texture;
+    Frame still;
+    std::unique_ptr<transfer::Reader> reader;
 
   public:
     explicit Stream(const std::wstring& path);
     ~Stream();
     Stream(const Stream&) = delete;
     Stream& operator=(const Stream&) = delete;
+    // Only still images are delivered as CPU pixels.
     bool take(Frame& frame);
+    HRESULT advance(IDirect3DDevice9* device);
+    IDirect3DTexture9* get() const;
+    bool shared() const;
     bool failed() const;
 };
 void update();
+void record_gap(double seconds);
+void report_uploads();
 inline bool main_region(const RECT* rect) {
     return rect && rect->left == 691 && rect->top == 0 && rect->right == 2611 && rect->bottom == 1080;
 }

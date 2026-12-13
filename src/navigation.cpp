@@ -182,10 +182,10 @@ using Microsoft::WRL::ComPtr;
 ComPtr<IDirect3DSurface9> arrows;
 double next_sample = 0;
 
-bool guitar() {
+Instrument cabinet_instrument() {
     // VER_GAME initializes the cabinet before login. The play session
     // receives a copy only after entry, so it cannot identify the PIN pad.
-    return field<int>(at(target::get().cabinet_instrument)) == 1;
+    return field<Instrument>(at(target::get().cabinet_instrument));
 }
 bool capture_arrows(const Main& main) {
     constexpr int side = 68, stride = 90;
@@ -299,9 +299,9 @@ bool draw_original(const Main& main) {
         const RECT dest = full_panel ? RECT{1290, 65, 1890, 1025} : RECT{40, 555, 580, 1035};
         if (!main.copy(touch, src, dest))
             return false;
-        // Settings already highlights the active control. The simulated
-        // touch position can be elsewhere after a fret or pick input.
-        if (screen == Screen::Settings)
+        // Guitar settings already highlight the native fret/pick selection.
+        // Drum hits move the simulated touch cursor, so show its position.
+        if (screen == Screen::Settings && cabinet_instrument() == Instrument::Guitar)
             return true;
         const auto [x, y] = nav.popup.cursor;
         const LONG r = full_panel ? 18 : 32;
@@ -353,6 +353,8 @@ bool draw_original(const Main& main) {
     main.focus(box, 4);
     if (nav.hold == Navigator::Hold::Plan)
         main.progress({box.left, box.bottom - 8, box.right, box.bottom}, nav.progress);
+    else if (nav.drum_plan_until > 0)
+        main.progress({box.left, box.bottom - 8, box.right, box.bottom}, .5);
     return true;
 }
 } // namespace
@@ -373,13 +375,12 @@ void update() {
     const auto next = detect();
     if (!focus || next.screen != Screen::Card)
         numpad = {};
-    GuitarInput input{};
-    if (guitar()) {
-        if (next.screen == Screen::Settings && nav.prompt.screen != Screen::Settings)
-            next_sample = seconds() + .4;
-        const auto p1 = at(target::get().guitar_p1_frets);
-        input = {field<unsigned>(p1), field<unsigned>(p1, layout::guitar_presses)};
-    }
+    const auto p1 = at(target::get().p1_instrument_input);
+    const CabinetInput input{cabinet_instrument(), field<unsigned>(p1),
+                             field<unsigned>(p1, layout::instrument_presses)};
+    if (input.instrument == Instrument::Guitar && next.screen == Screen::Settings &&
+        nav.prompt.screen != Screen::Settings)
+        next_sample = seconds() + .4;
     const auto timer = at(target::get().premium_timer);
     const bool premium = next.screen == Screen::Songs && field<uint8_t>(timer) &&
                          field<uint8_t>(timer, layout::action_active) && field<int>(timer, layout::action_state) == 3 &&
@@ -417,7 +418,7 @@ void draw(IDirect3DDevice9* device, IDirect3DSurface9* destination) {
     }
     default:
         nav.popup.drawn = draw_original(main);
-        if (nav.popup.drawn && screen == Screen::Settings && guitar())
+        if (nav.popup.drawn && screen == Screen::Settings && cabinet_instrument() == Instrument::Guitar)
             draw_arrows(main);
         break;
     }

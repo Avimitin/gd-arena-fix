@@ -4,6 +4,7 @@
 #include "character_preview.h"
 #include "../key_bindings.h"
 #include "diagnose.h"
+#include "video_codec.h"
 #include <objbase.h>
 #include <WebView2.h>
 #include <commdlg.h>
@@ -13,6 +14,7 @@
 #include <wrl.h>
 #include <algorithm>
 #include <future>
+#include <fstream>
 #include <sstream>
 #include <stdexcept>
 
@@ -35,7 +37,6 @@ ComPtr<ICoreWebView2> view;
 Model model;
 bool dirty = false;
 std::wstring pending_save;
-bool autosave_backup = true;
 constexpr UINT_PTR save_timer = 5;
 void cancel_autosave() {
     KillTimer(window, save_timer);
@@ -58,6 +59,22 @@ void start_preview() {
     portrait = std::async(std::launch::async, character_preview, Path(pending->path), pending->slot);
     pending.reset();
     SetTimer(window, 4, 30, nullptr);
+}
+// One metadata read at a time. Replacing a pending path bounds the queue
+// to one entry per field even when the user pastes or undoes rapidly.
+constexpr UINT_PTR video_timer = 6;
+std::map<std::wstring, std::wstring> video_requests;
+std::future<std::wstring> video_result;
+std::wstring video_field, video_path;
+void start_video_check() {
+    if (video_result.valid() || video_requests.empty())
+        return;
+    auto next = video_requests.begin();
+    video_field = next->first;
+    video_path = std::move(next->second);
+    video_requests.erase(next);
+    video_result = std::async(std::launch::async, video_hint, video_path);
+    SetTimer(window, video_timer, 80, nullptr);
 }
 Path selected_log;
 HANDLE game = nullptr;
@@ -90,6 +107,81 @@ void check(HRESULT result) {
 }
 void post(const std::wstring& json) {
     view->PostWebMessageAsJson(json.c_str());
+}
+// Only offer completed reports written by the plugin. Partial files may
+// remain in the folder after an interrupted write.
+Path latest_profile() {
+    const auto directory = model.path.parent_path();
+    WIN32_FIND_DATAW file{};
+    const auto search = FindFirstFileW((directory / L"gd-arena-fix.profile-*-*.csv").c_str(), &file);
+    if (search == INVALID_HANDLE_VALUE)
+        return {};
+    struct Search {
+        HANDLE handle;
+        ~Search() {
+            FindClose(handle);
+        }
+    } guard{search};
+    Path latest;
+    FILETIME modified{};
+    do {
+        if ((file.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) || file.nFileSizeHigh ||
+            file.nFileSizeLow < 64 || CompareFileTime(&file.ftLastWriteTime, &modified) <= 0)
+            continue;
+        std::wstring_view name(file.cFileName);
+        constexpr std::wstring_view prefix = L"gd-arena-fix.profile-";
+        if (!name.starts_with(prefix) || !name.ends_with(L".csv"))
+            continue;
+        name.remove_prefix(prefix.size());
+        name.remove_suffix(4);
+        const auto split = name.find_first_not_of(L"0123456789");
+        if (!split || split == name.npos || name[split] != L'-' || split + 1 == name.size() ||
+            name.find_first_not_of(L"0123456789", split + 1) != name.npos)
+            continue;
+        auto path = directory / file.cFileName;
+        std::ifstream input(path, std::ios::binary);
+        char tail[64]{};
+        if (!input.seekg(-64, std::ios::end).read(tail, sizeof(tail)) ||
+            std::string_view(tail, sizeof(tail)).find("\n0,0,0,End,") == std::string_view::npos || tail[63] != '\n')
+            continue;
+        modified = file.ftLastWriteTime;
+        latest = path;
+    } while (FindNextFileW(search, &file));
+    return latest;
+}
+void profile_command(const std::wstring& command) {
+    auto marker = model.path;
+    marker.replace_extension(L".profile-once");
+    bool ok = true;
+    if (!game && command == L"profileArm") {
+        const HANDLE file =
+            CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE)
+            CloseHandle(file);
+        else
+            ok = GetLastError() == ERROR_FILE_EXISTS;
+    }
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    bool exists = GetFileAttributesExW(marker.c_str(), GetFileExInfoStandard, &data) != FALSE;
+    if ((!exists && GetLastError() != ERROR_FILE_NOT_FOUND) ||
+        (exists && (data.nFileSizeHigh || data.nFileSizeLow ||
+                    (data.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))))
+        ok = false;
+    if (!game && exists && ok && command == L"profileCancel") {
+        ok = DeleteFileW(marker.c_str()) != FALSE;
+        exists = !ok;
+    }
+    const auto latest = latest_profile();
+    bool reveal_error = false;
+    if (command == L"profileFolder") {
+        auto item = latest.empty() ? nullptr : ILCreateFromPathW(latest.c_str());
+        reveal_error = !item || FAILED(SHOpenFolderAndSelectItems(item, 0, nullptr, 0));
+        if (item)
+            ILFree(item);
+    }
+    post(std::wstring(L"{\"type\":\"profileState\",\"armed\":") + (exists ? L"true" : L"false") + L",\"error\":" +
+         (ok ? L"false" : L"true") + L",\"revealError\":" + (reveal_error ? L"true" : L"false") + L",\"latest\":" +
+         quote(latest.filename().wstring()) + L"}");
 }
 void launch_status(const LaunchPlan& plan, bool preview) {
     post(std::wstring(L"{\"type\":\"") + (preview ? L"preview" : L"launch") + L"\",\"command\":" + quote(plan.command) +
@@ -219,7 +311,6 @@ void message(const std::wstring& body) {
             cancel_autosave();
             model = Model::open(model.path);
             model.prepare_studio();
-            autosave_backup = true;
             dirty = false;
             state();
             return;
@@ -248,6 +339,11 @@ void message(const std::wstring& body) {
             post(L"{\"type\":\"monitors\",\"monitors\":" + display_list(probe_displays()) + L"}");
             return;
         }
+        if (command == L"profileFolder" || command == L"profileStatus" || command == L"profileArm" ||
+            command == L"profileCancel") {
+            profile_command(command);
+            return;
+        }
         if (command == L"identify") {
             identify();
             return;
@@ -264,6 +360,17 @@ void message(const std::wstring& body) {
                 return;
             pending = std::move(request);
             start_preview();
+            return;
+        }
+        if (command == L"checkVideo") {
+            std::wstring path;
+            std::getline(input, line);
+            std::getline(input, path);
+            if (line.starts_with(L"backgrounds.") && model.all_fields().contains(line) &&
+                gd::backgrounds::kind(path) == gd::backgrounds::Kind::Video) {
+                video_requests[line] = std::move(path);
+                start_video_check();
+            }
             return;
         }
         if (command == L"chooseCharacter" || command == L"chooseBackground") {
@@ -372,9 +479,7 @@ void message(const std::wstring& body) {
             return;
         cancel_autosave();
         if (!launch || next.dirty() || !model.loaded.exists || !next.encoding_warning.empty()) {
-            next.save(!automatic || autosave_backup);
-            if (automatic && model.loaded.exists && next.loaded != model.loaded)
-                autosave_backup = false;
+            next.save();
         } else if (read_file(model.path) != model.loaded)
             throw std::runtime_error("The file changed on disk. Reload before launching.");
         model = std::move(next);
@@ -387,10 +492,8 @@ void message(const std::wstring& body) {
         clear_labels();
         game = start_game(plan);
         launch_status(plan, false);
-        if (game) {
+        if (game)
             SetTimer(window, 3, 1000, nullptr);
-            ShowWindow(window, SW_MINIMIZE);
-        }
     } catch (const std::exception& e) {
         const std::string why = e.what();
         post(L"{\"type\":\"error\",\"conflict\":" + std::wstring(why.find("changed") != why.npos ? L"true" : L"false") +
@@ -522,6 +625,20 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (msg == WM_TIMER && wp == 1) {
         clear_labels();
+        return 0;
+    }
+    if (msg == WM_TIMER && wp == video_timer && video_result.valid() &&
+        video_result.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        KillTimer(hwnd, video_timer);
+        try {
+            const auto codec = video_result.get();
+            if (!codec.empty())
+                post(L"{\"type\":\"videoHint\",\"field\":" + quote(video_field) + L",\"path\":" + quote(video_path) +
+                     L",\"codec\":" + quote(codec) + L"}");
+        } catch (...) {
+            // Metadata is optional. A read error must not block autosave.
+        }
+        start_video_check();
         return 0;
     }
     if (msg == WM_TIMER && wp == 4 && portrait.valid() &&

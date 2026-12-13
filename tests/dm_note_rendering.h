@@ -186,6 +186,50 @@ static void dm_note_rendering_test() {
     check(run(0, 1810.0f) == 1810.0f, "DM clock reanchors on the first frame after inactivity");
     gd::end_scene_frame();
 
+    // A 144 Hz display with a delayed callback and a short following
+    // interval. Five passes must share one sample even on a held cursor.
+    gd::config.refresh = 144;
+    constexpr double period = 1.0 / 144;
+    constexpr double quantum = 512.0 / 48000;
+    double elapsed = 0;
+    float previous = 0;
+    unsigned held = 0;
+    for (unsigned i = 0; i < 144; ++i) {
+        const double dt = i % 4 == 1 ? .018 : i % 4 == 2 ? 3 * period - .018 : period;
+        const double before = elapsed;
+        elapsed += dt;
+        const auto chunk = std::floor(elapsed / quantum);
+        held += chunk == std::floor(before / quantum);
+        const auto cursor = float(2400 + chunk * quantum * gd::NoteClock::ticks_per_second);
+        gd::begin_timing_frame(dt);
+        const auto visual = run(0, cursor);
+        check(visual > previous, "DM notes advance on irregular callbacks despite held audio cursor samples");
+        check(std::abs(visual - cursor) <= gd::NoteClock::max_correction, "DM phase stays bounded after a late frame");
+        for (size_t j = 1; j < hooks.size(); ++j)
+            check(run(j, cursor) == visual, "DM passes agree after long and short frame intervals");
+        previous = visual;
+        gd::end_scene_frame();
+    }
+    check(held > 0, "irregular DM test includes held audio positions");
+
+    // A delayed Present finishes inside the update, before the five DM
+    // reads. Its duration is only visible to frame entry one update later.
+    float cursor = 3600;
+    double previous_interval = period;
+    for (const double interval : {period, .014, .006, .007, .015, .005}) {
+        gd::begin_timing_frame(previous_interval);
+        gd::note_present_interval(interval);
+        cursor += float(interval * gd::NoteClock::ticks_per_second);
+        for (size_t j = 0; j < hooks.size(); ++j)
+            check(std::abs(run(j, cursor) - cursor) < .001f, "DM follows the current Present interval on every pass");
+        gd::end_scene_frame();
+        previous_interval = interval;
+    }
+    gd::begin_timing_frame(.012);
+    cursor += 3.6f;
+    check(std::abs(run(0, cursor) - cursor) < .001f, "DM ignores a previous frame's Present when absent");
+    gd::end_scene_frame();
+
     gd::config.note_smoothing = false;
     gd::config.diagnostics = true;
     gd::config.refresh = 120;

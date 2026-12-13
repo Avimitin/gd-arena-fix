@@ -29,8 +29,12 @@ update interval nor the smoothing correction measures audible latency.
 
 ## Estimator
 
-`src/note_clock.h` uses the existing main-frame QPC elapsed time, not target
-FPS. It predicts at 300 units per second, then corrects toward the current
+`src/note_clock.h` uses measured QPC intervals. Both instruments use the
+interval between the last two completed Present calls when the current game
+frame has that sample. A note read before Present uses frame-entry timing.
+GuitarFreaks keeps separate estimates for P1 and P2. DrumMania shares one
+estimate across five passes.
+The clock predicts at 300 units per second, then corrects toward the current
 song-derived visual time with a 40 ms exponential time constant. This is a
 correction response, not an added fixed 40 ms delay. The estimate is bounded
 to within 25 ms of the reported position; no assumed audio latency is added.
@@ -68,9 +72,20 @@ estimator introduces no audio-thread hooks, waits, allocations or logging.
 ## Configuration and verification
 
 The option defaults on; `NoteSmoothing=0` restores direct song-position drawing.
-With `Refresh=60` it is inactive. `Diagnostics=1` enables raw/visual cadence and
-correction reports; a distinct position on every frame does not establish
-even monitor scanout or correct physical audio/display offset.
+With `Refresh=60` it is inactive. While DrumMania smoothing is active,
+`DM NOTE CLOCK` reports one visual time sample per render frame every five
+seconds. The short and long step counts compare consecutive visual time
+advances against half and one and a half configured refresh intervals.
+At 144 Hz those thresholds are 3.47 and 10.42 ms. The late frame count
+uses the same elapsed time as the estimator and the same upper threshold.
+The offline report compares each instrument and player separately. It checks
+adjacent callbacks with one sample each after a two-second lead-in. Repeated
+large steps one callback late can indicate stale timing.
+
+`Diagnostics=1` also enables clock reporting with smoothing disabled at high
+refresh, plus GuitarFreaks diagnostics. A distinct visual time on each
+frame does not establish even monitor scanout or correct physical
+audio/display offset.
 
 Clock tests exercise continuous and chunked sources, changing frame intervals,
 seeks and holds. Rendering fixtures check hook scope, shared-clock preservation,

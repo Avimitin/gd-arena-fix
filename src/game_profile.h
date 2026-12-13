@@ -462,7 +462,7 @@ struct Profile {
     uintptr_t entry_payment_update, entry_message;
     uintptr_t volume_enabled, volume_open, play_panel, play_sequence, play_frame, play_rules, restart_blocked;
     Site keypad_poll;
-    uintptr_t cabinet_instrument, guitar_p1_frets;
+    uintptr_t cabinet_instrument, p1_instrument_input;
     // Optional startup acceleration. The reader retry branch has its own
     // comparison and must keep its original threshold.
     Site startup_texture, startup_probe_path, startup_retry;
@@ -1971,7 +1971,7 @@ inline constexpr Profile delta{
     .restart_blocked = 0x18292A20C,
     .keypad_poll = {0x180234AC0, {0x48, 0x63, 0xc1, 0x48, 0x8d, 0x15, 0xf6, 0x46, 0xd9, 0x2f}},
     .cabinet_instrument = 0x182823C40,
-    .guitar_p1_frets = 0x1B04D50E8,
+    .p1_instrument_input = 0x1B04D50E8,
     .startup_texture = {0x18017E8A0, {0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x41, 0x54}},
     .startup_probe_path = {0x18014D9A5, {0x48, 0x8d, 0x8c, 0x24, 0x60, 0x01, 0x00, 0x00, 0x41, 0xb8, 0xa4, 0x01,
                                          0x00, 0x00, 0xff, 0x15, 0xbf, 0x74, 0x43, 0x00, 0x85, 0xc0, 0x7f, 0x14}},
@@ -2124,7 +2124,7 @@ inline constexpr size_t card_stride = 216, registration_stride = 176, pin_stride
 inline constexpr size_t board_time = 792, payment_stride = 508, payment_time = 420, free_age = 424;
 } // namespace login
 namespace navigation {
-inline constexpr size_t guitar_presses = 12;
+inline constexpr size_t instrument_presses = 12;
 inline constexpr size_t timed_mode = 28, can_restart = 138;
 inline constexpr size_t premium_progress = 316;
 inline constexpr size_t action_active = 1, action_state = 4;

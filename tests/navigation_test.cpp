@@ -15,24 +15,114 @@ using gd::routing::InputEvent;
 
 int main() {
     {
-        using G = GuitarInput;
+        constexpr auto drums = Instrument::Drums;
+        const auto hit = [](unsigned mask) { return CabinetInput{drums, 0, mask}; };
+        // Check native P1 press bits, including the ninth bit for floor tom.
+        for (auto screen :
+             {Screen::Start, Screen::Guest, Screen::EntryChoice, Screen::Card, Screen::Board, Screen::Plan,
+              Screen::Style, Screen::Lane, Screen::Tutorial, Screen::Settings, Screen::Volume}) {
+            CHECK(hit(0x04).actions(screen) == Up);
+            CHECK(hit(0x08).actions(screen) == Down);
+            CHECK(hit(0x02).actions(screen) == Left);
+            CHECK(hit(0x100).actions(screen) == Right);
+            CHECK(hit(0x40).actions(screen) == Back);
+            CHECK(hit(0x10).actions(screen) == Accept);
+            CHECK(hit(0xa1).actions(screen) == 0); // Hi-hat and pedals
+            const CabinetInput held{drums, 0x1ff, 0};
+            CHECK(held.actions(screen) == 0);
+        }
+        for (auto screen : {Screen::Hidden, Screen::Status, Screen::Songs, Screen::Playing})
+            CHECK(hit(0x1ff).actions(screen) == 0);
+
+        Navigator nav;
+        auto play = [&](Prompt prompt, unsigned mask, double time, bool focus = true, unsigned keyboard = 0) {
+            return nav.step(prompt, keyboard, focus, time, false, false, hit(mask)).event;
+        };
+        Prompt pin{Screen::Card, 8};
+        CHECK(play(pin, 0x10, 0) == InputEvent::None);
+        nav.popup.drawn = true;
+        play(pin, 0x08, .1);
+        play(pin, 0x100, .2);
+        CHECK(nav.popup.cursor.x == 555 && nav.popup.cursor.y == 519);
+        play(pin, 0x04, .3);
+        play(pin, 0x02, .4);
+        CHECK(play(pin, 0x10, .5) == InputEvent::Down && nav.point.x == 439 && nav.point.y == 403);
+        CHECK(play(pin, 0, .6) == InputEvent::Up);
+        CHECK(play(pin, 0x10, .7, false) == InputEvent::None);
+        CHECK(play(pin, 0, .8) == InputEvent::None);
+        CHECK(play(pin, 0x10, .9) == InputEvent::Down);
+        Prompt songs{Screen::Songs, 1};
+        CHECK(play(songs, 0, 1) == InputEvent::Up);
+        // The native double pedal opens settings without a synthetic click.
+        CHECK(play(songs, 0x20, 1.1) == InputEvent::None);
+        play(songs, 0, 1.2);
+        CHECK(play(songs, 0x20, 1.3) == InputEvent::None);
+        Prompt settings{Screen::Settings};
+        play(settings, 0, 1.4);
+        nav.popup.drawn = true;
+        play(settings, 0x08, 1.5);
+        play(settings, 0x100, 1.6);
+        CHECK(play(settings, 0x10, 1.7) == InputEvent::Down && nav.point.x == 336 && nav.point.y == 667);
+        CHECK(play(settings, 0, 1.8) == InputEvent::Up);
+        CHECK(play(settings, 0x40, 1.9) == InputEvent::Down && nav.point.x == 617 && nav.point.y == 1225);
+        Prompt plan{Screen::Plan};
+        CHECK(play(plan, 0, 2) == InputEvent::Up);
+        nav.popup.drawn = true;
+        play(plan, 0x04, 2.1);
+        CHECK(play(plan, 0x10, 2.2) == InputEvent::None && nav.hold == Navigator::Hold::None);
+        CHECK(play(plan, 0x10, 2.3) == InputEvent::None); // no release
+        play(plan, 0, 2.4);
+        CHECK(play(plan, 0x10, 2.5) == InputEvent::Down && nav.point.y == 915);
+        CHECK(play(plan, 0, 2.6) == InputEvent::Up);
+        CHECK(play(plan, 0x10, 2.7) == InputEvent::None);
+        play(plan, 0, 2.8);
+        CHECK(play(plan, 0x10, 3.4) == InputEvent::None); // expired
+        play(plan, 0x04, 3.5);
+        CHECK(play(plan, 0x10, 3.6) == InputEvent::None); // different plan
+        play(plan, 0, 3.7, false);
+        play(plan, 0, 3.8);
+        CHECK(play(plan, 0x10, 3.9) == InputEvent::None);
+        play(plan, 0x40, 4);
+        CHECK(nav.popup.cursor.y == 1075 && nav.drum_plan_until == 0);
+        play(plan, 0, 4.1, true, Accept);
+        CHECK(play(plan, 0x10, 5.4) == InputEvent::None && nav.hold == Navigator::Hold::None);
+        play(plan, 0, 5.5);
+        CHECK(play(plan, 0x10, 5.6) == InputEvent::None);
+        play(songs, 0, 5.7);
+        play(plan, 0, 5.8);
+        nav.popup.drawn = true;
+        CHECK(play(plan, 0x10, 5.9) == InputEvent::None);
+        nav.popup.drawn = false;
+        play(plan, 0, 6);
+        nav.popup.drawn = true;
+        CHECK(play(plan, 0x10, 6.1) == InputEvent::None);
+        play(plan, 0, 6.2);
+        CHECK(play(plan, 0x30, 6.3) == InputEvent::None && nav.drum_plan_until == 0);
+        play(plan, 0, 6.4);
+        CHECK(play(plan, 0, 6.5, true, Accept) == InputEvent::None);
+        CHECK(play(plan, 0, 7.75, true, Accept) == InputEvent::Down); // keyboard still holds in DM
+    }
+    {
+        using G = CabinetInput;
+        constexpr auto guitar = Instrument::Guitar;
         // Native masks observed using the named P1 inputs. Test the actual
         // bit patterns so exchanging the two constants cannot silently pass.
-        const G up{0x20, 0xa0}, down{0x40, 0xc0}, pink_up{0x30, 0xa0}, pink_down{0x50, 0xc0};
+        const G up{guitar, 0x20, 0xa0}, down{guitar, 0x40, 0xc0}, pink_up{guitar, 0x30, 0xa0},
+            pink_down{guitar, 0x50, 0xc0};
         CHECK(up.actions(Screen::Card) == Left && down.actions(Screen::Card) == Right);
         CHECK(pink_up.actions(Screen::Card) == Accept && pink_down.actions(Screen::Card) == Accept);
-        const G purple{0x10, 0};
+        const G purple{guitar, 0x10, 0};
         Navigator nav;
         auto play = [&](Prompt prompt, unsigned held, unsigned pressed, double time, bool focus = true,
                         unsigned keyboard = 0) {
-            return nav.step(prompt, keyboard, focus, time, false, false, {held, pressed}).event;
+            return nav.step(prompt, keyboard, focus, time, false, false, {guitar, held, pressed}).event;
         };
         for (auto screen : {Screen::Songs, Screen::Playing, Screen::Hidden, Screen::Status, Screen::Volume}) {
-            const G all{0xff, 0xff};
+            const G all{guitar, 0xff, 0xff};
             CHECK(all.actions(screen) == 0);
             CHECK(purple.actions(screen) == 0);
         }
-        const G blue{G::blue, 0};
+        const G blue{guitar, G::blue, 0};
         CHECK(blue.actions(Screen::Card) == 0 && blue.actions(Screen::Settings) == PreviousTab);
         CHECK(purple.actions(Screen::Settings) == 0);
         for (auto screen : {Screen::Style, Screen::Lane, Screen::Tutorial}) {

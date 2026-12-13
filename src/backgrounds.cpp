@@ -1,4 +1,6 @@
 #include "backgrounds.h"
+#include "frame_profile.h"
+#include "video_transfer.h"
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -69,23 +71,59 @@ struct MediaSession {
     }
 };
 
+// Reject unsupported input before asking Media Foundation for decoded frames.
+GUID decoder_profile(const GUID& codec) {
+    if (codec == MFVideoFormat_H264 || codec == MFVideoFormat_H264_ES)
+        return D3D11_DECODER_PROFILE_H264_VLD_NOFGT;
+    if (codec == MFVideoFormat_HEVC || codec == MFVideoFormat_HEVC_ES)
+        return D3D11_DECODER_PROFILE_HEVC_VLD_MAIN;
+    if (codec == MFVideoFormat_VP90)
+        return D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0;
+    if (codec == MFVideoFormat_VP80)
+        return D3D11_DECODER_PROFILE_VP8_VLD;
+    if (codec == MFVideoFormat_AV1)
+        return D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0;
+    if (codec == MFVideoFormat_WVC1 || codec == MFVideoFormat_WMV3)
+        return D3D11_DECODER_PROFILE_VC1_VLD;
+    if (codec == MFVideoFormat_MPEG2)
+        return D3D11_DECODER_PROFILE_MPEG2_VLD;
+    if (codec == MFVideoFormat_MP4V)
+        return D3D11_DECODER_PROFILE_MPEG4PT2_VLD_ADVSIMPLE_NOGMC;
+    throw std::runtime_error("unsupported GPU video codec");
+}
+
 struct Video {
     MediaSession session;
+    transfer::Writer writer;
+    ComPtr<IMFDXGIDeviceManager> manager;
     ComPtr<IMFSourceReader> reader;
-    UINT32 width{}, height{};
-    LONG stride{};
+    unsigned width{}, height{};
+    RECT source{};
+    bool bt709{}, full_range{}, configured{};
     static constexpr DWORD stream = DWORD(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
     explicit Video(const wchar_t* file) {
+        UINT token{};
+        check_hresult(MFCreateDXGIDeviceManager(&token, &manager));
+        check_hresult(manager->ResetDevice(writer.decoder_device(), token));
         ComPtr<IMFAttributes> options;
-        check_hresult(MFCreateAttributes(&options, 1));
-        check_hresult(options->SetUINT32(MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, TRUE));
+        check_hresult(MFCreateAttributes(&options, 3));
+        check_hresult(options->SetUnknown(MF_SOURCE_READER_D3D_MANAGER, manager.Get()));
+        check_hresult(options->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE));
+        check_hresult(options->SetUINT32(MF_READWRITE_D3D_OPTIONAL, FALSE));
         check_hresult(MFCreateSourceReaderFromURL(file, options.Get(), &reader));
         check_hresult(reader->SetStreamSelection(DWORD(MF_SOURCE_READER_ALL_STREAMS), FALSE));
         check_hresult(reader->SetStreamSelection(stream, TRUE));
+        ComPtr<IMFMediaType> native;
+        check_hresult(reader->GetNativeMediaType(stream, 0, &native));
+        GUID codec{};
+        UINT32 w{}, h{};
+        check_hresult(native->GetGUID(MF_MT_SUBTYPE, &codec));
+        check_hresult(MFGetAttributeSize(native.Get(), MF_MT_FRAME_SIZE, &w, &h));
+        writer.require_decoder(decoder_profile(codec), w, h);
         ComPtr<IMFMediaType> output;
         check_hresult(MFCreateMediaType(&output));
         check_hresult(output->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video));
-        check_hresult(output->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32));
+        check_hresult(output->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12));
         check_hresult(reader->SetCurrentMediaType(stream, nullptr, output.Get()));
         format();
     }
@@ -94,50 +132,59 @@ struct Video {
         check_hresult(reader->GetCurrentMediaType(stream, &type));
         GUID subtype{};
         check_hresult(type->GetGUID(MF_MT_SUBTYPE, &subtype));
-        check_hresult(MFGetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, &width, &height));
-        if (subtype != MFVideoFormat_RGB32 || width > 4096 || height > 4096 || uint64_t(width) * height > 4096 * 2160)
+        UINT32 w{}, h{};
+        check_hresult(MFGetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, &w, &h));
+        if (subtype != MFVideoFormat_NV12 || w > 4096 || h > 4096 || uint64_t(w) * h > 4096 * 2160)
             throw std::runtime_error("unsupported video format");
-        stride = LONG(MFGetAttributeUINT32(type.Get(), MF_MT_DEFAULT_STRIDE, UINT32(-LONG(width * 4))));
+        MFVideoArea visible{};
+        UINT32 bytes{};
+        if (FAILED(type->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE, reinterpret_cast<BYTE*>(&visible), sizeof(visible),
+                                 &bytes)) ||
+            bytes != sizeof(visible) || visible.OffsetX.value < 0 || visible.OffsetY.value < 0 || visible.Area.cx < 2 ||
+            visible.Area.cy < 2 || unsigned(visible.Area.cx) > w || unsigned(visible.Area.cy) > h ||
+            unsigned(visible.OffsetX.value) > w - visible.Area.cx ||
+            unsigned(visible.OffsetY.value) > h - visible.Area.cy) {
+            visible = {};
+            visible.Area = {LONG(w), LONG(h)};
+        }
+        Crop crop(visible.Area.cx, visible.Area.cy);
+        crop.x += visible.OffsetX.value;
+        crop.y += visible.OffsetY.value;
+        RECT area{LONG(crop.x), LONG(crop.y), LONG(crop.x + crop.width), LONG(crop.y + crop.height)};
+        const bool hd = MFGetAttributeUINT32(type.Get(), MF_MT_YUV_MATRIX,
+                                             h >= 720 ? MFVideoTransferMatrix_BT709 : MFVideoTransferMatrix_BT601) ==
+                        MFVideoTransferMatrix_BT709;
+        const bool full =
+            MFGetAttributeUINT32(type.Get(), MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235) == MFNominalRange_0_255;
+        if (configured &&
+            (w != width || h != height || !EqualRect(&source, &area) || hd != bt709 || full != full_range))
+            throw std::runtime_error("video format changed");
+        width = w;
+        height = h;
+        source = area;
+        bt709 = hd;
+        full_range = full;
     }
-    void copy(IMFSample* sample, Frame& frame) {
-        const Crop crop(width, height);
-        crop.resize(frame);
-        ComPtr<IMFMediaBuffer> buf;
-        check_hresult(sample->ConvertToContiguousBuffer(&buf));
-        ComPtr<IMF2DBuffer> plane;
-        BYTE* row{};
-        LONG pitch = stride;
-        DWORD bytes{};
-        if (SUCCEEDED(buf.As(&plane))) {
-            check_hresult(plane->Lock2D(&row, &pitch));
-        } else {
-            check_hresult(buf->Lock(&row, nullptr, &bytes));
+    void send(transfer::Queue& queue, IMFSample* sample) {
+        ComPtr<IMFMediaBuffer> buffer;
+        check_hresult(sample->GetBufferByIndex(0, &buffer));
+        ComPtr<IMFDXGIBuffer> surface;
+        check_hresult(buffer.As(&surface));
+        ComPtr<ID3D11Texture2D> texture;
+        check_hresult(surface->GetResource(IID_PPV_ARGS(&texture)));
+        UINT slice{};
+        check_hresult(surface->GetSubresourceIndex(&slice));
+        D3D11_TEXTURE2D_DESC desc{};
+        texture->GetDesc(&desc);
+        if (!transfer::decoder_surface(desc, slice, width, height))
+            throw std::runtime_error("expected a hardware NV12 decoder surface");
+        if (!configured) {
+            writer.open(queue, width, height, source, bt709, full_range);
+            configured = true;
+            log("Background: DXVA NV12 decoder surface %ux%u, GPU processing to %ux%u", desc.Width, desc.Height,
+                queue.width, queue.height);
         }
-        struct Unlock {
-            IMF2DBuffer* plane;
-            IMFMediaBuffer* buf;
-            ~Unlock() {
-                if (plane)
-                    plane->Unlock2D();
-                else
-                    buf->Unlock();
-            }
-        } unlock{plane.Get(), buf.Get()};
-        auto step = std::abs(int64_t(pitch));
-        if (step < width * 4 || (!plane && (height - 1) * step + width * 4 > bytes))
-            throw std::runtime_error("invalid video stride");
-        if (!plane && pitch < 0)
-            row += (height - 1) * step;
-        row += int64_t(crop.y) * pitch + crop.x * 4;
-        for (unsigned y = 0; y < frame.height; ++y) {
-            const auto src = row + int64_t(y * crop.height / frame.height) * pitch;
-            auto dst = frame.pixels.data() + y * frame.width * 4;
-            if (crop.width == frame.width)
-                memcpy(dst, src, frame.width * 4);
-            else
-                for (unsigned x = 0; x < frame.width; ++x)
-                    memcpy(dst + x * 4, src + (x * crop.width / frame.width) * 4, 4);
-        }
+        writer.send(queue, texture.Get(), slice);
     }
 };
 } // namespace
@@ -148,6 +195,7 @@ struct Stream::State {
     std::atomic_bool cancelled{}, failed{};
     bool fresh = false;
     Frame latest;
+    transfer::Queue queue;
     void publish(Frame& frame) {
         std::lock_guard guard(mutex);
         std::swap(latest, frame);
@@ -173,11 +221,19 @@ struct Stream::State {
         LONGLONG first = 0, end = 0;
         bool started = false;
         unsigned empty = 0;
+        auto report_start = Clock::now();
+        unsigned samples = 0;
+        double read_ms = 0, transfer_ms = 0;
         while (!cancelled) {
             ComPtr<IMFSample> sample;
             DWORD flags{};
             LONGLONG stamp{};
-            check_hresult(video.reader->ReadSample(Video::stream, 0, nullptr, &flags, &stamp, &sample));
+            const auto begin_read = Clock::now();
+            {
+                profile::Scope span{"Video read"};
+                check_hresult(video.reader->ReadSample(Video::stream, 0, nullptr, &flags, &stamp, &sample));
+            }
+            const auto end_read = Clock::now();
             if (flags & MF_SOURCE_READERF_ERROR)
                 throw std::runtime_error("decoder error");
             if (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED)
@@ -197,8 +253,23 @@ struct Stream::State {
                 end = offset + std::clamp<LONGLONG>(duration / 10, 1000, 1000000);
                 if (wait(start + std::chrono::microseconds(offset)))
                     return;
-                video.copy(sample.Get(), frame);
-                publish(frame);
+                const auto begin_transfer = Clock::now();
+                {
+                    profile::Scope span{"Worker transfer"};
+                    video.send(queue, sample.Get());
+                }
+                const auto done = Clock::now();
+                using Milliseconds = std::chrono::duration<double, std::milli>;
+                read_ms += Milliseconds(end_read - begin_read).count();
+                transfer_ms += Milliseconds(done - begin_transfer).count();
+                ++samples;
+                if (done - report_start >= std::chrono::seconds(5)) {
+                    log("Background worker: %u samples, avg read %.3f ms, transfer %.3f ms", samples, read_ms / samples,
+                        transfer_ms / samples);
+                    samples = 0;
+                    read_ms = transfer_ms = 0;
+                    report_start = done;
+                }
             } else if (++empty > 256) {
                 throw std::runtime_error("no video samples");
             }
@@ -216,6 +287,10 @@ struct Stream::State {
     }
 };
 Stream::Stream(const std::wstring& path) : state(std::make_shared<State>()) {
+    if (kind(path) == Kind::Video) {
+        reader = std::make_unique<transfer::Reader>();
+        state->queue.enabled = true;
+    }
     // The worker owns its state through the last blocking codec call. Never
     // wait on a decoder on scene changes or while resetting the D3D device.
     std::thread([s = state, path] {
@@ -227,6 +302,12 @@ Stream::Stream(const std::wstring& path) : state(std::make_shared<State>()) {
                 }
             } apartment;
             s->decode(path);
+        } catch (const winrt::hresult_error& e) {
+            log("Background: media error %08lx, keeping original", long(e.code()));
+            s->failed = true;
+        } catch (const std::exception& e) {
+            log("Background: %s, keeping original", e.what());
+            s->failed = true;
         } catch (...) {
             s->failed = true;
         }
@@ -234,6 +315,7 @@ Stream::Stream(const std::wstring& path) : state(std::make_shared<State>()) {
 }
 Stream::~Stream() {
     state->cancelled = true;
+    state->queue.enabled = false;
     state->wake.notify_one();
 }
 bool Stream::take(Frame& frame) {
@@ -248,19 +330,68 @@ bool Stream::failed() const {
     return state->failed;
 }
 
+HRESULT Stream::advance(IDirect3DDevice9* device) {
+    if (reader)
+        return reader->advance(device, state->queue);
+    return take(still) ? texture.upload(device, still) : S_FALSE;
+}
+IDirect3DTexture9* Stream::get() const {
+    return reader ? reader->get() : texture.get();
+}
+bool Stream::shared() const {
+    return reader && state->queue.enabled && reader->get();
+}
+HRESULT FrameUpload::upload(IDirect3DDevice9* device, const Frame& frame) {
+    // Locking the texture sampled by StretchRect can drain the GPU queue even
+    // with DISCARD. Write only system memory and queue the copy in draw order.
+    // Rotate sources so the previous transfer can finish before we reuse one.
+    if (!frame.width || !frame.height || frame.width > 1920 || frame.height > 1080 ||
+        frame.pixels.size() != size_t(frame.width) * frame.height * 4)
+        return E_INVALIDARG;
+    if (frame.width != width || frame.height != height) {
+        *this = {};
+        width = frame.width;
+        height = frame.height;
+    }
+    if (!display) {
+        const auto hr = device->CreateTexture(width, height, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT, &display, nullptr);
+        if (FAILED(hr))
+            return hr;
+    }
+    auto& source = staging[next];
+    if (!source) {
+        const auto hr =
+            device->CreateTexture(width, height, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_SYSTEMMEM, &source, nullptr);
+        if (FAILED(hr))
+            return hr;
+    }
+    D3DLOCKED_RECT dst{};
+    auto hr = source->LockRect(0, &dst, nullptr, 0);
+    if (FAILED(hr))
+        return hr;
+    const auto stride = size_t(width) * 4;
+    for (unsigned y = 0; y < height; ++y)
+        memcpy(static_cast<BYTE*>(dst.pBits) + y * dst.Pitch, frame.pixels.data() + y * stride, stride);
+    hr = source->UnlockRect(0);
+    if (FAILED(hr))
+        return hr;
+    next = (next + 1) % staging.size();
+    return device->UpdateTexture(source.Get(), display.Get());
+}
+
 namespace {
 Detector detector;
 Scene current = Scene::None;
 std::unique_ptr<Stream> stream;
-Microsoft::WRL::ComPtr<IDirect3DTexture9> texture;
-Frame frame;
+unsigned uploads = 0;
+bool uploaded = false, previous_upload = false;
+unsigned slow_current = 0, slow_next = 0, slow_other = 0;
+double upload_total = 0, upload_max = 0;
 bool displayed = false;
 IDirect3DBaseTexture9* picture = nullptr;
 
 void stop() {
     stream.reset();
-    texture.Reset();
-    frame = {};
     displayed = false;
     picture = nullptr;
 }
@@ -313,6 +444,8 @@ void update() {
         return;
     stop();
     current = scene;
+    if (scene == Scene::Gameplay)
+        profile::gameplay();
     if (scene == Scene::None)
         return;
     const auto& paths = config.backgrounds;
@@ -339,10 +472,34 @@ void update() {
     }
 }
 IDirect3DBaseTexture9* substitute(IDirect3DBaseTexture9* original) {
-    if (texture && (original == picture || (current == Scene::Gameplay &&
-                                            original == field<IDirect3DBaseTexture9*>(target::get().movie_texture))))
-        return texture.Get();
+    if (stream && stream->get() &&
+        (original == picture ||
+         (current == Scene::Gameplay && original == field<IDirect3DBaseTexture9*>(target::get().movie_texture))))
+        return stream->get();
     return original;
+}
+void record_gap(double seconds) {
+    // Classify each slow interval once, including deferred GPU work seen
+    // on the callback immediately following an upload.
+    if (config.refresh && seconds * config.refresh > 1.5) {
+        if (uploaded)
+            ++slow_current;
+        else if (previous_upload)
+            ++slow_next;
+        else
+            ++slow_other;
+    }
+    previous_upload = uploaded;
+    uploaded = false;
+}
+void report_uploads() {
+    if (uploads)
+        log("Background: %u uploads, avg %.3f ms, max %.3f ms; gaps >1.5 refresh intervals: upload %u, next %u, other "
+            "%u",
+            uploads, upload_total * 1000 / uploads, upload_max * 1000, slow_current, slow_next, slow_other);
+    uploads = 0;
+    slow_current = slow_next = slow_other = 0;
+    upload_total = upload_max = 0;
 }
 IDirect3DTexture9* replacement(IDirect3DDevice9* device) {
     if (!stream)
@@ -352,36 +509,29 @@ IDirect3DTexture9* replacement(IDirect3DDevice9* device) {
         stop();
         return nullptr;
     }
-    if (stream->take(frame)) {
-        const unsigned width = frame.width;
-        D3DSURFACE_DESC desc{};
-        if (texture && (FAILED(texture->GetLevelDesc(0, &desc)) || desc.Width != width || desc.Height != frame.height))
-            texture.Reset();
-        if (!texture && FAILED(device->CreateTexture(width, frame.height, 1, D3DUSAGE_DYNAMIC, D3DFMT_X8R8G8B8,
-                                                     D3DPOOL_DEFAULT, &texture, nullptr))) {
-            log("Background: could not allocate texture, keeping original");
+    const double start = seconds();
+    const HRESULT hr = stream->advance(device);
+    if (hr == S_OK && profile::recording())
+        profile::record("Video accepted", start, seconds());
+    if (hr != S_FALSE) {
+        if (FAILED(hr)) {
+            log("Background: texture upload failed (%08lx), keeping original", hr);
             stop();
             return nullptr;
         }
-        D3DLOCKED_RECT dst{};
-        if (FAILED(texture->LockRect(0, &dst, nullptr, D3DLOCK_DISCARD))) {
-            log("Background: texture lock failed, keeping original");
-            stop();
-            return nullptr;
+        const double elapsed = seconds() - start;
+        ++uploads;
+        uploaded = true;
+        upload_total += elapsed;
+        upload_max = std::max(upload_max, elapsed);
+        if (!displayed) {
+            D3DSURFACE_DESC desc{};
+            stream->get()->GetLevelDesc(0, &desc);
+            log("Background: ready %u x %u (main, picture=%d, transfer=%s)", desc.Width, desc.Height,
+                picture != nullptr, stream->shared() ? "shared GPU" : "staging");
         }
-        for (unsigned y = 0; y < frame.height; y++) {
-            auto row = static_cast<BYTE*>(dst.pBits) + y * dst.Pitch;
-            memcpy(row, frame.pixels.data() + y * width * 4, width * 4);
-        }
-        if (FAILED(texture->UnlockRect(0))) {
-            log("Background: texture upload failed, keeping original");
-            stop();
-            return nullptr;
-        }
-        if (!displayed)
-            log("Background: ready %u x %u (main, picture=%d)", frame.width, frame.height, picture != nullptr);
         displayed = true;
     }
-    return texture.Get();
+    return stream->get();
 }
 } // namespace gd::backgrounds

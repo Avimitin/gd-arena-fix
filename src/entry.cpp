@@ -1,3 +1,4 @@
+#include "frame_profile.h"
 #include "mod.h"
 #include "config.h"
 #include "navigation.h"
@@ -109,7 +110,7 @@ void initialize() {
             at(routing_profile.window_literal), at(routing_profile.window_topology_return),
             at(routing_profile.window_style_return));
     }
-    log("gd-arena-fix 0.1.21-beta.1: %ux%u @ %u Hz; native main rendering", config.width, config.height,
+    log("gd-arena-fix 0.1.21-beta.2: %ux%u @ %u Hz; native main rendering", config.width, config.height,
         config.refresh);
     set_transaction_hooks(std::move(extra_hooks));
     install_timing_and_present();
@@ -121,6 +122,7 @@ void initialize() {
     HMODULE pinned = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                        reinterpret_cast<LPCWSTR>(&initialize), &pinned);
+    profile::arm(ini);
     active = true;
     log("Hooks installed. Main logical coordinates: 3840x2160; render target: %ux%u. Runtime gameplay validation is "
         "required.",

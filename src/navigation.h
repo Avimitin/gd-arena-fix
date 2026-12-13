@@ -26,13 +26,44 @@ struct Prompt {
     bool operator==(const Prompt&) const = default;
 };
 
-// The cabinet keeps held buttons and fresh press events separately.
-// Navigator detects the rising edge of P (Purple) on login prompts.
-struct GuitarInput {
+// The same P1 sample holds different bits depending on VER_GAME.
+enum class Instrument : int { Drums = 0, Guitar = 1, None = -1 };
+struct CabinetInput {
+    Instrument instrument = Instrument::None;
     unsigned held = 0, presses = 0;
     static constexpr unsigned red = 1, green = 2, blue = 4, yellow = 8, pink = 16;
     static constexpr unsigned pick_up = 0x20, pick_down = 0x40, pick = 0x80;
+    static constexpr unsigned snare = 0x02, high_tom = 0x04, low_tom = 0x08, right_cymbal = 0x10, bass_pedal = 0x20,
+                              left_cymbal = 0x40, floor_tom = 0x100;
+
+    unsigned drum_actions(Screen screen) const {
+        switch (screen) {
+        case Screen::Start:
+        case Screen::Guest:
+        case Screen::EntryChoice:
+        case Screen::Card:
+        case Screen::Board:
+        case Screen::Plan:
+        case Screen::Style:
+        case Screen::Lane:
+        case Screen::Tutorial:
+        case Screen::Settings:
+        case Screen::Volume:
+            break;
+        default:
+            // Song selection handles double bass pedal natively. Never
+            // translate gameplay hits or inject a second settings tap.
+            return 0;
+        }
+        return (presses & high_tom ? Up : 0u) | (presses & low_tom ? Down : 0u) | (presses & snare ? Left : 0u) |
+               (presses & floor_tom ? Right : 0u) | (presses & left_cymbal ? Back : 0u) |
+               (presses & right_cymbal ? Accept : 0u);
+    }
     unsigned actions(Screen screen) const {
+        if (instrument == Instrument::Drums)
+            return drum_actions(screen);
+        if (instrument != Instrument::Guitar)
+            return 0;
         if (screen == Screen::Settings)
             return (held & blue ? PreviousTab : 0u) | (held & yellow ? NextTab : 0u);
         bool confirm = false;
@@ -154,6 +185,7 @@ struct Navigator {
     enum class Hold { None, Exit, Plan, Retry, End };
     Hold hold = Hold::None;
     bool guitar_plan = false;
+    double drum_plan_until = 0;
     unsigned blocked_frets = 0;
     double began = 0;
     double progress = 0;
@@ -168,19 +200,23 @@ struct Navigator {
     // The game samples one mouse state per frame. Keep each tap alive across
     // several samples, then release even if the scene or foreground changed.
     routing::InputUpdate step(Prompt next, unsigned keys, bool focused, double now, bool premium = false,
-                              bool volume = false, GuitarInput guitar = {}) {
+                              bool volume = false, CabinetInput input = {}) {
         const bool changed = prompt != next;
+        if (input.instrument == Instrument::Guitar) {
+            if (!focused || changed)
+                blocked_frets =
+                    input.held & (CabinetInput::red | CabinetInput::green | CabinetInput::blue | CabinetInput::yellow);
+            blocked_frets &= input.held;
+            input.held &= ~blocked_frets;
+        }
         if (!focused || changed)
-            blocked_frets =
-                guitar.held & (GuitarInput::red | GuitarInput::green | GuitarInput::blue | GuitarInput::yellow);
-        blocked_frets &= guitar.held;
-        guitar.held &= ~blocked_frets;
-        if (!focused || changed)
-            guitar.presses = 0;
-        const unsigned instrument = guitar.actions(next.screen);
-        const bool guitar_accept = (instrument & Accept) != 0;
+            input.presses = 0;
+        const unsigned actions = input.actions(next.screen);
+        const bool drums = input.instrument == Instrument::Drums;
+        const bool guitar_accept = input.instrument == Instrument::Guitar && (actions & Accept) != 0;
+        const bool cymbal_only = drums && input.presses == CabinetInput::right_cymbal && keys == 0;
         const bool keyboard_accept = (keys & Accept) != 0;
-        keys |= instrument;
+        keys |= actions;
         const unsigned edge = focused && !changed ? keys & ~previous : 0;
         previous = keys;
         if (changed) {
@@ -208,8 +244,11 @@ struct Navigator {
             }
         }
         const bool wants_exit = focused && !changed && premium && next.screen == Screen::Songs && keys == ExitChord;
-        const bool wants_plan = focused && !changed && next.screen == Screen::Plan && popup.drawn && keys == Accept &&
+        const bool plan = focused && !changed && next.screen == Screen::Plan && popup.drawn;
+        const bool wants_plan = plan && keys == Accept && (keyboard_accept || guitar_accept) &&
                                 (hold != Hold::Plan || (guitar_plan ? guitar_accept : keyboard_accept));
+        if (!plan || !drums || now > drum_plan_until || (!cymbal_only && (keys || input.presses)))
+            drum_plan_until = 0;
         if (exiting) {
             if (!wants_exit || now >= release_at) {
                 exiting = false;
@@ -296,8 +335,20 @@ struct Navigator {
                 return {};
             }
         }
-        if (next.screen == Screen::Plan && edge == Accept)
+        // A pad only reports a strike. Require two distinct hits on the
+        // same visible plan, without borrowing a keyboard or fret hold.
+        if (plan && drums && actions == Back)
+            popup.cursor = {400, 1075};
+        if (next.screen == Screen::Plan && edge == Accept) {
+            if (plan && cymbal_only) {
+                if (drum_plan_until > 0) {
+                    drum_plan_until = 0;
+                    return tap(popup.cursor, now);
+                }
+                drum_plan_until = now + .6;
+            }
             return {};
+        }
         if (next.screen == Screen::Card || next.screen == Screen::Plan) {
             if (!popup.drawn || !focused)
                 return {};

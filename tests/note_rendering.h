@@ -245,6 +245,22 @@ static void note_rendering_test() {
               note_position_seen[note_position_seen_count - 1].tail == 201.75f,
           "unlisted C++ caller is never smoothed");
 
+    // Vary the latest Present interval independently of the older frame-entry value.
+    float ticks = 4800;
+    for (const double dt : {.008, .015, .004, .012, .005}) {
+        gd::begin_timing_frame(.008);
+        gd::note_present_interval(dt);
+        ticks += float(300 * dt);
+        for (int p : {0, 1}) {
+            const auto projected = run_batch(p, ticks + p * 100, mode, skin);
+            check(std::abs(projected.first - 100.25f) < .001f, "both guitar players use current Present interval");
+            check(projected == run_batch(p, ticks + p * 100, mode, skin), "duplicate chart passes share timing");
+        }
+    }
+    gd::begin_timing_frame(.014);
+    check(std::abs(run_batch(0, ticks + 4.2f, mode, skin).first - 100.25f) < .001f,
+          "Guitar uses frame entry when this frame has no Present");
+
     // The feature remains gated at the native 60 Hz mode.
     gd::config.refresh = 60;
     gd::begin_timing_frame(1.0 / 60.0);

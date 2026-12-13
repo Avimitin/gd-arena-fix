@@ -30,6 +30,14 @@ the shared file. Clearing **All charts** keeps any difficulty overrides.
 For two guitar players sharing one screen, P1 chooses the background. A solo
 P2 uses P2's chart. Restart the game after editing.
 
+Studio reads the selected video stream's metadata in the background. For
+AV1 and H.264 High 10, High 4:2:2 or High 4:4:4, it suggests converting a
+copy to 8-bit H.264 MP4 with 4:2:0 color. This hint uses the GeForce GTX
+10 series as a compatibility baseline, regardless of the editor PC's GPU.
+It leaves the file, saved path and launch controls alone. If Windows
+cannot identify the stream or profile, the hint stays hidden. A missing
+hint does not guarantee playback on a specific machine.
+
 ```ini
 [backgrounds]
 SongSelect=D:\Backgrounds\library.jpg
@@ -50,10 +58,12 @@ menus and score graphics. The preview in Characters uses its sample scene.
 
 - **Images** support JPEG, PNG, BMP, TIFF, GIF (first frame) and WebP through
   Windows Imaging Component.
-- **Videos** use Windows Media Foundation for MP4, M4V, MOV, WMV, AVI, MKV
-  and WebM. Playback starts on scene entry and loops silently. Game audio
-  is unchanged. Codec availability varies, particularly for AV1 in MP4,
-  WebM and WebP. If an MP4 fails to play, try an H.264 copy.
+- **Videos** use Windows Media Foundation and require GPU decoding to NV12
+  surfaces and D3D11 video processing. MP4, M4V, MOV, WMV, AVI, MKV and WebM
+  are containers. Compatibility depends on the codec, installed Windows
+  components and GPU. For best compatibility use progressive 8-bit H.264
+  with 4:2:0 color in MP4. Videos loop silently from scene entry. If the
+  GPU path fails, the game keeps its own artwork. There is no CPU fallback.
 - **Framing** uses a centered 16:9 crop at up to 1920 × 1080. For smooth
   playback try a 720p or 1080p H.264 MP4 at 30 fps. The game continues
   processing its own movie while the plugin decodes the replacement.
@@ -63,8 +73,8 @@ menus and score graphics. The preview in Characters uses its sample scene.
 Choose **GuitarFreaks** or **DrumMania** in the toolbar. **Launch Options**
 shows whether the game uses **Single screen** or **Custom outputs**. Click the green
 **Start Game** button at the upper left. With pending changes, **Save & Start** validates and saves the draft
-first. **Save** by itself only writes the configuration. The editor minimizes
-when Spice starts. Closing it leaves the game running.
+first. **Save** by itself only writes the configuration. The editor keeps its
+window state when Spice starts. Closing the editor leaves the game running.
 
 The launcher expects `contents/modules/gd-arena-fix.ini`, runs
 `contents/spice64.exe` directly from `contents`, and checks for the selected
@@ -102,8 +112,8 @@ instead, use the same XML flags, layout, hook and priority option.
 
 **Extra flags** appends a single line of arguments, such as
 `-k "extra hook.dll"`. Use **Done** to return to Settings. Valid changes save automatically in `[launcher] ExtraFlags`. Leave this blank for a
-clean command. Keep credentials out of this field because the INI and its
-backups store plain text. Existing batch files are never read or executed.
+clean command. Keep credentials out of this field because the INI stores
+plain text. Existing batch files are never read or executed.
 Shell variables, redirection and command chaining are not expanded. The
 launcher rejects duplicate XML, layout, priority and GD Arena Fix hook
 options. Spice handles other options.
@@ -203,6 +213,8 @@ counter means Windows supplied no sample for that adapter.
 
 ### Display diagnostics
 
+To investigate stutter, go to **Settings → Gameplay performance** and click **Record Next Song**. Launch the game and play for at least 20 seconds. Use **Show in Folder** beside the latest report to locate the completed CSV. See [Gameplay performance captures](frame-profiling.md) for contents, privacy and offline analysis.
+
 After playing, open **Settings → Display diagnostics**. The report shows the latest logged presentation interval, the saved INI, the configured destination and mode for each enabled output, current Windows display modes, and the NVIDIA frame limit and vertical sync policy for `spice64.exe`. It uses the active global NVIDIA profile if the driver has no application profile. Missing readings appear as unavailable.
 
 The editor reads `gd-arena-fix.log` beside the plugin INI. Save a copy before restarting the game. The first log entry of each launch replaces the previous session. It finds the newest `log.txt`, `spice2x.log`, or `spice.log` there or in the parent game directory when the INI is under `modules`. **Choose spice2x log** opens a log from another location. The report distinguishes the launcher’s requested refresh and D3D9 display mode from the plugin’s callback rate and frames ready. A missing, incomplete, or older plugin log can still yield a timing sample if spice2x captured one for that launch. A sample taken during startup or pause can be slower than gameplay. The estimated ready-frame rate is the callback rate multiplied by the fraction of callbacks with output ready. With multiple routed screens, a callback counts once if any output presented. Individual monitors’ delivered FPS and input latency are outside this measurement. The report compares the sample with the refresh requested during that run when available, and labels comparisons against the saved configuration when the log omits the request.
@@ -211,4 +223,4 @@ The spice2x section lists recognized display and plugin options from the last la
 
 **Copy report** copies the displayed findings, including the local log paths, for a support request. Unrelated arguments, server addresses, and hook DLL paths are omitted. The check reads logs and driver settings locally and does not change them.
 
-The editor preserves comments, unknown settings and compatible encodings. The first autosave that changes an existing file after opening or reloading it creates a sibling backup. Later autosaves use atomic replacement. External edits block saving until you reload. See [Development](development.md) for verification.
+The editor preserves comments, unknown settings and compatible encodings. Save and autosave replace the INI atomically without creating backup files. External edits block saving until you reload. See [Development](development.md) for verification.

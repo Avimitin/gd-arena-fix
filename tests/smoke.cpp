@@ -1,4 +1,5 @@
 #include "../src/mod.h"
+#include "../src/backgrounds.h"
 #include "../src/timing_math.h"
 #include "../src/config.h"
 #include "../src/live2d.h"
@@ -664,6 +665,44 @@ static void main_canvas_test(IDirect3DDevice9Ex* device, IDirect3DSurface9* logi
               "capture BMP stores BGR red and ignores alpha");
     }
     physical->Release();
+}
+static void background_upload_test(IDirect3DDevice9Ex* device) {
+    using Microsoft::WRL::ComPtr;
+    gd::backgrounds::FrameUpload upload;
+    gd::backgrounds::Frame frame;
+    check(upload.upload(device, frame) == E_INVALIDARG && !upload.get(), "empty background rejected");
+    for (unsigned width : {1920u, 161u}) {
+        frame.width = width;
+        frame.height = width * 9 / 16;
+        frame.pixels.resize(size_t(width) * frame.height * 4);
+        ComPtr<IDirect3DSurface9> target;
+        hr(device->CreateRenderTarget(width, frame.height, D3DFMT_X8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &target,
+                                      nullptr),
+           "background test target");
+        for (unsigned i = 0; i < 8; ++i) {
+            // Exercise two full turns of the upload buffers and a padded row pitch.
+            const auto color = uint8_t(20 + i * 25);
+            std::fill(frame.pixels.begin(), frame.pixels.end(), color);
+            frame.pixels[frame.pixels.size() - 4] = 0xee;
+            hr(upload.upload(device, frame), "upload background frame");
+            ComPtr<IDirect3DSurface9> source;
+            hr(upload.get()->GetSurfaceLevel(0, &source), "background texture level");
+            D3DSURFACE_DESC desc{};
+            hr(source->GetDesc(&desc), "background texture descriptor");
+            check(desc.Width == width && desc.Height == frame.height && desc.Pool == D3DPOOL_DEFAULT &&
+                      !(desc.Usage & D3DUSAGE_DYNAMIC),
+                  "background display texture follows frame dimensions");
+            hr(device->StretchRect(source.Get(), nullptr, target.Get(), nullptr, D3DTEXF_LINEAR), "copy background");
+            if (i == 0 || i == 7) {
+                const auto pixels = read_surface(device, target.Get(), desc);
+                check((pixels.front() & 0xffffff) == color * 0x010101u && (pixels.back() & 0xff) == 0xee,
+                      "background readback matches current frame and last pixel");
+            }
+        }
+    }
+    upload = {};
+    check(!upload.get(), "background releases display texture");
+    puts("PASS: staged background upload, buffer reuse, resize and readback");
 }
 static void scaling_test(IDirect3DDevice9Ex* device) {
     IDirect3DSurface9* logical = nullptr;
@@ -1863,6 +1902,7 @@ int wmain(int argc, wchar_t** argv) {
                                    &device),
            "hooked CreateDeviceEx");
         check_input_extent(window, true);
+        background_upload_test(device);
         scaling_test(device);
         if (direct_swapchain)
             direct_backbuffer_present_test(device, native_smoke_effect, fixture_backbuffer_count);

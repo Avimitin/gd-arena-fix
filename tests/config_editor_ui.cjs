@@ -101,6 +101,30 @@ async function test() {
         await page.locator("#launch-error").getByText(/Remove the cabinet/).waitFor();
         await extra.fill("");
         await page.locator("#launch-done").click();
+        const marker=path.join(dir,"gd-arena-fix.profile-once");
+        const capture=page.locator("#profile-once");
+        const help=page.locator("#profile-help"), latest=page.locator("#profile-latest");
+        assert(await latest.isHidden());
+        await capture.click();
+        await help.getByText(/Scheduled for the next launch/).waitFor();
+        assert.equal(fs.statSync(marker).size,0);
+        assert.equal(await capture.textContent(),"Cancel Request");
+        await capture.click();
+        await help.getByText(/Nothing is uploaded/).waitFor();
+        assert(!fs.existsSync(marker));
+        await capture.click();
+        await help.getByText(/Scheduled/).waitFor();
+        const csv="gd-arena-fix.profile-112-345.csv";
+        fs.writeFileSync(path.join(dir,csv),"start_us,end_us,tid,event,a,b\n0,10000,2,Session,112,144\n0,0,0,End,0,0\n");
+        fs.writeFileSync(path.join(dir,"gd-arena-fix.profile-112-346.csv"),"incomplete\n".repeat(10));
+        fs.unlinkSync(marker);
+        await latest.getByText(csv,{exact:true}).waitFor();
+        assert.equal(await capture.textContent(),"Record Next Song");
+        assert.equal(await page.locator("#profile-folder").textContent(),"Show in Folder");
+        if(process.env.GD_PROFILE_SCREENSHOT)
+            await page.locator("#profile-control").screenshot({path:process.env.GD_PROFILE_SCREENSHOT});
+        assert(!await page.locator("#profile-control").evaluate(el=>el.scrollWidth>el.clientWidth));
+        console.log("PASS: schedule, cancel, automatic refresh and latest complete CSV");
         const report=page.locator("#report");
         await page.getByRole("button",{name:"Display diagnostics"}).click();
         await report.getByText("log.txt · File not found or unreadable",{exact:true}).waitFor();
@@ -204,7 +228,7 @@ async function test() {
         await page.locator("#undo").click();
         await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
         assert.match(readIni(),/\[outputs\]\s+Enabled=1\s+CustomRouting=0/);
-        assert.equal(fs.readdirSync(dir).filter(name=>name.includes(".bak-")).length,1);
+        assert.equal(fs.readdirSync(dir).filter(name=>name.includes(".bak-")).length,0);
         assert.equal(await field("display.refresh").inputValue(),"60");
         await field("display.refresh").selectOption("120");
         await field("display.animationtiming").selectOption("2");
@@ -345,6 +369,33 @@ async function test() {
         assert.equal(readIni(),beforeInvalid);
         await song.fill("");
         await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
+        // Optional real MP4 fixtures exercise the native metadata reader.
+        if(process.env.GD_TEST_VIDEO_DIR){
+            const clip=name=>path.resolve(process.env.GD_TEST_VIDEO_DIR,name);
+            const hint=field("backgrounds.songselect-hint");
+            const av1=clip("Gameplay.mp4");
+            await song.fill(av1);
+            await hint.waitFor({state:"visible"});
+            assert.match(await hint.textContent(),/GTX 10.*AV1.*H\.264/);
+            assert.equal(await song.inputValue(),av1);
+            await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
+            assert(readIni().includes("SongSelect="+av1));
+            await page.locator("#language").selectOption("zh-TW");
+            await hint.waitFor({state:"visible"});
+            assert.match(await hint.textContent(),/AV1.*H\.264/);
+            await page.locator("#language").selectOption("en");
+            for(const file of ["Gameplay-h264.mp4","ScoreResult.mp4"]){
+                await song.fill(clip(file));
+                await delay(800);
+                assert(await hint.isHidden());
+            }
+            await song.fill(av1);
+            await hint.waitFor({state:"visible"});
+            await song.fill("");
+            assert(await hint.isHidden());
+            await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
+            console.log("PASS: AV1 hint, autosave, language, quiet H.264 and HEVC, reset");
+        }
         fs.appendFileSync(ini,"\n; external edit\n");
         const external=readIni();
         await field("display.faststartup").check();
@@ -437,6 +488,10 @@ async function test() {
         await page.locator("#slot-tabs button").nth(1).click();
         assert.equal(await field("characters.kyokax").inputValue(),"-20");
         await page.locator("#tab-keyboard").click();
+        await page.locator("#instrument").selectOption("drum");
+        assert.match(await page.locator("#fields").innerText(), /双踩底鼓踏板/);
+        await page.locator("#instrument").selectOption("guitar");
+        assert.match(await page.locator("#fields").innerText(), /按紫键/);
         assert(await page.locator("#scene").isVisible());
         assert.equal(await page.locator(".binding-row").count(),10);
         assert.deepEqual(await page.locator("#fields h2 ~ .binding-row label").evaluateAll(labels=>labels.map(l=>l.htmlFor)),
@@ -507,7 +562,7 @@ async function test() {
         assert.match(result,/NoteSmoothing=1/);
         assert(result.split("[output.main]").pop().split("[output.left]")[0].includes("Refresh="+selectedRate));
         assert.match(result,/untouched=42/);
-        assert(fs.readdirSync(dir).some(name=>name.includes(".bak-")));
+        assert(!fs.readdirSync(dir).some(name=>name.includes(".bak-")));
         await page.getByText("重新載入檔案",{exact:true}).click();
         await page.locator("#language").selectOption("en");
         assert(await field("display.faststartup").isChecked());
@@ -569,8 +624,8 @@ async function test() {
             await page.locator("#check-apply").click();
             for(let i=0;i<60&&!fs.existsSync(trace);++i)await delay(100);
             assert.match(fs.readFileSync(trace,"utf8"),/-gdalayout\n4\n/);
-            // WebView2 stops animation frames while the game has Studio minimized.
             await page.waitForFunction(()=>!document.getElementById("start-game").disabled,null,{polling:100});
+            assert.equal(await page.evaluate(()=>document.visibilityState),"visible","Studio stays visible after launch");
             fs.unlinkSync(trace);
             assert.equal(await field("output.main.width").inputValue(),"0");
             await page.locator("#desktop-rate").evaluate(el=>el.click());
@@ -602,10 +657,14 @@ async function test() {
         assert.match(fs.readFileSync(trace,"utf8"),/ea3-config-dm.xml\n-a\nprop\/app-config-jd.xml\n-v\nprop\/avs-config-jd.xml\n-gdalayout\n1\n-k\ngd-arena-fix.dll\n-k\nextra hook.dll\n$/);
         assert.match(readIni(),/ExtraFlags=-k "extra hook.dll"/);
         assert.match(readIni(),/Refresh=999/);
+        await page.waitForFunction(()=>!document.getElementById("start-game").disabled,null,{polling:100});
+        assert.equal(await page.evaluate(()=>document.visibilityState),"visible","Studio stays visible after game exit");
+        await page.locator("#launch-options").click();
+        await page.locator("#launch-done").click();
         assert.match(readIni(),/\[outputs\]\s+Enabled=1\s+CustomRouting=0/);
         assert(!fs.existsSync(path.join(game,"gd-arena-fix.ini")));
         passed=true;
-        console.log("PASS: desktop scene, languages, settings, backups, validation and isolated game launch.");
+        console.log("PASS: desktop scene, languages, settings, backup-free saves, validation and isolated game launch.");
     } finally {
         child.kill();
         if (browser) await browser.close().catch(()=>{});
