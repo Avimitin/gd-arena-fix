@@ -1,4 +1,5 @@
 ; Synthetic caller for inline-hook ABI and unwind tests. No game code.
+PUBLIC gd_entry_count_probe
 PUBLIC gd_inline_probe
 PUBLIC gd_inline_clobber
 PUBLIC gd_cmp_flags
@@ -6,8 +7,26 @@ PUBLIC gd_number_probe
 PUBLIC gd_vs_constant_fixture
 PUBLIC gd_vs_constant_fixture_return
 .code
-; Call an isolated arithmetic block. Supply its nonstandard register inputs
-; and scratch stack while preserving the host's nonvolatile registers.
+; The native entry calculation uses RBP, RBX and R13.
+gd_entry_count_probe PROC FRAME
+    push rbp
+    .pushreg rbp
+    push rbx
+    .pushreg rbx
+    push r13
+    .pushreg r13
+    sub rsp, 20h
+    .allocstack 20h
+    .endprolog
+    call rcx
+    add rsp, 20h
+    pop r13
+    pop rbx
+    pop rbp
+    ret
+gd_entry_count_probe ENDP
+
+; Supply the isolated arithmetic block's register inputs and scratch stack.
 gd_number_probe PROC FRAME
     push rbx
     .pushreg rbx

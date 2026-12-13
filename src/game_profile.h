@@ -463,6 +463,10 @@ struct Profile {
     uintptr_t volume_enabled, volume_open, play_panel, play_sequence, play_frame, play_rules, restart_blocked;
     Site keypad_poll;
     uintptr_t cabinet_instrument, p1_instrument_input;
+    Site entry_single_store, guitar_layout_init, guitar_lane_back, guitar_lane_front;
+    uintptr_t guitar_layout, guitar_lane_origin, guitar_projection;
+    uintptr_t entry_single_flag, entry_machine, entry_session;
+    uintptr_t entry_count_begin, entry_count_end, entry_instrument_source;
     // Optional startup acceleration. The reader retry branch has its own
     // comparison and must keep its original threshold.
     Site startup_texture, startup_probe_path, startup_retry;
@@ -1972,6 +1976,19 @@ inline constexpr Profile delta{
     .keypad_poll = {0x180234AC0, {0x48, 0x63, 0xc1, 0x48, 0x8d, 0x15, 0xf6, 0x46, 0xd9, 0x2f}},
     .cabinet_instrument = 0x182823C40,
     .p1_instrument_input = 0x1B04D50E8,
+    .entry_single_store = {0x180241C5E, {0x88, 0x0D, 0x9F, 0x83, 0x9D, 0x2F}},
+    .guitar_layout_init = {0x1802B8A8A, {0x41, 0xC6, 0x81, 0x8C, 0x00, 0x00, 0x00, 0x00}},
+    .guitar_lane_back = {0x1802888A5, {0x81, 0x79, 0x10, 0x00, 0x40, 0x00, 0x00}},
+    .guitar_lane_front = {0x180287DE5, {0x81, 0x7A, 0x10, 0x00, 0x40, 0x00, 0x00}},
+    .guitar_layout = 0x1808F55C9,
+    .guitar_lane_origin = 0x1803C19F0,
+    .guitar_projection = 0x1803BD870,
+    .entry_single_flag = 0x1AFC1A003,
+    .entry_machine = 0x182927B78,
+    .entry_session = 0x1AF6C3720,
+    .entry_count_begin = 0x180241C2B,
+    .entry_count_end = 0x180241C8E,
+    .entry_instrument_source = 0x195EE8BB8,
     .startup_texture = {0x18017E8A0, {0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x41, 0x54}},
     .startup_probe_path = {0x18014D9A5, {0x48, 0x8d, 0x8c, 0x24, 0x60, 0x01, 0x00, 0x00, 0x41, 0xb8, 0xa4, 0x01,
                                          0x00, 0x00, 0xff, 0x15, 0xbf, 0x74, 0x43, 0x00, 0x85, 0xc0, 0x7f, 0x14}},
@@ -2201,6 +2218,8 @@ inline constexpr size_t transform_flags = 240, playback_flags = 241, texture = 2
 inline constexpr size_t track_timeline = 16, timeline_end = 6, timeline_scale = 8, texture_ready = 0;
 inline constexpr size_t sprite_object = 0, sprite_active = 12, sprite_frame = 16;
 inline constexpr size_t dm_effect_stride = 184, dm_lanes = 9;
+inline constexpr size_t guitar_p2_from_layout = 2, play_layout = 0x89, play_reset = 0x8C;
+inline constexpr size_t entry_instrument = 0x44D088, entry_local_count = 0x44D08C;
 inline constexpr size_t entry_display_cache = 0x551110, entry_fixture_size = 0x556a00, entry_warning_counter = 4;
 inline constexpr size_t note_fade1 = 4188, note_fade2 = 4190;
 // Additional fields needed to exercise native routines in isolated fixtures.

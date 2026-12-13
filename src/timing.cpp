@@ -1,5 +1,6 @@
 #include "mod.h"
 #include "frame_profile.h"
+#include "guitar_two_player.h"
 #include "timing_math.h"
 #include "note_diagnostics.h"
 #include "selection_diagnostics.h"
@@ -323,6 +324,7 @@ void install_timing_and_present() {
     auto scenes = timing ? scene_timing_hooks() : std::vector<DiagnosticHook>{};
     auto scene_patches = timing ? scene_timing_patches() : std::vector<const target::Patch*>{};
     auto inline_hooks = timing ? scene_inline_hooks() : std::vector<InlineHook>{};
+    guitar::configure(inline_hooks);
     characters::configure(profile, scenes);
     if (config.fast_startup) {
         config.fast_startup = startup::configure(profile, scenes, inline_hooks, scene_patches);

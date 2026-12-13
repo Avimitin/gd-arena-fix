@@ -77,6 +77,7 @@ static void output_resolution_config_test() {
 #include "timing.h"
 #include "scene_timing.h"
 #include "inline_hook.h"
+#include "guitar_two_player_test.h"
 #include "selection_diagnostics.h"
 #include "selection_motion.h"
 #include "note_clock.h"
@@ -1053,7 +1054,7 @@ static void routing_hook_request_fixture() {
 static void routing_source_contract_fixture() {
     // The native output initialisation publishes the same client-derived size
     // into the presentation parameters and the 56-byte record. The production
-    // contract must restore both, and hide the rebuilt native window.
+    // contract must restore both and hide only disabled output windows.
     const auto& routing = gd::target::get().routing;
     auto* table_global = static_cast<uint8_t*>(gd::at(routing.role_table));
     auto* vector_global = static_cast<uint8_t*>(gd::at(routing.record_vector));
@@ -1081,7 +1082,7 @@ static void routing_source_contract_fixture() {
     *reinterpret_cast<unsigned*>(first + 36) = 720;
     // Native output initialisation grows the vector one slot at a time while
     // the global count is already four: every incremental step must still be
-    // corrected and its native window hidden.
+    // corrected without hiding the enabled main window.
     const unsigned expected_widths[4] = {3840, 1080, 1080, 800};
     const unsigned expected_heights[4] = {2160, 1920, 1920, 1280};
     for (unsigned slot = 0; slot < 4; ++slot) {
@@ -1108,10 +1109,16 @@ static void routing_source_contract_fixture() {
           "main source parameters keep the 3840x2160 logical size");
     check(*reinterpret_cast<unsigned*>(first + 32) == 3840 && *reinterpret_cast<unsigned*>(first + 36) == 2160,
           "record dimensions agree with the presentation parameters");
-    check(IsWindowVisible(native) == FALSE, "rebuilt native window is hidden immediately");
+    check(IsWindowVisible(native) != FALSE, "enabled main window remains available for presentation");
+    HWND disabled = CreateWindowExW(0, L"STATIC", L"disabled output", WS_POPUP | WS_VISIBLE, 0, 0, 64, 64, nullptr,
+                                    nullptr, GetModuleHandleW(nullptr), nullptr);
+    check(disabled != nullptr && IsWindowVisible(disabled), "disabled role has a visible window before routing");
+    *reinterpret_cast<HWND*>(records + 64 + 56) = disabled;
     parameters.BackBufferWidth = 1280;
     parameters.BackBufferHeight = 720;
     gd::routing::detail::apply_source_contract(reinterpret_cast<int64_t>(&parameters), 1);
+    check(!IsWindowVisible(disabled), "disabled left output window is hidden");
+    DestroyWindow(disabled);
     check(parameters.BackBufferWidth == 1080 && parameters.BackBufferHeight == 1920,
           "left source parameters keep the 1080x1920 logical size");
     check(*reinterpret_cast<unsigned*>(records + 64 + 56 + 32) == 1080 &&
@@ -1125,8 +1132,7 @@ static void routing_source_contract_fixture() {
     DestroyWindow(native);
     VirtualFree(table, 0, MEM_RELEASE);
     VirtualFree(records, 0, MEM_RELEASE);
-    puts("PASS: routed output-init contract keeps presentation parameters and record dimensions in step and hides "
-         "the rebuilt native window");
+    puts("PASS: routed output dimensions and enabled/disabled native window visibility");
 }
 static void routing_auxiliary_chain_fixture() {
     // Production predicate for the auxiliary GetSwapChain denial.
@@ -1490,6 +1496,13 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
     gd::config.disable_side_compositing = disable_side_compositing;
     gd::config.animation_timing = animations;
     gd::config.note_smoothing = note_smoothing;
+    gd::config.guitar_two_player = true;
+    const auto& entry = gd::target::get().entry_single_store;
+    const auto* store = static_cast<const uint8_t*>(gd::at(entry.address));
+    int32_t displacement;
+    memcpy(&displacement, store + 2, sizeof(displacement));
+    check(store + 6 + displacement == gd::at(gd::target::get().entry_single_flag),
+          "native Guitar entry writes the profiled single-player flag");
     for (auto return_va : gd::target::get().note_position_returns) {
         auto instruction = static_cast<const uint8_t*>(gd::at(return_va)) - 5;
         int32_t relative;
@@ -1567,6 +1580,10 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
             patch_sites.push_back(patch->address);
         for (const auto& hook : gd::scene_inline_hooks())
             patch_sites.push_back(hook.site->address);
+        patch_sites.push_back(entry.address);
+        patch_sites.push_back(gd::target::get().guitar_layout_init.address);
+        patch_sites.push_back(gd::target::get().guitar_lane_back.address);
+        patch_sites.push_back(gd::target::get().guitar_lane_front.address);
         const auto dm_note_hooks = gd::note_inline_hooks();
         check(dm_note_hooks.size() == 5, "Diagnostics includes all DM note clock sites in timing transactions");
         for (const auto& hook : dm_note_hooks)
@@ -1614,7 +1631,11 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
     }
     routing_seam_fixture();
     routing_transaction_fixture();
+    verify_entry_count(false);
+    verify_guitar_lanes(false);
     gd::install_timing_and_present();
+    verify_entry_count(true);
+    verify_guitar_lanes(true);
     selection_diagnostics_test();
     native_selection_motion_test();
     native_selection_motion_test(true);
@@ -1798,6 +1819,7 @@ int wmain(int argc, wchar_t** argv) {
         }
         if (argc == 2 && wcscmp(argv[1], L"--test-inline-hook") == 0) {
             inline_hook_test();
+            guitar_two_player_test();
             return 0;
         }
         if (argc == 2 && wcscmp(argv[1], L"--test-animation-clock") == 0) {
