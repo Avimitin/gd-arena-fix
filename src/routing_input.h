@@ -40,6 +40,7 @@ class TouchTracker {
     }
 
   private:
+    InputUpdate update(InputEvent event, POINT client, bool touch, unsigned contact = 0);
     InputUpdate map(POINT client, bool clamp) const;
     RECT content_{};
     unsigned native_width_ = native_touch_width, native_height_ = native_touch_height;

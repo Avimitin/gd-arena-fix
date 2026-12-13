@@ -1,4 +1,5 @@
 #include "mod.h"
+#include <algorithm>
 #include <bcrypt.h>
 #include <cstdio>
 #include <cstdarg>
@@ -196,26 +197,18 @@ struct Table {
 };
 static std::vector<Table> tables;
 static std::mutex tables_mutex;
-// Original snapshots are immutable and remain allocated for process life. Cache
-// the last registered vtable per thread so wrapped COM hot paths avoid locking
-// and scanning `tables` after the first lookup. Only positive table hits enter
-// this cache; a vtable seen before hook_method registers it must be looked up
-// again after registration.
+// Device, swap chain and D3D calls can alternate on the same thread.
+// Cache only immutable snapshots. A pre-registration miss must stay a miss.
 struct OriginalTableCache {
     void** address = nullptr;
     void** original = nullptr;
     size_t count = 0;
 };
-static thread_local OriginalTableCache original_table_cache;
 
 void hook_method(void* object, size_t count, size_t index, void* replacement) {
     std::lock_guard<std::mutex> guard(tables_mutex);
     auto current = *reinterpret_cast<void***>(object);
-    bool known = false;
-    for (auto& table : tables)
-        if (table.address == current)
-            known = true;
-    if (!known) {
+    if (std::none_of(tables.begin(), tables.end(), [=](auto& table) { return table.address == current; })) {
         Table table{current, std::make_unique<void*[]>(count), count};
         memcpy(table.original.get(), current, count * sizeof(void*));
         tables.push_back(std::move(table));
@@ -223,20 +216,24 @@ void hook_method(void* object, size_t count, size_t index, void* replacement) {
     if (!write_memory(current + index, &replacement, sizeof(replacement)))
         throw std::runtime_error("cannot write COM method slot");
 }
-void* original_method(void* object, size_t index) {
-    auto current = *reinterpret_cast<void***>(object);
-    const auto& cached = original_table_cache;
-    if (cached.address == current && cached.original && index < cached.count)
-        return cached.original[index];
-
+static thread_local OriginalTableCache cache[4];
+static void* lookup_original(void** current, size_t index) {
+    static thread_local unsigned next = 0;
     std::lock_guard<std::mutex> guard(tables_mutex);
     for (auto& table : tables)
         if (table.address == current) {
             if (index >= table.count)
                 return current[index];
-            original_table_cache = {table.address, table.original.get(), table.count};
+            cache[next++ % std::size(cache)] = {table.address, table.original.get(), table.count};
             return table.original[index];
         }
     return current[index];
+}
+void* original_method(void* object, size_t index) {
+    auto current = *reinterpret_cast<void***>(object);
+    for (const auto& entry : cache)
+        if (entry.address == current && index < entry.count)
+            return entry.original[index];
+    return lookup_original(current, index);
 }
 } // namespace gd

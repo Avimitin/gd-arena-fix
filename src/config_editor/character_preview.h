@@ -7,4 +7,4 @@ struct Portrait {
     float nativeScale = 1, nativeX = 0, nativeY = 0;
 };
 Portrait character_preview(const std::filesystem::path& path, unsigned slot);
-}
+} // namespace editor

@@ -288,91 +288,50 @@ InputUpdate TouchTracker::map(POINT client, bool clamp) const {
     }
     return update;
 }
-InputUpdate TouchTracker::mouse(bool down, bool up, bool moving, POINT client) {
-    InputUpdate update;
-    if (down) {
+InputUpdate TouchTracker::update(InputEvent event, POINT client, bool touch, unsigned contact) {
+    if (event == InputEvent::Down) {
         if (pressed_)
-            return update;
-        const InputUpdate mapped = map(client, false);
+            return {};
+        const auto mapped = map(client, false);
         if (mapped.event != InputEvent::Move)
-            return update;
+            return {};
         pressed_ = true;
-        touch_ = false;
+        touch_ = touch;
+        if (touch)
+            contact_ = contact;
         last_ = mapped.native;
-        update.event = InputEvent::Down;
-        update.native = mapped.native;
-        return update;
+        return {event, last_};
     }
-    if (up) {
-        if (!pressed_ || touch_)
-            return update;
-        const InputUpdate mapped = map(client, true);
-        pressed_ = false;
-        touch_ = false;
-        update.event = InputEvent::Up;
-        update.native = mapped.event == InputEvent::Move ? mapped.native : last_;
-        return update;
+    if (!pressed_ || touch != touch_ || (touch && contact != contact_))
+        return {};
+    const auto mapped = map(client, true);
+    if (event == InputEvent::Up) {
+        pressed_ = touch_ = false;
+        return {event, mapped.event == InputEvent::Move ? mapped.native : last_};
     }
-    if (moving) {
-        if (!pressed_ || touch_)
-            return update;
-        const InputUpdate mapped = map(client, true);
-        if (mapped.event != InputEvent::Move)
-            return update;
+    if (mapped.event == InputEvent::Move)
         last_ = mapped.native;
-        update.event = InputEvent::Move;
-        update.native = mapped.native;
-        return update;
-    }
-    return update;
+    return mapped;
+}
+InputUpdate TouchTracker::mouse(bool down, bool up, bool moving, POINT client) {
+    if (!down && !up && !moving)
+        return {};
+    return update(down ? InputEvent::Down : up ? InputEvent::Up : InputEvent::Move, client, false);
 }
 InputUpdate TouchTracker::touch_down(unsigned contact, POINT client) {
-    InputUpdate update;
-    if (pressed_)
-        return update;
-    const InputUpdate mapped = map(client, false);
-    if (mapped.event != InputEvent::Move)
-        return update;
-    pressed_ = true;
-    touch_ = true;
-    contact_ = contact;
-    last_ = mapped.native;
-    update.event = InputEvent::Down;
-    update.native = mapped.native;
-    return update;
+    return update(InputEvent::Down, client, true, contact);
 }
 InputUpdate TouchTracker::touch_move(unsigned contact, POINT client) {
-    InputUpdate update;
-    if (!pressed_ || !touch_ || contact != contact_)
-        return update;
-    const InputUpdate mapped = map(client, true);
-    if (mapped.event != InputEvent::Move)
-        return update;
-    last_ = mapped.native;
-    update.event = InputEvent::Move;
-    update.native = mapped.native;
-    return update;
+    return update(InputEvent::Move, client, true, contact);
 }
 InputUpdate TouchTracker::touch_up(unsigned contact, POINT client) {
-    InputUpdate update;
-    if (!pressed_ || !touch_ || contact != contact_)
-        return update;
-    const InputUpdate mapped = map(client, true);
-    pressed_ = false;
-    touch_ = false;
-    update.event = InputEvent::Up;
-    update.native = mapped.event == InputEvent::Move ? mapped.native : last_;
-    return update;
+    return update(InputEvent::Up, client, true, contact);
 }
 InputUpdate TouchTracker::cancel() {
-    InputUpdate update;
     if (!pressed_)
-        return update;
-    pressed_ = false;
-    touch_ = false;
-    update.event = InputEvent::Up;
-    update.native = last_;
-    return update;
+        return {};
+    pressed_ = touch_ = false;
+    return {InputEvent::Up, last_};
 }
 
 void attach_window(HWND window, const WindowTarget& target) {

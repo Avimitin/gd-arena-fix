@@ -7,9 +7,6 @@
 
 namespace gd {
 namespace {
-template <class T> T& memory(uintptr_t va) {
-    return *static_cast<T*>(at(va));
-}
 thread_local std::unordered_map<void*, ElapsedNativeCounter> clocks;
 thread_local AnimationClock gf_effect_clock;
 thread_local int gf_effect_expected = 0;
@@ -28,12 +25,6 @@ struct EffectClock {
 };
 thread_local std::unordered_map<void*, EffectClock> short_effects;
 thread_local std::unordered_map<void*, uint64_t> float_frames;
-template <size_t N> size_t index_of(const std::array<target::Site, N>& sites, const InlineContext& c) {
-    for (size_t i = 0; i < N; ++i)
-        if (c.ip == reinterpret_cast<uintptr_t>(at(sites[i].address)) + sites[i].signature.length)
-            return i;
-    return N;
-}
 void scalar(InlineContext& c, unsigned index, float value) {
     memcpy(c.ymm(index), &value, sizeof(value));
     memset(c.ymm(index) + 16, 0, 16);
@@ -55,7 +46,7 @@ void overlay_age(InlineContext& c) {
     const auto& p = target::get();
     auto& age = memory<uint32_t>(p.overlay_age);
     const auto& f = scene_frame();
-    const bool down = index_of(p.overlay_age_steps, c) == 1;
+    const bool down = site_index(p.overlay_age_steps, c) == 1;
     if (!f.active) {
         age = down ? age - 1 : age + 1;
         c.step32(age, down);
@@ -227,7 +218,7 @@ void gf_overlay_hold(InlineContext& c) {
 }
 void gf_overlay_counter(InlineContext& c) {
     const auto& p = target::get();
-    const auto i = index_of(p.gf_overlay_counters, c);
+    const auto i = site_index(p.gf_overlay_counters, c);
     if (i == p.gf_overlay_counters.size())
         return;
     auto& value = memory<uint32_t>(p.gf_overlay_counter_values[i] + c.r10);
@@ -243,7 +234,7 @@ void gf_overlay_counter(InlineContext& c) {
 }
 void gf_overlay_fade(InlineContext& c) {
     const auto& p = target::get();
-    const auto i = index_of(p.gf_overlay_fades, c);
+    const auto i = site_index(p.gf_overlay_fades, c);
     if (i == p.gf_overlay_fades.size())
         return;
     const auto address = p.gf_overlay_alphas[i / 2] + c.r10;

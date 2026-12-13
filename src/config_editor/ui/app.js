@@ -15,7 +15,7 @@ const portrait=characterPreview(send,edit,t,editGroup);
 const diagnosis=diagnosticsPanel($("diagnosis"),send,()=>locale,t);
 let bindings = [], saved = {}, draft = {}, devices = [], selected = "general", cabinet;
 let file = "", overrides = "", conversion = false, busy = false, ready = false;
-let noticeKey = "", detail = "", lastDirty = false;
+let noticeKey = "", detail = "";
 let running = false, previews = 0;
 const past=[], future=[];
 let grouping=false, lastInput=null;
@@ -35,6 +35,7 @@ function editGroup(apply){
   checkpoint();
   grouping=true;
   try{apply();}finally{grouping=false;}
+  request("draft");
 }
 function stepHistory(from,to){
   if(!from.length||busy)return;
@@ -43,31 +44,24 @@ function stepHistory(from,to){
   to.push(draft);
   draft=from.pop();
   noticeKey=detail="";
-  renderPanel();paint();status();
+  renderPanel();paint();status();request("draft");
   $(focus)?.focus({preventScroll:true});
 }
 document.addEventListener("focusout",()=>{lastInput=null;});
 document.addEventListener("pointerdown",()=>{lastInput=null;},true);
-function outputMode(){
-  const plugin=draft["outputs.enabled"]==="1";
-  const routed=plugin&&draft["outputs.customrouting"]==="1";
-  return {label:t(routed?"launchRouted":"launchSingle"),
-    help:t(routed?"launchRoutes":plugin?"launchOverlay":"launchVanilla")};
-}
 const launchDialog=$("launcher"), extra=$("launcher.extraflags");
 let instrument = localStorage.getItem("studio.instrument") === "guitar" ? "guitar":"drum";
 function changed() {return Object.keys(saved).some(id=>saved[id] !== draft[id]);}
 function status(){
   const dirty=changed();
-  if(dirty !== lastDirty){send(dirty?"dirty":"clean");lastDirty=dirty;}
   renderStatus({dirty, ready, busy, file, noticeKey, conversion, detail}, t);
   $("undo").disabled=busy||!past.length;
   $("redo").disabled=busy||!future.length;
   const launchLabel=t(running?"gameRunning":dirty||conversion?"saveStart":"startGame");
-  $("start-game").querySelector("span").textContent=launchLabel;
-  $("launch-confirm").textContent=launchLabel;
+  const caption=$("start-game").querySelector("span");
+  if(caption.textContent!==launchLabel)caption.textContent=$("launch-confirm").textContent=launchLabel;
   $("start-game").disabled=!ready||busy||running;
-  $("launch-options").title=outputMode().help;
+  $("launch-options").title=t("automaticLayout");
   $("launch-options").disabled=$("instrument").disabled=!ready||busy;
 }
 function paint() {
@@ -80,22 +74,22 @@ function edit(id, value, gesture) {
   if(previous===value)return;
   checkpoint(gesture);
   draft[id] = value;
-  if (id === "outputs.enabled" && value === "1" && draft["display.refresh"] === "60" && draft["display.animationtiming"] === "0") {
-    Object.assign(draft, {"display.refresh":"120", "display.animationtiming":"2", "display.notesmoothing":"1"});
-  }
   if (id.startsWith("output.") && id.endsWith(".mode") && value === "exclusive") {
     const prefix = id.slice(0, -4);
     draft[prefix + "x"] = draft[prefix + "y"] = "0";
   }
   noticeKey = detail = "";
-  if (id === "outputs.enabled" || id === "outputs.customrouting" || id.endsWith(".mode") ||
+  if (id.endsWith(".mode") ||
       (id.startsWith("output.") && id.endsWith(".refresh") && (value === "0" || previous === "0"))) {
     const focus=document.activeElement.id;
     renderPanel();
     $(focus)?.focus({preventScroll:true});
   }
-  paint();
+  // Text, timing and binding edits do not change the cabinet artwork.
+  if(selected==="characters" || (id.startsWith("output.") && (id.endsWith(".enabled") || id.endsWith(".renderlive2d"))))
+    paint();
   status();
+  if(!grouping)request("draft");
 }
 function restoreRendering() {
   checkpoint();
@@ -103,7 +97,7 @@ function restoreRendering() {
     "display.notesmoothing":"0","display.diagnostics":"0","display.disablelive2d":"0","display.disablesidecompositing":"0",
     "output.left.renderlive2d":"1","output.right.renderlive2d":"1"});
   noticeKey = detail = "";
-  renderPanel(); paint(); status();
+  renderPanel(); paint(); status(); request("draft");
 }
 const settingsActions = {
   edit, editGroup,
@@ -136,19 +130,19 @@ function closePanel(){
 }
 function request(command){
   if(command==="preview")previews++;
-  const edits=Object.entries(draft).filter(([id,val])=>saved[id]!==val).map(([id,val])=>id+"="+val);
-  const args=command==="start"||command==="preview"?[command,instrument]:[command];
-  send([...args,...edits].join("\n"));
+  // Send the entire draft. A save can finish between an edit and its undo.
+  let message=command==="start"||command==="preview"?command+"\n"+instrument:command;
+  for(const id of Object.keys(draft))message+="\n"+id+"="+draft[id];
+  send(message);
 }
 function save(command){
   if(busy||!ready)return;
   busy=true;status();request(command);
 }
 function showLaunch(data){
-  const mode=outputMode();
   $("launch-title").textContent=t("launchOptions");
-  $("launch-mode").textContent=$("instrument").selectedOptions[0].text+" · "+mode.label;
-  $("launch-help").textContent=mode.help;
+  $("launch-mode").textContent=$("instrument").selectedOptions[0].text+" · "+(data.routed===undefined?"…":t(data.routed?"launchRouted":"launchSingle"));
+  $("launch-help").textContent=t(data.routed===undefined?"automaticLayout":data.routed?"launchRoutes":"launchOverlay");
   $("command-label").textContent=t("launchBase")+":";
   $("launch-command").textContent=data.command;
   $("extra-label").textContent=t("launchExtra")+":";
@@ -176,6 +170,12 @@ bridge.addEventListener("message",({data})=>{
     if(launchDialog.open)request("preview");
     status();return;
   }
+  if(data.type==="autosaved"){
+    // Leave the DOM, input focus, undo history and any newer edits intact.
+    saved=data.fields;conversion=false;
+    noticeKey=changed()?"":"saved";detail="";status();return;
+  }
+  const automatic=!busy;
   busy=false;detail="";
   if(data.type==="launch"){
     if(data.error)showLaunch(data);
@@ -191,15 +191,16 @@ bridge.addEventListener("message",({data})=>{
     portrait.select(data.field);edit(data.field,data.path);renderPanel();paint();$(data.field)?.focus();
   }else if(data.type==="monitors"){devices=data.monitors;renderPanel();}
   else if(data.type==="invalid"){
+    if(data.reason){noticeKey=data.reason;status();return;}
     const parts=data.field.split(".");
-    openPanel(parts[0]==="characters"?"characters":parts[0]==="display" && (parts[1].startsWith("key") || parts[1]==="premiumexit")?"keyboard":parts[0]==="output"?parts[1]:["width","height","refresh","animationtiming","notesmoothing"].includes(parts[1])?"main":"general");
+    if(!automatic)openPanel(parts[0]==="characters"?"characters":parts[0]==="display" && (parts[1].startsWith("key") || parts[1]==="premiumexit")?"keyboard":parts[0]==="output"?parts[1]:["width","height","refresh","animationtiming","notesmoothing"].includes(parts[1])?"main":"general");
     const control=$(data.field);
     const level=control?.closest("[data-level]")?.dataset.level;
-    if(level){
+    if(level&&!automatic){
       const selector=$("background-difficulty");
       selector.value=level;selector.onchange();
     }
-    if(control){const box=control.closest("details");if(box)box.open=true;control.focus();}
+    if(control&&!automatic){const box=control.closest("details");if(box)box.open=true;control.focus();}
     noticeKey=data.detail.includes("separate monitor")?"exclusiveError":data.detail.includes("dimensions")?"pairError":"invalid";
     detail=parts[0]==="backgrounds"?t("invalidBackground"):parts[0]==="characters"?t("invalidModel"):locale==="en"?data.detail:(control?.closest("label")?.firstChild?.textContent||data.field);
   }else if(data.type==="error"){noticeKey=data.conflict?"conflict":"fileError";detail=data.conflict?"":data.detail;}
@@ -218,11 +219,14 @@ for(const [id,direction] of [["previous-output",-1],["next-output",1]]){
 $("undo").onclick=()=>stepHistory(past,future);
 $("redo").onclick=()=>stepHistory(future,past);
 $("open").onclick=()=>send("open");
-$("saveAs").onclick=()=>save("saveAs");
 function reload(){
   busy=true;status();send("reload");
 }
-$("reload").onclick=()=>changed()?$("discard").showModal():reload();
+$("reload").onclick=()=>{
+  if(!changed())return reload();
+  send("pauseSave");$("discard").showModal();
+};
+$("discard").onclose=()=>{if(!busy)send("resumeSave");};
 $("discard-confirm").onclick=()=>{$("discard").close();reload();};
 $("cancel").onclick=()=>$("discard").close();
 $("launch-options").onclick=()=>{
@@ -264,7 +268,7 @@ document.addEventListener("keydown",e=>{
   if(e.key==="Escape"&&selected!=="general")closePanel();
   if(!e.ctrlKey&&!e.metaKey)return;
   const key=e.key.toLowerCase();
-  if(key==="s"){e.preventDefault();save(e.shiftKey?"saveAs":"save");}
+  if(key==="s"){e.preventDefault();if(!e.shiftKey)save("save");}
   if(key==="z"||key==="y"){
     e.preventDefault();
     $(key==="y"||e.shiftKey?"redo":"undo").click();

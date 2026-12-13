@@ -19,9 +19,6 @@
 
 namespace gd {
 namespace {
-template <class T> T& memory(uintptr_t va) {
-    return *static_cast<T*>(at(va));
-}
 thread_local SceneFrame frame;
 
 // Track resets made by the native state machine. Tick units describe authored
@@ -203,10 +200,7 @@ uint32_t controller_time(void* object) {
 }
 void controller_sample(InlineContext& c) {
     const auto& sites = target::get().controller_time_reads;
-    size_t index = 0;
-    while (index < sites.size() &&
-           c.ip != reinterpret_cast<uintptr_t>(at(sites[index].address)) + sites[index].signature.length)
-        ++index;
+    const auto index = site_index(sites, c);
     if (index == sites.size())
         return;
     const uintptr_t base = index == 0 ? c.rdx : index == 1 ? c.rcx : index == 2 ? c.rbx : c.r15;

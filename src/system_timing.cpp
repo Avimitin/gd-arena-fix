@@ -10,9 +10,6 @@ thread_local ElapsedCounter wait_clock;
 thread_local uint32_t wait_expected = 0;
 thread_local SceneTimeline init_clock;
 thread_local SceneTimeline::Event init_cue;
-uint32_t& memory(uintptr_t va) {
-    return *static_cast<uint32_t*>(at(va));
-}
 void wait_begin(InlineContext& c) {
     const auto& p = target::get();
     c.rax = memory(p.lifecycle_wait_state);

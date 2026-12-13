@@ -2109,7 +2109,7 @@ inline constexpr size_t texture_owner = 16, texture_object = 8;
 namespace characters {
 inline constexpr size_t loaded = 16, visible = 645, hidden = 920, matrix = 8;
 inline constexpr size_t core_model = 160, model_matrix = 104;
-}
+} // namespace characters
 namespace startup {
 inline constexpr size_t queue_tail = 4, queue_head = 6, queue_error = 56;
 inline constexpr size_t queue_step = 22, queue_index = 24, group_name = 22, texture_table = 96;

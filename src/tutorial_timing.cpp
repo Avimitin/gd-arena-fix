@@ -18,9 +18,6 @@ struct PracticeCue {
 };
 thread_local std::unordered_map<uintptr_t, PracticeCue> practice_cues;
 thread_local std::unordered_map<void*, ElapsedNativeCounter> clocks;
-template <class T> T& memory(uintptr_t va) {
-    return *static_cast<T*>(at(va));
-}
 template <class T> T& field(uintptr_t p, ptrdiff_t offset = 0) {
     return *reinterpret_cast<T*>(p + offset);
 }

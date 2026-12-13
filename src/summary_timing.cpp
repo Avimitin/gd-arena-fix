@@ -7,9 +7,6 @@ namespace {
 thread_local SceneTimeline timeline;
 thread_local SceneTimeline::Event reveal;
 thread_local ElapsedNativeCounter overall_clock;
-uint32_t& memory(uintptr_t va) {
-    return *static_cast<uint32_t*>(at(va));
-}
 void step(InlineContext& c) {
     const auto& p = target::get();
     const auto& f = scene_frame();

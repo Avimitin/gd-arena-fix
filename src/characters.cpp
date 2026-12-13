@@ -348,7 +348,8 @@ void configure(const target::Profile& p, std::vector<DiagnosticHook>& hooks) {
                matches(p.drawable_opacity) && matches(p.drawable_sizes) && matches(p.drawable_xy);
     if (live && config.live2d_auto_fit && !auto_fit)
         log("Characters: Auto Fit disabled, Cubism signature mismatch");
-    const bool manual = std::any_of(config.placement.begin(), config.placement.end(), [](auto v) { return v.changed(); });
+    const bool manual =
+        std::any_of(config.placement.begin(), config.placement.end(), [](auto v) { return v.changed(); });
     if (pmx || auto_fit || (live && manual)) {
         if (matches(p.cubism_model) && matches(p.cubism_draw)) {
             hooks.push_back(

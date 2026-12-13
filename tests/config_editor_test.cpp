@@ -82,44 +82,75 @@ int main(int argc, char** argv) {
             auto root = directory / L"game with spaces 模拟";
             std::filesystem::create_directories(root / L"modules");
             std::filesystem::create_directory(root / L"prop");
-            auto game = Model::open(root / L"modules/gd-arena-fix.ini");
-            auto missing = plan_game(game, L"guitar");
+            check(studio_ini(root) == root / L"modules/gd-arena-fix.ini", "fixed config under launcher directory");
+            auto game = Model::open(studio_ini(root));
+            auto missing = plan_game(root, game, L"guitar");
             check(missing.error == L"launchMissing" && missing.detail == L"spice64.exe", "missing launcher");
-            rejects([&] { plan_game(game, L"guitar -w"); }, "cabinet is an enum");
-            check(plan_game(Model::open(directory / L"copy.ini"), L"drum").error == L"launchLocation", "unrelated INI");
+            rejects([&] { plan_game(root, game, L"guitar -w"); }, "cabinet is an enum");
+            check(plan_game(root, Model::open(directory / L"copy.ini"), L"drum").error == L"launchLocation",
+                  "unrelated INI");
             wchar_t self[32768];
             GetModuleFileNameW(nullptr, self, 32768);
+            check(studio_root() == Path(self).parent_path(), "use running executable directory");
             std::filesystem::copy_file(self, root / L"spice64.exe");
             write(root / L"launcher-test.marker", "");
             for (auto file : {L"ea3-config-gf.xml", L"app-config-jc.xml", L"avs-config-jc.xml", L"ea3-config-dm.xml",
                               L"app-config-jd.xml"})
                 write(root / L"prop" / file, "");
-            check(plan_game(game, L"drum").detail == L"prop/avs-config-jd.xml", "missing DM XML");
-            check(plan_game(game, L"guitar").detail == L"modules/gd-arena-fix.dll", "enabled plugin requires DLL");
+            check(plan_game(root, game, L"drum").detail == L"prop/avs-config-jd.xml", "missing DM XML");
+            check(plan_game(root, game, L"guitar").detail == L"modules/gd-arena-fix.dll",
+                  "enabled plugin requires DLL");
             write(root / L"prop/avs-config-jd.xml", "");
             game.set(L"outputs.enabled", L"0");
-            auto vanilla = plan_game(game, L"drum");
-            check(vanilla.error.empty() &&
-                      vanilla.command == L"spice64.exe -cmdoverride -e prop/ea3-config-dm.xml -a "
-                                         L"prop/app-config-jd.xml -v prop/avs-config-jd.xml -gdalayout 1",
-                  "single device without plugin");
+            auto single = plan_game(root, game, L"drum");
+            check(single.detail == L"modules/gd-arena-fix.dll" &&
+                      single.command ==
+                          L"spice64.exe -cmdoverride -e prop/ea3-config-dm.xml -a "
+                          L"prop/app-config-jd.xml -v prop/avs-config-jd.xml -gdalayout 1 -k gd-arena-fix.dll",
+                  "Studio always requires and loads the DLL");
             write(root / L"modules/gd-arena-fix.dll", "");
-            game.set(L"outputs.enabled", L"1");
-            game.set(L"outputs.customrouting", L"0");
-            check(plan_game(game, L"drum").command == vanilla.command + L" -k gd-arena-fix.dll",
-                  "single device with plugin");
             game.set(L"outputs.customrouting", L"1");
+            game.prepare_studio();
+            check(game.on(L"outputs.enabled") && !game.on(L"outputs.customrouting") &&
+                      plan_game(root, game, L"drum").command == single.command,
+                  "default main uses Spice after upgrading old settings");
+            for (auto role : {L"left", L"right", L"touch"}) {
+                auto routed = game;
+                routed.set(L"output." + std::wstring(role) + L".enabled", L"1");
+                routed.prepare_studio();
+                check(routed.on(L"outputs.customrouting") && plan_game(root, routed, L"drum").routed,
+                      "independent output needs four logical sources");
+            }
+            for (auto key : {L"refresh", L"width", L"height", L"x", L"y"}) {
+                auto placed = game;
+                placed.set(L"output.main." + std::wstring(key), L"120");
+                check(placed.needs_routing(), "main geometry or refresh requires routing");
+            }
+            game.set(L"output.main.monitor", LR"(\\.\DISPLAY2)");
+            check(game.needs_routing(), "nonprimary main requires routing");
+            game.set(L"output.main.monitor", L"primary");
+            game.set(L"output.main.mode", L"borderless");
+            game.prepare_studio();
+            check(game.on(L"outputs.customrouting"), "borderless main requires routing");
             for (auto bad : {L"-e test", L"--A test", L"-V test", L"-w \"-gdalayout\" 1", L"-gdaonewindow",
                              L"-cmdoverride", L"-k \"modules\\GD-ARENA-FIX.dll\"", L"-z gd-arena-fix.dll", L"-k",
                              L"-k \"missing end", L"spice64.exe -w"}) {
                 game.set(L"launcher.extraflags", bad);
-                auto invalid = plan_game(game, L"drum");
+                auto invalid = plan_game(root, game, L"drum");
                 check(!invalid.error.empty() && !start_game(invalid), "reject conflicting or malformed flags");
             }
             const auto flags = L"-k \"extra hook.dll\" --layered-allowlist=Test -url https://example.invalid/?x=1&y=2";
             game.set(L"launcher.extraflags", flags);
-            game.save(game.path, game.loaded);
-            auto plan = plan_game(Model::open(game.path), L"guitar");
+            game.save();
+            // A second complete installation must never take over this launch.
+            const auto other = directory / L"other game";
+            std::filesystem::copy(root, other, std::filesystem::copy_options::recursive);
+            auto foreign = Model::open(studio_ini(other));
+            check(plan_game(other, foreign, L"guitar").error.empty(), "other installation is valid on its own");
+            auto mismatch = plan_game(root, foreign, L"guitar");
+            check(mismatch.error == L"launchLocation" && mismatch.root == root && !start_game(mismatch),
+                  "reject a valid configuration from a different installation");
+            auto plan = plan_game(root, Model::open(game.path), L"guitar");
             check(plan.extra == flags && plan.error.empty(), "preserve extra flags");
             HANDLE child = start_game(plan);
             check(child != nullptr, "spawn isolated stub");
@@ -146,14 +177,15 @@ int main(int argc, char** argv) {
             m.set(L"backgrounds.gameplayextreme", image.wstring());
             m.set(L"backgrounds.scoreresult", image.wstring());
             check(!errors(m), "background paths");
-            m.save(path, m.loaded);
+            m.save();
             auto saved = Model::open(path);
             check(saved.get(L"backgrounds.songselect") == image.wstring() &&
-                  saved.get(L"backgrounds.gameplay") == clip.wstring() &&
-                  saved.get(L"backgrounds.gameplayextreme") == image.wstring() &&
-                  saved.get(L"backgrounds.scoreresult") == image.wstring(), "Unicode backgrounds round trip");
+                      saved.get(L"backgrounds.gameplay") == clip.wstring() &&
+                      saved.get(L"backgrounds.gameplayextreme") == image.wstring() &&
+                      saved.get(L"backgrounds.scoreresult") == image.wstring(),
+                  "Unicode backgrounds round trip");
             saved.set(L"backgrounds.gameplay", L"");
-            saved.save(path, saved.loaded);
+            saved.save();
             check(Model::open(path).get(L"backgrounds.gameplay").empty(), "restore original movie");
             std::filesystem::remove(image);
             auto existing = Model::open(path);
@@ -170,31 +202,32 @@ int main(int argc, char** argv) {
             auto path = directory / L"models.ini";
             auto pmx = directory / L"モデル 1=2.pmx";
             auto json = directory / L"export.model3.json";
-            write(pmx,"PMX ");
-            write(json,"{}");
-            auto m=Model::open(path);
-            m.set(L"characters.rio",pmx.wstring());
-            m.set(L"characters.kyoka",json.wstring());
-            m.set(L"characters.rioscale",L"301");
-            check(errors(m),"reject invalid size");
-            m.set(L"characters.rioscale",L"125");
-            m.set(L"characters.riox",L"-18");
-            m.set(L"characters.kyokay",L"12");
-            check(!errors(m),"model path validation");
-            m.save(path,m.loaded);
-            auto reopened=Model::open(path);
-            check(reopened.get(L"characters.rio")==pmx.wstring() && reopened.get(L"characters.kyoka")==json.wstring(),
+            write(pmx, "PMX ");
+            write(json, "{}");
+            auto m = Model::open(path);
+            m.set(L"characters.rio", pmx.wstring());
+            m.set(L"characters.kyoka", json.wstring());
+            m.set(L"characters.rioscale", L"301");
+            check(errors(m), "reject invalid size");
+            m.set(L"characters.rioscale", L"125");
+            m.set(L"characters.riox", L"-18");
+            m.set(L"characters.kyokay", L"12");
+            check(!errors(m), "model path validation");
+            m.save();
+            auto reopened = Model::open(path);
+            check(reopened.get(L"characters.rio") == pmx.wstring() &&
+                      reopened.get(L"characters.kyoka") == json.wstring(),
                   "Unicode character paths round trip");
-            check(reopened.get(L"characters.rioscale")==L"125" && reopened.get(L"characters.riox")==L"-18" &&
-                  reopened.get(L"characters.kyokay")==L"12" && reopened.get(L"characters.genscale")==L"100",
+            check(reopened.get(L"characters.rioscale") == L"125" && reopened.get(L"characters.riox") == L"-18" &&
+                      reopened.get(L"characters.kyokay") == L"12" && reopened.get(L"characters.genscale") == L"100",
                   "placement values round trip independently");
-            reopened.set(L"characters.rio",L"");
-            reopened.save(path,reopened.loaded);
-            check(Model::open(path).get(L"characters.rio").empty(),"restore original model");
-            reopened.set(L"characters.gen",(directory / L"missing.pmx").wstring());
-            check(errors(reopened),"missing file rejected");
-            reopened.set(L"characters.gen",path.wstring());
-            check(errors(reopened),"wrong extension rejected");
+            reopened.set(L"characters.rio", L"");
+            reopened.save();
+            check(Model::open(path).get(L"characters.rio").empty(), "restore original model");
+            reopened.set(L"characters.gen", (directory / L"missing.pmx").wstring());
+            check(errors(reopened), "missing file rejected");
+            reopened.set(L"characters.gen", path.wstring());
+            check(errors(reopened), "wrong extension rejected");
         }
         auto path = directory / L"设置 with spaces.ini";
         {
@@ -202,8 +235,9 @@ int main(int argc, char** argv) {
             auto exclusive = Model::open(exclusive_path);
             exclusive.set(L"output.main.mode", L"exclusive");
             exclusive.set(L"output.main.refresh", L"144");
+            exclusive.prepare_studio();
             check(!errors(exclusive), "exclusive output model accepts independent refresh");
-            exclusive.save(exclusive_path, exclusive.loaded);
+            exclusive.save();
             auto reopened = Model::open(exclusive_path);
             check(reopened.get(L"output.main.mode") == L"exclusive" && reopened.get(L"output.main.refresh") == L"144",
                   "exclusive settings round trip");
@@ -247,7 +281,7 @@ int main(int argc, char** argv) {
             keys.set(L"display.keyvolume", L"F8");
             keys.set(L"display.keyrestart", L"Off");
             check(!errors(keys), "custom binding and disabled shortcut");
-            keys.save(keys_path, keys.loaded);
+            keys.save();
             auto saved = Model::open(keys_path);
             check(saved.on(L"display.faststartup"), "fast startup roundtrip");
             check(saved.on(L"display.fastlogin") && saved.on(L"display.keyboardnavigation") &&
@@ -270,15 +304,16 @@ int main(int argc, char** argv) {
               "fresh other outputs off");
         model.set(L"output.left.renderlive2d", L"0");
         model.set(L"output.right.renderlive2d", L"0");
-        model.save(path, model.loaded);
+        model.save();
         check(profile(path, L"display", L"Width") == L"3840", "Win32 rendering defaults");
         check(profile(path, L"output.left", L"RenderLive2D") == L"0" &&
                   profile(path, L"output.left", L"Enabled") == L"0",
               "save side preference while off");
         model.set(L"outputs.enabled", L"0");
-        model.save(path, model.loaded);
+        model.save();
         model.set(L"outputs.enabled", L"1");
         check(!model.on(L"output.left.renderlive2d"), "mode preserves preference");
+        model.set(L"outputs.customrouting", L"1");
         model.set(L"output.main.monitor", LR"(\\.\DISPLAY99)");
         model.set(L"output.main.mode", L"borderless");
         model.set(L"output.main.x", L"-160");
@@ -290,7 +325,7 @@ int main(int argc, char** argv) {
                   model.get(L"output.main.width") == L"800" && model.on(L"outputs.enabled"),
               "restore preserves layout");
         check(model.on(L"output.left.renderlive2d") && model.get(L"display.refresh") == L"60", "restore rendering");
-        model.save(path, model.loaded);
+        model.save();
         model.restore_rendering();
         check(!model.dirty(), "restore defaults no-op");
         model.set(L"output.main.enabled", L"0");
@@ -308,8 +343,30 @@ int main(int argc, char** argv) {
         legacy.set(L"display.refresh", L"144");
         legacy.set(L"display.refresh", L"60");
         check(!legacy.dirty() && legacy.serialize().empty(), "absent fallback reversion");
-        legacy.save(empty, legacy.loaded);
+        legacy.save();
         check(bytes(empty).empty(), "empty no-op save");
+        legacy.prepare_studio();
+        check(legacy.on(L"output.main.enabled") && !legacy.needs_routing() && legacy.on(L"outputs.enabled"),
+              "pre-routing files open with a usable default main screen");
+
+        // The last empty value and newly inserted keys can share the EOF offset.
+        auto partial = directory / L"partial.ini";
+        write(partial, "[display]\r\n; preserve\nRefresh=");
+        auto edited = Model::open(partial);
+        edited.set(L"outputs.enabled", L"1");
+        edited.set(L"display.width", L"1280");
+        edited.set(L"display.refresh", L"90");
+        edited.set(L"display.refresh", L"144");
+        auto serialized = edited.serialize();
+        check(std::string(serialized.begin(), serialized.end()) ==
+                  "[display]\r\n; preserve\nRefresh=144\r\nWidth=1280\r\n[outputs]\r\nEnabled=1\r\n",
+              "replace and append at EOF in schema order");
+        auto reverted = edited;
+        reverted.set(L"display.width", L"1920");
+        reverted.set(L"display.refresh", L"");
+        reverted.set(L"outputs.enabled", L"0");
+        check(!reverted.dirty() && reverted.serialize() == reverted.loaded.bytes && edited.dirty(),
+              "copy and revert preserve independent pending edits");
 
         auto duplicate = directory / L"duplicates.ini";
         write(duplicate, "; keep\n[DISPLAY]\nWidth=1920\nHeight=1080\nRefresh=60\nrefresh=240\nUnknown=abc\n"
@@ -322,7 +379,7 @@ int main(int argc, char** argv) {
                   dup.get(L"output.main.x") == L"0",
               "first section and key win");
         dup.set(L"display.refresh", L"144");
-        dup.save(duplicate, dup.loaded);
+        dup.save();
         check(profile(duplicate, L"display", L"Refresh") == L"144" &&
                   profile(duplicate, L"display", L"Width") == L"1920",
               "effective duplicate edit");
@@ -341,31 +398,34 @@ int main(int argc, char** argv) {
                 backup_found |= read_file(entry.path()) == original;
         check(backup_found, "backup contains exact original bytes");
         auto unchanged = read_file(duplicate);
-        dup.save(duplicate, dup.loaded);
+        dup.save();
         check(read_file(duplicate) == unchanged, "compatible no-op save");
         write(duplicate, bytes(duplicate) + "; external\n");
         auto external = read_file(duplicate);
         dup.set(L"display.refresh", L"120");
-        rejects([&] { dup.save(duplicate, dup.loaded); }, "external edit must reject");
+        rejects([&] { dup.save(); }, "external edit must reject");
         check(read_file(duplicate) == external, "external edit preserved");
-        auto save_as = directory / L"save-as.ini";
-        dup.save(save_as, read_file(save_as));
-        check(dup.path == save_as && profile(save_as, L"display", L"Refresh") == L"120", "Save As retargets");
+        dup = Model::open(duplicate);
+        dup.set(L"display.refresh", L"120");
+        dup.save();
+        check(profile(duplicate, L"display", L"Refresh") == L"120" &&
+                  bytes(duplicate).find("; external") != std::string::npos,
+              "reload resolves the conflict in the original file");
         auto raced = directory / L"created-later.ini";
         auto missing = Model::open(raced);
         write(raced, "; another process\n");
-        rejects([&] { missing.save(raced, missing.loaded); }, "created missing target is conflict");
+        rejects([&] { missing.save(); }, "created missing target is conflict");
 
         auto unicode = directory / L"unicode.ini";
         write(unicode, "\xef\xbb\xbf; \xe6\x97\xa5\xe6\x9c\xac\n[display]\nRefresh=60\n");
         auto utf = Model::open(unicode);
         check(!utf.encoding_warning.empty() && !utf.dirty(), "UTF8 conversion explicit warning");
-        utf.save(unicode, utf.loaded);
+        utf.save();
         auto encoded = read_file(unicode).bytes;
         check(encoded[0] == 0xff && encoded[1] == 0xfe, "UTF16LE conversion");
         check(profile(unicode, L"display", L"Refresh") == L"60", "Unicode Win32 readback");
         utf.set(L"display.refresh", L"144");
-        utf.save(unicode, utf.loaded);
+        utf.save();
         check(profile(unicode, L"display", L"Refresh") == L"144", "UTF16 edit readback");
         const std::vector<unsigned char> japanese{0xe5, 0x65, 0x2c, 0x67};
         check(std::search(encoded.begin(), encoded.end(), japanese.begin(), japanese.end()) != encoded.end(),
@@ -376,7 +436,7 @@ int main(int argc, char** argv) {
         auto inert = Model::open(invalid);
         check(!errors(inert), "unchanged inactive invalid values preserved");
         inert.set(L"display.refresh", L"120");
-        inert.save(invalid, inert.loaded);
+        inert.save();
         check(profile(invalid, L"output.left", L"Width") == L"bad", "inactive invalid roundtrip");
         inert.set(L"output.left.width", L"newbad");
         check(errors(inert), "new invalid edits must block even if off");
@@ -385,7 +445,7 @@ int main(int argc, char** argv) {
         check(errors(inert), "active invalid values must block");
         inert.set(L"outputs.customrouting", L"0");
         check(!errors(inert) && inert.on(L"outputs.enabled"), "Spice2x layout ignores saved routes");
-        inert.save(invalid, inert.loaded);
+        inert.save();
         inert = Model::open(invalid);
         check(!inert.on(L"outputs.customrouting") && inert.on(L"output.left.enabled"), "ownership and route retained");
         inert.set(L"display.refresh", L"0");

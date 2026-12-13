@@ -8,9 +8,6 @@
 
 namespace gd {
 namespace {
-template <class T> T& memory(uintptr_t va) {
-    return *static_cast<T*>(at(va));
-}
 using Update = int64_t(__fastcall*)();
 using Set = int64_t(__fastcall*)(unsigned);
 using Play = int64_t(__fastcall*)(int64_t, int64_t);

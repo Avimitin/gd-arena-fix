@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <cwctype>
 
@@ -30,25 +31,6 @@ std::wstring decode(const unsigned char* data, size_t size, UINT cp, DWORD flags
     MultiByteToWideChar(cp, flags, reinterpret_cast<const char*>(data), int(size), result.data(), count);
     return result;
 }
-struct Line {
-    std::wstring text, ending;
-};
-std::vector<Line> lines(const std::wstring& text) {
-    std::vector<Line> result;
-    for (size_t start = 0; start < text.size();) {
-        size_t end = text.find_first_of(L"\r\n", start);
-        if (end == std::wstring::npos) {
-            result.push_back({text.substr(start), L""});
-            break;
-        }
-        size_t next = end + 1;
-        if (text[end] == L'\r' && next < text.size() && text[next] == L'\n')
-            ++next;
-        result.push_back({text.substr(start, end - start), text.substr(end, next - end)});
-        start = next;
-    }
-    return result;
-}
 std::optional<std::wstring> section(const std::wstring& line) {
     auto s = trim(line);
     if (s.size() >= 2 && s.front() == L'[' && s.back() == L']')
@@ -64,71 +46,11 @@ std::optional<std::pair<std::wstring, std::wstring>> key_value(const std::wstrin
         return {};
     return std::pair(lower(trim(s.substr(0, eq))), trim(s.substr(eq + 1)));
 }
-bool consolidate(std::vector<Line>& data) {
-    std::map<std::wstring, bool> sections, keys;
-    bool managed = false, duplicate_section = false, changed = false;
-    for (auto& line : data) {
-        if (auto name = section(line.text)) {
-            managed = *name == L"display" || *name == L"launcher" || *name == L"backgrounds" ||
-                      *name == L"characters" || *name == L"outputs" || *name == L"output.main" ||
-                      *name == L"output.left" || *name == L"output.right" || *name == L"output.touch";
-            duplicate_section = managed && sections[*name];
-            sections[*name] = true;
-            keys.clear();
-            if (!duplicate_section)
-                continue;
-        }
-        if (!managed)
-            continue;
-        auto kv = key_value(line.text);
-        bool duplicate_key = kv && keys[kv->first];
-        if (kv)
-            keys[kv->first] = true;
-        if (duplicate_section || duplicate_key) {
-            line.text = L"; Ignored duplicate: " + line.text;
-            changed = true;
-        }
-    }
-    return changed;
-}
-void patch(std::vector<Line>& data, const Spec& spec, const std::wstring& value, const std::wstring& nl) {
-    size_t begin = data.size(), end = data.size();
-    for (size_t i = 0; i < data.size(); ++i) {
-        auto s = section(data[i].text);
-        if (!s)
-            continue;
-        if (begin != data.size()) {
-            end = i;
-            break;
-        }
-        if (*s == spec.section)
-            begin = i;
-    }
-    if (begin == data.size()) {
-        if (!data.empty() && data.back().ending.empty())
-            data.back().ending = nl;
-        data.push_back({L"[" + spec.section + L"]", nl});
-        data.push_back({spec.key + L"=" + value, nl});
-        return;
-    }
-    for (size_t i = begin + 1; i < end; ++i) {
-        auto kv = key_value(data[i].text);
-        if (kv && kv->first == lower(spec.key)) {
-            auto equal = data[i].text.find(L'=');
-            data[i].text = data[i].text.substr(0, equal + 1) + value;
-            return; // First matching section/key is the Windows profile contract.
-        }
-    }
-    if (end && data[end - 1].ending.empty())
-        data[end - 1].ending = nl;
-    data.insert(data.begin() + end, {spec.key + L"=" + value, nl});
-}
 std::vector<unsigned char> utf16(const std::wstring& s) {
-    std::vector<unsigned char> result{0xff, 0xfe};
-    for (wchar_t c : s) {
-        result.push_back(static_cast<unsigned char>(c));
-        result.push_back(static_cast<unsigned char>(c >> 8));
-    }
+    std::vector<unsigned char> result(2 + s.size() * sizeof(wchar_t));
+    result[0] = 0xff;
+    result[1] = 0xfe;
+    memcpy(result.data() + 2, s.data(), s.size() * sizeof(wchar_t));
     return result;
 }
 std::wstring unique_suffix() {
@@ -140,9 +62,10 @@ std::wstring unique_suffix() {
                t.wSecond, t.wMilliseconds, GetCurrentProcessId(), ++serial);
     return value;
 }
-void atomic_save(const Path& path, const Snapshot& expected, const std::vector<unsigned char>& bytes) {
+void atomic_save(const Path& path, const Snapshot& expected, const std::vector<unsigned char>& bytes,
+                 bool keep_backup) {
     if (!(read_file(path) == expected))
-        throw std::runtime_error("The file changed on disk. Reload or choose Save As.");
+        throw std::runtime_error("The file changed on disk. Reload before saving.");
     if (expected.exists && expected.bytes == bytes)
         return;
     Path temporary = path;
@@ -164,7 +87,8 @@ void atomic_save(const Path& path, const Snapshot& expected, const std::vector<u
         if (expected.exists) {
             Path backup = path;
             backup += L".bak-" + unique_suffix();
-            if (!ReplaceFileW(path.c_str(), temporary.c_str(), backup.c_str(), 0, nullptr, nullptr))
+            if (!ReplaceFileW(path.c_str(), temporary.c_str(), keep_backup ? backup.c_str() : nullptr, 0, nullptr,
+                              nullptr))
                 fail("Cannot replace configuration; any recovery backup has been retained");
         } else if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH)) {
             fail("Cannot create configuration");
@@ -277,12 +201,6 @@ Model Model::open(const Path& file) {
         throw std::runtime_error("Configuration contains a NUL character.");
     if (model.encoding_ == Encoding::Convert)
         model.encoding_warning = L"Save will convert this file to UTF-16 LE for game compatibility.";
-    auto data = lines(model.text_);
-    for (const auto& line : data)
-        if (!line.ending.empty()) {
-            model.newline_ = line.ending;
-            break;
-        }
     model.parse();
     if (!model.loaded.exists)
         model.seed();
@@ -291,8 +209,12 @@ Model Model::open(const Path& file) {
 void Model::parse() {
     auto add = [&](const wchar_t* section_name, const wchar_t* key, const wchar_t* fallback) {
         Spec spec{section_name, key, fallback};
-        order_.push_back(spec.id());
-        fields.emplace(spec.id(), Field{spec, {}, {}});
+        const auto ordinal = fields.size();
+        auto id = spec.id();
+        if (!loaded.exists)
+            pending_.emplace(ordinal, id);
+        fields.emplace(std::move(id), Field{std::move(spec), {}, {}, ordinal});
+        section_ends_.try_emplace(section_name, std::wstring::npos);
     };
     for (auto [key, value] : {std::pair{L"Width", L"1920"},
                               {L"Height", L"1080"},
@@ -319,8 +241,8 @@ void Model::parse() {
         add(L"characters", (std::wstring(name) + L"X").c_str(), L"0");
         add(L"characters", (std::wstring(name) + L"Y").c_str(), L"0");
     }
-    for(auto spec:gd::navigation::bindings)
-        add(L"display",spec.name,spec.fallback);
+    for (auto spec : gd::navigation::bindings)
+        add(L"display", spec.name, spec.fallback);
     add(L"outputs", L"Enabled", L"0");
     add(L"outputs", L"CustomRouting", L"1");
     add(L"outputs", L"MissingMonitor", L"disable");
@@ -339,24 +261,55 @@ void Model::parse() {
         if (s == L"output.left" || s == L"output.right")
             add(s.c_str(), L"RenderLive2D", L"1");
     }
-    std::map<std::wstring, bool> seen;
+    // Index once when opening. Ignored duplicates remain visible as comments
+    // and never become active when a missing key is added to the first section.
+    std::wstring source = std::move(text_);
+    text_.clear();
+    text_.reserve(source.size());
+    std::set<std::wstring> keys;
     std::wstring current;
-    bool first = false;
-    for (const auto& line : lines(text_)) {
-        if (auto s = section(line.text)) {
-            current = *s;
-            first = !seen[current];
-            seen[current] = true;
-            continue;
+    size_t* section_end = nullptr;
+    bool duplicate = false, first_ending = true;
+    for (size_t start = 0; start < source.size();) {
+        const size_t stop = std::min(source.size(), source.find_first_of(L"\r\n", start));
+        const auto line = source.substr(start, stop - start);
+        start = stop;
+        if (start < source.size() && source[start] == L'\r')
+            ++start;
+        if (start < source.size() && source[start] == L'\n')
+            ++start;
+        if (first_ending && start > stop) {
+            newline_ = source.substr(stop, start - stop);
+            first_ending = false;
         }
-        if (!first)
-            continue;
-        auto kv = key_value(line.text);
-        if (!kv)
-            continue;
-        auto field = fields.find(current + L"." + kv->first);
-        if (field != fields.end() && !field->second.current)
-            field->second.original = field->second.current = kv->second;
+        bool ignore = duplicate;
+        if (auto name = section(line)) {
+            current = *name;
+            auto found = section_ends_.find(current);
+            duplicate = ignore = found != section_ends_.end() && found->second != std::wstring::npos;
+            if (!duplicate)
+                section_end = found == section_ends_.end() ? nullptr : &found->second;
+            keys.clear();
+        } else if (section_end && !duplicate) {
+            if (auto kv = key_value(line)) {
+                ignore = !keys.insert(kv->first).second;
+                auto it = fields.find(current + L"." + kv->first);
+                if (!ignore && it != fields.end()) {
+                    auto& field = it->second;
+                    field.original = field.current = kv->second;
+                    field.begin = text_.size() + line.find(L'=') + 1;
+                    field.end = text_.size() + line.size();
+                }
+            }
+        }
+        if (ignore) {
+            duplicates_ = true;
+            text_ += L"; Ignored duplicate: ";
+        }
+        text_ += line;
+        text_.append(source, stop, start - stop);
+        if (section_end)
+            *section_end = text_.size();
     }
 }
 void Model::seed() {
@@ -365,7 +318,7 @@ void Model::seed() {
     set(L"display.animationtiming", L"2");
     set(L"display.notesmoothing", L"1");
     set(L"outputs.enabled", L"1");
-    set(L"outputs.customrouting", L"1");
+    set(L"outputs.customrouting", L"0");
     set(L"outputs.missingmonitor", L"disable");
     for (auto role : {L"main", L"left", L"right", L"touch"}) {
         auto s = L"output." + std::wstring(role) + L".";
@@ -389,15 +342,54 @@ bool Model::on(const std::wstring& id) const {
     return get(id) == L"1";
 }
 void Model::set(const std::wstring& id, const std::wstring& value) {
-    auto& f = fields.at(lower(id));
+    const auto key = lower(id);
+    auto& f = fields.at(key);
     // Reverting an absent key to its fallback must not insert it.
     if (!f.original && value == f.spec.fallback)
         f.current.reset();
     else
         f.current = value;
+    if (loaded.exists) {
+        if (f.changed())
+            pending_.emplace(f.ordinal, key);
+        else
+            pending_.erase(f.ordinal);
+    }
 }
 bool Model::dirty() const {
+    if (loaded.exists)
+        return !pending_.empty();
     return std::any_of(fields.begin(), fields.end(), [](const auto& p) { return p.second.changed(); });
+}
+bool Model::needs_routing() const {
+    // Only the default main screen can use Spice's single-window touch overlay.
+    // Independent placement requires all four native sources, even for two outputs.
+    if (!on(L"output.main.enabled") || on(L"output.left.enabled") || on(L"output.right.enabled") ||
+        on(L"output.touch.enabled"))
+        return true;
+    if (lower(get(L"output.main.monitor")) != L"primary" || lower(get(L"output.main.mode")) != L"exclusive" ||
+        lower(get(L"output.main.fit")) != L"contain")
+        return true;
+    for (auto key : {L"refresh", L"x", L"y", L"width", L"height"})
+        if (get(std::wstring(L"output.main.") + key) != L"0")
+            return true;
+    return false;
+}
+void Model::prepare_studio() {
+    // Pre-routing INIs have no assignments. Preserve explicit all-off layouts.
+    if (!fields.at(L"output.main.enabled").current && !on(L"output.left.enabled") && !on(L"output.right.enabled") &&
+        !on(L"output.touch.enabled")) {
+        set(L"output.main.enabled", L"1");
+        if (!fields.at(L"output.main.mode").current)
+            set(L"output.main.mode", L"exclusive");
+    }
+    for (auto role : {L"main", L"left", L"right", L"touch"}) {
+        auto monitor = L"output." + std::wstring(role) + L".monitor";
+        if (!fields.at(monitor).current)
+            set(monitor, L"primary");
+    }
+    set(L"outputs.enabled", L"1");
+    set(L"outputs.customrouting", needs_routing() ? L"1" : L"0");
 }
 void Model::restore_rendering() {
     for (auto [key, value] : {std::pair{L"width", L"3840"},
@@ -568,20 +560,47 @@ std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
     return result;
 }
 std::vector<unsigned char> Model::serialize() const {
-    auto data = lines(text_);
-    // The routing parser rejects duplicate keys. Preserve ignored entries as
-    // comments without activating keys from a later duplicate section.
-    bool duplicates = consolidate(data);
-    if (loaded.exists && !dirty() && !duplicates && encoding_ != Encoding::Convert)
+    if (loaded.exists && !dirty() && !duplicates_ && encoding_ != Encoding::Convert)
         return loaded.bytes;
-    for (const auto& id : order_) {
+
+    // Copy unchanged spans once. Append missing keys in schema order, before
+    // the next section or at EOF, preserving the source's line endings.
+    struct Edit {
+        const Field* replacement = nullptr;
+        std::wstring append;
+    };
+    std::map<size_t, Edit> edits;
+    std::map<std::wstring, std::wstring> missing;
+    std::vector<std::wstring> sections;
+    for (const auto& [ordinal, id] : pending_) {
         const auto& f = fields.at(id);
-        if (f.current && (f.changed() || !loaded.exists))
-            patch(data, f.spec, *f.current, newline_);
+        if (loaded.exists && f.original) {
+            edits[f.begin].replacement = &f;
+            continue;
+        }
+        const size_t end = section_ends_.at(f.spec.section);
+        auto& block = end == std::wstring::npos ? missing[f.spec.section] : edits[end].append;
+        if (end == std::wstring::npos && block.empty())
+            sections.push_back(f.spec.section);
+        block += f.spec.key + L"=" + *f.current + newline_;
     }
+    for (const auto& name : sections)
+        edits[text_.size()].append += L"[" + name + L"]" + newline_ + missing.at(name);
+
     std::wstring text;
-    for (const auto& line : data)
-        text += line.text + line.ending;
+    size_t cursor = 0;
+    for (const auto& [pos, edit] : edits) {
+        text.append(text_, cursor, pos - cursor);
+        cursor = pos;
+        if (const auto* f = edit.replacement) {
+            text += *f->current;
+            cursor = f->end;
+        }
+        if (!edit.append.empty() && !text.empty() && text.back() != L'\r' && text.back() != L'\n')
+            text += newline_;
+        text += edit.append;
+    }
+    text.append(text_, cursor);
     if (encoding_ != Encoding::Ansi)
         return utf16(text);
     BOOL replacement = FALSE;
@@ -600,12 +619,12 @@ std::vector<unsigned char> Model::serialize() const {
                         GetACP() == CP_UTF8 ? nullptr : &replacement);
     return bytes;
 }
-void Model::save(const Path& destination, const Snapshot& expected) {
+void Model::save(bool backup) {
     for (const auto& issue : validate())
         if (issue.error)
             throw std::runtime_error("Correct the invalid settings before saving.");
-    atomic_save(destination, expected, serialize());
-    *this = open(destination);
+    atomic_save(path, loaded, serialize(), backup);
+    *this = open(path);
 }
 std::wstring Monitor::selector() const {
     return target.empty() ? device : target;

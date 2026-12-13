@@ -10,14 +10,6 @@ const rates = [60,90,120,144,160,240,360].map(n=>[String(n),n+" Hz"]);
 const sizes = ["1280×720","1920×1080","2560×1440","3840×2160"];
 
 export function renderSettings({selected, bindings, draft, devices, overrides, conversion}, t, actions) {
-  const pluginOn=draft["outputs.enabled"]==="1";
-  const routed=pluginOn && draft["outputs.customrouting"]==="1";
-  function ownerNote(parent){
-    const note=element("p",t(routed?"ownerPlugin":"ownerSpice"));
-    note.className="output-owner";
-    parent.append(note);
-    return note;
-  }
   function select(parent,id,key,items,disabled=false) {
     const label=element("label",t(key)+":"), input=element("select");
     input.id=id;input.disabled=disabled;
@@ -88,20 +80,19 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
     toggle(render,"display.notesmoothing","smoothing");
   }
   function routePanel(parent){
-    const p="output."+selected+".", locked=!routed;
+    const p="output."+selected+".";
     if(selected==="main")gameRendering(parent);
     const route=section(parent,"routing");
-    if(locked)ownerNote(route);
     const basic=grid(route);
-    toggle(basic,p+"enabled","enabled",locked);
+    toggle(basic,p+"enabled","enabled");
     const monitorOptions=[["primary",t("primary")],...devices.map(m=>[m.id,m.name])];
-    select(basic,p+"monitor","monitor",monitorOptions,locked);
-    select(basic,p+"mode","mode",choices(["exclusive","exclusive"],["borderless","borderless"]),locked);
-    select(basic,p+"fit","fit",choices(["contain","contain"],["stretch","stretch"]),locked);
+    select(basic,p+"monitor","monitor",monitorOptions);
+    select(basic,p+"mode","mode",choices(["exclusive","exclusive"],["borderless","borderless"]));
+    select(basic,p+"fit","fit",choices(["contain","contain"],["stretch","stretch"]));
     const exclusive=draft[p+"mode"].toLowerCase()==="exclusive";
     const automatic=draft[p+"refresh"]==="0";
     const label=element("label");label.className="check";
-    const auto=element("input");auto.id="desktop-rate";auto.type="checkbox";auto.checked=automatic;auto.disabled=locked||!exclusive;
+    const auto=element("input");auto.id="desktop-rate";auto.type="checkbox";auto.checked=automatic;auto.disabled=!exclusive;
     auto.onchange=()=>actions.desktop(selected,auto.checked);
     label.append(auto,document.createTextNode(t("desktop")));basic.append(label);
     if(automatic){
@@ -110,9 +101,9 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
       for(const [value,name] of rates)rate.add(option(value,name));
       rate.selectedIndex=-1;
       rateLabel.append(rate);basic.append(rateLabel);
-    }else select(basic,p+"refresh","refresh",rates,locked||!exclusive);
+    }else select(basic,p+"refresh","refresh",rates,!exclusive);
     if(selected==="left"||selected==="right"){
-      const characters=toggle(basic,p+"renderlive2d","renderCharacters",locked);
+      const characters=toggle(basic,p+"renderlive2d","renderCharacters");
       if(selected==="left"){
         const note=element("p",t("leftCharacterNote"));
         note.id="left-character-note";
@@ -121,14 +112,14 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
       }
     }
     const geom=group(route,"geometry");
-    for(const key of ["width","height","x","y"])number(geom,p+key,key,locked||(exclusive && ["x","y"].includes(key)));
+    for(const key of ["width","height","x","y"])number(geom,p+key,key,(exclusive && ["x","y"].includes(key)));
     displayTools(section(parent,"displays"));
   }
   function backgroundPanel(parent){
     const section=element("section"), heading=element("h2",t("backgrounds"));
     section.id="backgrounds";heading.id="background-heading";
     section.setAttribute("aria-labelledby",heading.id);
-    const help=element("p",t(pluginOn?"backgroundHelp":"backgroundDisabled"));
+    const help=element("p",t("backgroundHelp"));
     help.id="background-help";heading.title=help.textContent;
     section.append(heading);
     const levels=["","Basic","Advanced","Extreme","Master","Rookie Basic","Rookie Advanced"];
@@ -180,12 +171,10 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
   }
   function generalPanel(parent){
     const basic=grid(section(parent,"routing"));
-    toggle(basic,"outputs.enabled","plugin");
-    const routing=toggle(basic,"outputs.customrouting","customRouting",!pluginOn);
-    const owner=ownerNote(basic);
-    owner.id="output-owner";
-    routing.setAttribute("aria-describedby",owner.id);
-    select(basic,"outputs.missingmonitor","missing",choices(["disable","off"],["primary","primary"]),!routed);
+    const help=element("p",t("automaticLayout"));
+    help.className="output-owner";
+    basic.append(help);
+    select(basic,"outputs.missingmonitor","missing",choices(["disable","off"],["primary","primary"]));
     const speed=section(parent,"startup");
     speed.className="startup-options";
     for(const name of ["fastStartup","fastLogin"]){
@@ -208,7 +197,6 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
   function characterPanel(parent){
     parent.append(element("h2",t("models")),element("p",t("modelHelp")));
     toggle(parent,"characters.autofit","autoFit");
-    if(!pluginOn)parent.append(element("p",t("modelDisabled")));
     for(const name of ["Rio","Kyoka","Gen"]){
       const id="characters."+name.toLowerCase(), card=element("section"), label=element("label",name);
       const input=element("input"), badge=element("span"), browse=element("button",t("browseModel"));
@@ -233,7 +221,6 @@ export function renderSettings({selected, bindings, draft, devices, overrides, c
   function keyboardPanel(parent){
     const field=key=>"display."+key;
     toggle(parent,"display.keyboardnavigation","navigation");
-    if(!pluginOn)parent.append(element("p",t("enablePlugin")));
     const help=element("p",t("captureHelp"));
     const feedback=element("p");
     feedback.id="binding-feedback";

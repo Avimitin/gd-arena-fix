@@ -11,9 +11,6 @@ thread_local std::unordered_map<void*, ElapsedNativeCounter> clocks;
 thread_local AnimationClock poll_clock;
 thread_local uint32_t poll_expected = 0;
 thread_local SceneTimeline qc_clock, card_clock;
-template <class T> T& memory(uintptr_t va) {
-    return *static_cast<T*>(at(va));
-}
 template <class T> T& field(uintptr_t p, size_t offset = 0) {
     return *reinterpret_cast<T*>(p + offset);
 }
@@ -34,12 +31,6 @@ template <class T> uint32_t decrement(T& value) {
     value = static_cast<T>(value - std::min(uint32_t(value), elapsed(value)));
     finish(value);
     return value;
-}
-template <size_t N> size_t index_of(const std::array<target::Site, N>& sites, const InlineContext& c) {
-    for (size_t i = 0; i < N; ++i)
-        if (c.ip == reinterpret_cast<uintptr_t>(at(sites[i].address)) + sites[i].signature.length)
-            return i;
-    return N;
 }
 void cooldown(InlineContext&) {
     increment(memory<uint32_t>(target::get().judgment_cooldown));
@@ -76,14 +67,14 @@ void dialog(InlineContext& c) {
 }
 void word_countdown(InlineContext& c) {
     const auto& p = target::get();
-    const auto i = index_of(p.service_word_steps, c);
+    const auto i = site_index(p.service_word_steps, c);
     if (i == p.service_word_steps.size())
         return;
     c.rax = decrement(memory<uint16_t>(p.service_words[i]));
 }
 void io(InlineContext& c) {
     const auto& p = target::get();
-    const auto i = index_of(p.service_io_steps, c);
+    const auto i = site_index(p.service_io_steps, c);
     if (i == 0) {
         c.rax = decrement(field<uint32_t>(c.rbx));
         field<uint32_t>(c.rbx, target::layout::service_io_pending) = uint32_t(c.r15);
@@ -96,7 +87,7 @@ void io(InlineContext& c) {
 }
 void poll(InlineContext& c) {
     const auto& p = target::get();
-    const auto i = index_of(p.service_poll_steps, c);
+    const auto i = site_index(p.service_poll_steps, c);
     if (i == p.service_poll_steps.size())
         return;
     auto& value = memory<uint32_t>(p.service_poll_age);
@@ -169,7 +160,7 @@ void card_release(InlineContext& c) {
     const auto& p = target::get();
     auto& age = field<uint32_t>(c.rbx);
     increment(age);
-    if (index_of(p.card_release_steps, c) == 0)
+    if (site_index(p.card_release_steps, c) == 0)
         c.cmp32(memory<uint32_t>(p.card_release_enabled), 0);
     else {
         c.step32(age);

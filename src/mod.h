@@ -38,6 +38,9 @@ void** import_ordinal(HMODULE module, const char* dll, unsigned ordinal);
 std::string sha256_file(const wchar_t* path);
 bool validate_game(HMODULE module);
 void* at(uintptr_t preferred_va);
+template <class T = uint32_t> T& memory(uintptr_t va) {
+    return *static_cast<T*>(at(va));
+}
 // Native function detours that must join the single installation transaction
 // in install_timing_and_present(): every signature is validated before any
 // mutation, and a failure rolls back both the timing patches and these hooks.

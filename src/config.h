@@ -45,8 +45,8 @@ inline Config read_config(const wchar_t* path) {
         background(backgrounds::difficulty_keys[i], result.backgrounds.overrides[i]);
     background(L"ScoreResult", result.backgrounds.result);
     for (size_t i = 0; i < result.characters.size(); ++i) {
-        const auto n = GetPrivateProfileStringW(L"characters", characters::names[i], L"", file.data(),
-                                                DWORD(file.size()), path);
+        const auto n =
+            GetPrivateProfileStringW(L"characters", characters::names[i], L"", file.data(), DWORD(file.size()), path);
         if (n && n < file.size() - 1)
             result.characters[i].assign(file.data(), n);
         auto setting = [&](const wchar_t* suffix, int fallback, int lo, int hi) {
@@ -54,7 +54,8 @@ inline Config read_config(const wchar_t* path) {
             const int v = static_cast<int>(GetPrivateProfileIntW(L"characters", key.c_str(), fallback, path));
             return v >= lo && v <= hi ? v : fallback;
         };
-        result.placement[i] = {setting(L"Scale", 100, 25, 300), setting(L"X", 0, -100, 100), setting(L"Y", 0, -100, 100)};
+        result.placement[i] = {setting(L"Scale", 100, 25, 300), setting(L"X", 0, -100, 100),
+                               setting(L"Y", 0, -100, 100)};
     }
     for (size_t i = 0; i < std::size(navigation::bindings); i++) {
         auto spec = navigation::bindings[i];

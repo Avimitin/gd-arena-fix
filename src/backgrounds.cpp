@@ -320,11 +320,12 @@ void update() {
     const bool second = !field<uint8_t>(p.player_active) && field<uint8_t>(p.player_active + 1);
     const auto level = field<unsigned>(p.chart_level + (second ? target::layout::chart_player_stride : 0));
     const bool rookie = field<uint8_t>(p.chart_rookie) != 0;
-    const auto& path = scene == Scene::Songs ? paths.songs
+    const auto& path = scene == Scene::Songs      ? paths.songs
                        : scene == Scene::Gameplay ? paths.for_chart(level, rookie)
                                                   : paths.result;
     if (scene == Scene::Gameplay)
-        log("Background: P%u chart %u rookie=%d override=%d", second ? 2u : 1u, level, rookie, &path != &paths.gameplay);
+        log("Background: P%u chart %u rookie=%d override=%d", second ? 2u : 1u, level, rookie,
+            &path != &paths.gameplay);
     if (path.empty())
         return;
     picture = scene_picture(scene);
@@ -338,8 +339,8 @@ void update() {
     }
 }
 IDirect3DBaseTexture9* substitute(IDirect3DBaseTexture9* original) {
-    if (texture && (original == picture ||
-                    (current == Scene::Gameplay && original == field<IDirect3DBaseTexture9*>(target::get().movie_texture))))
+    if (texture && (original == picture || (current == Scene::Gameplay &&
+                                            original == field<IDirect3DBaseTexture9*>(target::get().movie_texture))))
         return texture.Get();
     return original;
 }

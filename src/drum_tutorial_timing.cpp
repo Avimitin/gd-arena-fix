@@ -10,9 +10,6 @@ thread_local ElapsedCounter position_clock;
 thread_local uint32_t previous = 0, current = 0, entry_state = 0, position_expected = 0;
 thread_local bool first = false;
 thread_local std::unordered_map<uint32_t*, ElapsedNativeCounter> delays;
-template <class T> T& memory(uintptr_t va) {
-    return *static_cast<T*>(at(va));
-}
 template <class T> T& field(uintptr_t base, ptrdiff_t offset = 0) {
     return *reinterpret_cast<T*>(base + offset);
 }

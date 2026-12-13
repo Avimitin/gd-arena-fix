@@ -5,8 +5,8 @@
 #include <string_view>
 
 namespace gd::backgrounds {
-inline constexpr std::array difficulty_keys{L"GameplayBasic", L"GameplayAdvanced", L"GameplayExtreme", L"GameplayMaster",
-                                            L"GameplayRookieBasic", L"GameplayRookieAdvanced"};
+inline constexpr std::array difficulty_keys{L"GameplayBasic",  L"GameplayAdvanced",    L"GameplayExtreme",
+                                            L"GameplayMaster", L"GameplayRookieBasic", L"GameplayRookieAdvanced"};
 struct Paths {
     std::wstring songs, gameplay, result;
     std::array<std::wstring, difficulty_keys.size()> overrides;

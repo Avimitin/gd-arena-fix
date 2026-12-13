@@ -71,6 +71,8 @@ target_link_libraries(gd-core PUBLIC minhook bcrypt user32 gdi32 d3d9 windowsapp
 
 # spice2x loads the DLL through LoadLibrary; it exports no link-time API.
 add_library(gd-arena-fix MODULE src/entry.cpp src/licenses.rc)
+set_target_properties(gd-arena-fix PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${GD_OUTPUT_DIR}/modules/$<0:>"
+    RUNTIME_OUTPUT_DIRECTORY "${GD_OUTPUT_DIR}/modules/$<0:>")
 target_link_libraries(gd-arena-fix PRIVATE gd-core)
 # The resource compiler resolves license paths independently of the build tree.
 target_include_directories(gd-arena-fix PRIVATE "${CMAKE_SOURCE_DIR}")
@@ -78,9 +80,9 @@ set_property(SOURCE src/licenses.rc PROPERTY OBJECT_DEPENDS
     "${CMAKE_SOURCE_DIR}/LICENSE;${CMAKE_SOURCE_DIR}/third_party/minhook/LICENSE.txt")
 
 add_custom_target(default-ini ALL
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${GD_OUTPUT_DIR}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${GD_OUTPUT_DIR}/modules"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_SOURCE_DIR}/gd-arena-fix.ini" "${GD_OUTPUT_DIR}/gd-arena-fix.ini"
+        "${CMAKE_SOURCE_DIR}/gd-arena-fix.ini" "${GD_OUTPUT_DIR}/modules/gd-arena-fix.ini"
     VERBATIM
 )
 add_library(config-editor-model STATIC src/config_editor/model.cpp src/config_editor/spice_launch.cpp
@@ -114,6 +116,7 @@ add_custom_command(OUTPUT "${studio_dir}/studio.rc" "${studio_dir}/studio_assets
     DEPENDS tools/embed_editor.py ${studio_assets} "${webview2_SOURCE_DIR}/LICENSE.txt" "${webview2_SOURCE_DIR}/NOTICE.txt" "${nvapi_SOURCE_DIR}/License.txt"
     VERBATIM)
 add_executable(gd-arena-config WIN32 src/config_editor/editor.cpp src/config_editor/diagnose.cpp src/config_editor/editor.rc "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc")
+set_target_properties(gd-arena-config PROPERTIES OUTPUT_NAME gd-arena)
 target_compile_options(gd-arena-config PRIVATE /W4 /EHsc /utf-8)
 target_sources(gd-arena-config PRIVATE src/model_assets.cpp src/config_editor/character_preview.cpp)
 target_include_directories(gd-arena-config PRIVATE "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}/build/native/include")

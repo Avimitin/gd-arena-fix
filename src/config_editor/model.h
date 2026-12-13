@@ -23,6 +23,8 @@ struct Spec {
 struct Field {
     Spec spec;
     std::optional<std::wstring> original, current;
+    size_t ordinal = 0;
+    size_t begin = 0, end = 0; // Original value span in the decoded INI.
     std::wstring value() const;
     bool changed() const;
 };
@@ -49,24 +51,31 @@ class Model {
   public:
     Path path;
     Snapshot loaded;
-    std::map<std::wstring, Field> fields;
+    const auto& all_fields() const {
+        return fields;
+    }
     std::wstring encoding_warning;
     static Model open(const Path& path);
     std::wstring get(const std::wstring& id) const;
     bool on(const std::wstring& id) const;
     void set(const std::wstring& id, const std::wstring& value);
     bool dirty() const;
+    bool needs_routing() const;
+    void prepare_studio();
     void restore_rendering();
     std::vector<Issue> validate(const std::vector<Monitor>& displays = {}) const;
     std::vector<unsigned char> serialize() const;
-    // expected belongs to the destination, including Save As targets. A conflict
-    // is never implicitly accepted by this function.
-    void save(const Path& destination, const Snapshot& expected);
+    // Save only to the opened file and reject changes since the last load.
+    void save(bool backup = true);
 
   private:
     std::wstring text_, newline_ = L"\r\n";
     enum class Encoding { Ansi, Utf16, Convert } encoding_ = Encoding::Ansi;
-    std::vector<std::wstring> order_;
+    std::map<std::wstring, Field> fields;
+    // Schema order, containing every field for a new file and just edits otherwise.
+    std::map<size_t, std::wstring> pending_;
+    std::map<std::wstring, size_t> section_ends_;
+    bool duplicates_ = false;
     void parse();
     void seed();
 };

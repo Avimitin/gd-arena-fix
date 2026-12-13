@@ -6,9 +6,6 @@
 
 namespace gd {
 namespace {
-template <class T> T& memory(uintptr_t va) {
-    return *static_cast<T*>(at(va));
-}
 thread_local SceneTimeline result_clock, color_clock;
 thread_local std::array<SceneTimeline::Event, 13> result_events;
 thread_local std::unordered_map<void*, ElapsedNativeCounter> countdowns;
@@ -19,18 +16,6 @@ void synchronize() {
     const auto& p = target::get();
     result_clock.synchronize(memory<uint32_t>(p.result_age), memory<uint32_t>(p.result_state), scene_frame().serial);
     color_clock.synchronize(memory<uint32_t>(p.result_color), 0, scene_frame().serial);
-}
-template <class T, size_t N> size_t site_index(const std::array<T, N>& sites, const InlineContext& c) {
-    for (size_t i = 0; i < N; ++i) {
-        const target::Site* site;
-        if constexpr (std::is_same_v<T, target::Site>)
-            site = &sites[i];
-        else
-            site = &sites[i].site;
-        if (c.ip == reinterpret_cast<uintptr_t>(at(site->address)) + site->signature.length)
-            return i;
-    }
-    return N;
 }
 void result_begin(InlineContext& c) {
     const auto& p = target::get();

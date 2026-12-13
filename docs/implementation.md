@@ -39,9 +39,9 @@ COM hooks replace individual slots in the shared vtable and retain the
 original methods. A limited clone of the public COM vtable is unsafe here:
 the native runtime also uses private slots. A thread-local internal-call
 guard permits access to the actual physical backbuffer without recursion.
-Original-method lookup caches the last registered vtable per thread, avoiding
-the registry lock on repeated calls. Only immutable original-method snapshots
-are cached; device state still comes from D3D, including after state blocks.
+Each thread caches up to four immutable vtable snapshots so alternating device
+and swap chain calls can skip the registry lock. Device state still comes
+from D3D, including after state blocks.
 
 The game's 4K main window uses D3DCREATE_NOWINDOWCHANGES. Its mouse/touch
 handler normalizes positions with GetClientRect, so resizing only the

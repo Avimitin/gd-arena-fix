@@ -33,6 +33,13 @@ ComPtr<ICoreWebView2Controller> controller;
 ComPtr<ICoreWebView2> view;
 Model model;
 bool dirty = false;
+std::wstring pending_save;
+bool autosave_backup = true;
+constexpr UINT_PTR save_timer = 5;
+void cancel_autosave() {
+    KillTimer(window, save_timer);
+    pending_save.clear();
+}
 std::wstring language;
 std::vector<HWND> labels;
 std::future<DiagnosticFacts> report;
@@ -84,8 +91,9 @@ void post(const std::wstring& json) {
     view->PostWebMessageAsJson(json.c_str());
 }
 void launch_status(const LaunchPlan& plan, bool preview) {
-    post(std::wstring(L"{\"type\":\"") + (preview ? L"preview" : L"launch") + L"\",\"command\":" +
-         quote(plan.command) + L",\"error\":" + quote(plan.error) + L",\"detail\":" + quote(plan.detail) + L"}");
+    post(std::wstring(L"{\"type\":\"") + (preview ? L"preview" : L"launch") + L"\",\"command\":" + quote(plan.command) +
+         L",\"routed\":" + (plan.routed ? L"true" : L"false") + L",\"error\":" + quote(plan.error) + L",\"detail\":" +
+         quote(plan.detail) + L"}");
 }
 std::wstring display_list() {
     std::wstring list = L"[";
@@ -96,18 +104,24 @@ std::wstring display_list() {
     }
     return list + L"]";
 }
-void state(bool saved = false) {
+void state(bool saved = false, bool automatic = false) {
+    std::wstring fields = L"{";
+    for (const auto& [key, field] : model.all_fields()) {
+        if (key == L"outputs.enabled" || key == L"outputs.customrouting")
+            continue;
+        if (fields.size() > 1)
+            fields += L",";
+        fields += quote(key) + L":" + quote(field.value());
+    }
+    if (automatic) {
+        post(L"{\"type\":\"autosaved\",\"fields\":" + fields + L"}}");
+        return;
+    }
     std::wstring bindings = L"[";
     for (const auto& spec : gd::navigation::bindings) {
         if (bindings.size() > 1)
             bindings += L",";
         bindings += L"[" + quote(lower(spec.name)) + L"," + quote(spec.fallback) + L"]";
-    }
-    std::wstring fields = L"{";
-    for (const auto& [key, field] : model.fields) {
-        if (fields.size() > 1)
-            fields += L",";
-        fields += quote(key) + L":" + quote(field.value());
     }
     std::wstring overrides;
     for (const auto& name : environment_overrides()) {
@@ -147,19 +161,37 @@ void message(const std::wstring& body) {
     std::wistringstream input(body);
     std::wstring command, line;
     std::getline(input, command);
+    const bool automatic = command == L"autosave";
     try {
         if (command == L"load") {
-            state();
-            return;
-        }
-        if (command == L"reload") {
-            model = Model::open(model.path);
+            cancel_autosave();
             dirty = false;
             state();
             return;
         }
-        if (command == L"dirty" || command == L"clean") {
-            dirty = command == L"dirty";
+        if (command == L"reload") {
+            cancel_autosave();
+            model = Model::open(model.path);
+            model.prepare_studio();
+            autosave_backup = true;
+            dirty = false;
+            state();
+            return;
+        }
+        if (command == L"draft") {
+            // Retain the newest draft so closing before the timer fires also saves it.
+            pending_save = L"autosave" + body.substr(command.size());
+            dirty = true;
+            SetTimer(window, save_timer, 650, nullptr);
+            return;
+        }
+        if (command == L"pauseSave") {
+            KillTimer(window, save_timer);
+            return;
+        }
+        if (command == L"resumeSave") {
+            if (!pending_save.empty())
+                SetTimer(window, save_timer, 650, nullptr);
             return;
         }
         if (command == L"language") {
@@ -191,18 +223,20 @@ void message(const std::wstring& body) {
         if (command == L"chooseCharacter" || command == L"chooseBackground") {
             std::getline(input, line);
             const bool bg = command == L"chooseBackground";
-            if (!line.starts_with(bg ? L"backgrounds." : L"characters.") || !model.fields.contains(line))
+            if (!line.starts_with(bg ? L"backgrounds." : L"characters.") || !model.all_fields().contains(line))
                 return;
             wchar_t name[32768]{};
             OPENFILENAMEW dialog{sizeof(dialog)};
             dialog.hwndOwner = window;
             dialog.lpstrFile = name;
             dialog.nMaxFile = std::size(name);
-            dialog.lpstrFilter = bg ? L"Images and videos\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.mkv;*.webm\0"
-                                 L"Images\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp\0"
-                                 L"Videos\0*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.mkv;*.webm\0\0"
-                                 : L"Live2D / MMD (*.model3.json, *.pmx)\0*.model3.json;*.pmx\0"
-                                 L"Live2D (*.model3.json)\0*.model3.json\0MMD (*.pmx)\0*.pmx\0\0";
+            dialog.lpstrFilter = bg ? L"Images and "
+                                      L"videos\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.mp4;*.m4v;*.mov;*."
+                                      L"wmv;*.avi;*.mkv;*.webm\0"
+                                      L"Images\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp\0"
+                                      L"Videos\0*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.mkv;*.webm\0\0"
+                                    : L"Live2D / MMD (*.model3.json, *.pmx)\0*.model3.json;*.pmx\0"
+                                      L"Live2D (*.model3.json)\0*.model3.json\0MMD (*.pmx)\0*.pmx\0\0";
             dialog.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
             if (GetOpenFileNameW(&dialog))
                 post(L"{\"type\":" + quote(bg ? L"background" : L"character") + L",\"field\":" + quote(line) +
@@ -236,8 +270,10 @@ void message(const std::wstring& body) {
             return;
         }
         const bool launch = command == L"start" || command == L"preview";
-        if (!launch && command != L"save" && command != L"saveAs")
+        if (!launch && !automatic && command != L"save")
             return;
+        if (automatic)
+            cancel_autosave();
         std::wstring instrument;
         if (launch)
             std::getline(input, instrument);
@@ -247,13 +283,17 @@ void message(const std::wstring& body) {
             if (sep == std::wstring::npos)
                 throw std::runtime_error("Invalid field.");
             auto id = line.substr(0, sep), value = line.substr(sep + 1);
-            if (!next.fields.contains(id) || value.find_first_of(L"\r\n") != value.npos)
+            const auto field = next.all_fields().find(id);
+            if (field == next.all_fields().end() || value.find_first_of(L"\r\n") != value.npos)
                 throw std::runtime_error("Invalid field.");
-            next.set(id, value);
+            if (field->second.value() != value)
+                next.set(id, value);
         }
+        next.set(L"outputs.enabled", L"1");
+        next.set(L"outputs.customrouting", next.needs_routing() ? L"1" : L"0");
         LaunchPlan plan;
         if (launch) {
-            plan = plan_game(next, instrument);
+            plan = plan_game(studio_root(), next, instrument);
             if (command == L"preview") {
                 launch_status(plan, true);
                 return;
@@ -265,6 +305,14 @@ void message(const std::wstring& body) {
                 return;
             }
         }
+        if (next.all_fields().at(L"launcher.extraflags").changed()) {
+            auto error = extra_error(trim(next.get(L"launcher.extraflags")));
+            if (!error.empty()) {
+                post(L"{\"type\":\"invalid\",\"field\":\"launcher.extraflags\",\"reason\":" + quote(error) +
+                     L",\"detail\":\"\"}");
+                return;
+            }
+        }
         for (const auto& issue : next.validate(monitors())) {
             if (issue.error) {
                 post(L"{\"type\":\"invalid\",\"field\":" + quote(issue.field) + L",\"detail\":" + quote(issue.message) +
@@ -272,42 +320,17 @@ void message(const std::wstring& body) {
                 return;
             }
         }
-        Path path = model.path;
-        Snapshot expected = model.loaded;
-        if (command == L"saveAs") {
-            wchar_t filename[32768] = L"gd-arena-fix.ini";
-            OPENFILENAMEW dialog{sizeof(dialog)};
-            dialog.hwndOwner = window;
-            dialog.lpstrFile = filename;
-            dialog.nMaxFile = 32768;
-            dialog.lpstrFilter = L"INI (*.ini)\0*.ini\0\0";
-            dialog.lpstrDefExt = L"ini";
-            dialog.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-            if (!GetSaveFileNameW(&dialog)) {
-                post(L"{\"type\":\"cancel\"}");
-                return;
-            }
-            path = filename;
-            if (CompareStringOrdinal(filename, -1, model.path.c_str(), -1, TRUE) != CSTR_EQUAL) {
-                expected = read_file(path);
-                if (expected.exists && MessageBoxW(window, path.c_str(),
-                                                   tr(L"Replace this file?", L"替换此文件？", L"取代此檔案？").c_str(),
-                                                   MB_YESNO | MB_DEFBUTTON2) != IDYES) {
-                    post(L"{\"type\":\"cancel\"}");
-                    return;
-                }
-            }
-        }
-        if (!launch || next.dirty() || !expected.exists || !next.encoding_warning.empty())
-            next.save(path, expected);
-        else if (read_file(path) != expected)
-            throw std::runtime_error("The file changed on disk. Reload or choose Save As.");
-        if (path != model.path)
-            selected_log.clear();
+        cancel_autosave();
+        if (!launch || next.dirty() || !model.loaded.exists || !next.encoding_warning.empty()) {
+            next.save(!automatic || autosave_backup);
+            if (automatic && model.loaded.exists && next.loaded != model.loaded)
+                autosave_backup = false;
+        } else if (read_file(model.path) != model.loaded)
+            throw std::runtime_error("The file changed on disk. Reload before launching.");
         model = std::move(next);
         dirty = false;
         if (!launch) {
-            state(true);
+            state(true, automatic);
             return;
         }
         state();
@@ -462,8 +485,8 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (!pending)
             post(L"{\"type\":\"portrait\",\"id\":" + quote(rendering) + L",\"scale\":" +
-                 std::to_wstring(result.nativeScale) + L",\"x\":" + std::to_wstring(result.nativeX) +
-                 L",\"y\":" + std::to_wstring(result.nativeY) + L",\"png\":\"" + result.png + L"\"}");
+                 std::to_wstring(result.nativeScale) + L",\"x\":" + std::to_wstring(result.nativeX) + L",\"y\":" +
+                 std::to_wstring(result.nativeY) + L",\"png\":\"" + result.png + L"\"}");
         start_preview();
         return 0;
     }
@@ -494,8 +517,14 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         post(L"{\"type\":\"gameExit\",\"code\":" + std::to_wstring(code) + L"}");
         return 0;
     }
-    if (msg == WM_CLOSE && !discard())
-        return 0;
+    if ((msg == WM_TIMER && wp == save_timer) || msg == WM_CLOSE) {
+        if (!pending_save.empty()) {
+            auto body = std::move(pending_save);
+            message(body);
+        }
+        if (msg == WM_TIMER || !discard())
+            return 0;
+    }
     if (msg == WM_DESTROY) {
         clear_labels();
         if (game)
@@ -510,26 +539,17 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 } // namespace
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR arguments, int show) {
     auto sys = GetUserDefaultUILanguage();
     if (PRIMARYLANGID(sys) == LANG_CHINESE)
         language = (SUBLANGID(sys) == 2 || SUBLANGID(sys) == 4) ? L"zh-CN" : L"zh-TW";
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
         return 1;
     try {
-        wchar_t exe[32768];
-        GetModuleFileNameW(nullptr, exe, 32768);
-        Path path = Path(exe).parent_path() / L"gd-arena-fix.ini";
-        int argc;
-        auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-        for (int i = 1; i < argc; i++) {
-            if ((std::wstring(argv[i]) == L"--config" || std::wstring(argv[i]) == L"-ConfigPath") && i + 1 < argc)
-                path = argv[++i];
-            else
-                throw std::runtime_error("Usage: gd-arena-config.exe [--config path.ini]");
-        }
-        LocalFree(argv);
-        model = Model::open(path);
+        if (arguments && *arguments)
+            throw std::runtime_error("Start gd-arena.exe without arguments. It uses modules/gd-arena-fix.ini.");
+        model = Model::open(studio_ini(studio_root()));
+        model.prepare_studio();
         WNDCLASSW wc{};
         wc.hInstance = instance;
         wc.lpfnWndProc = proc;

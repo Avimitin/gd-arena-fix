@@ -20,16 +20,14 @@ A GITADORA Delta display and frame-rate mod loaded through spice2x.
   scales the rendered image, so the render size is your choice.
 - Per-side Live2D character switches for routed outputs. The packaged setup keeps
   the main screen on the primary display with the left, right and touch outputs
-  off until you enable them; a side output that is off skips its optional
-  characters and side compositing copies automatically.
-- Interactive Windows configuration editor (`gd-arena-config.exe`) with selectable
+  off until you enable them. In routed mode, disabled side outputs skip
+  their optional characters and compositing copies.
+- Interactive Windows configuration editor (`gd-arena.exe`) with selectable
   3D cabinet screens and English, Simplified Chinese and Traditional Chinese interfaces.
   The editor uses the Microsoft Edge WebView2 Runtime.
-- Physical output routing on by default: main, left, right and touch can each
-  use a borderless window or exclusive fullscreen on a chosen monitor. Enable
-  any subset for one-, two-, three- or four-monitor layouts; exclusive outputs
-  each need a separate monitor. Switch `[outputs] Enabled=0` to disable the plugin;
-  see [docs/output-routing.md](docs/output-routing.md).
+- Automatic screen layout. Main uses the Spice2x overlay by default. Enabling
+  additional screens or changing Main placement switches to independent outputs.
+  Each exclusive fullscreen output needs its own monitor.
 
 The mod changes memory only; the original game DLL stays intact.
 
@@ -42,15 +40,22 @@ conflict if initialization stops.
 
 1. Open the [latest release](https://github.com/Avimitin/gd-arena-fix/releases/latest)
    and download the asset ending in **`-binary.zip`**.
-2. Extract the archive contents into your game's
-   `contents\modules` directory, keeping the files together:
-   `gd-arena-fix.dll`, `gd-arena-fix.ini` and `gd-arena-config.exe`.
-   The release provides these three files together in one ZIP.
-   Keep your existing INI when upgrading unless you want to restore defaults.
-3. Open `gd-arena-config.exe` and select **GuitarFreaks** or **DrumMania**.
-   For one window with a touch overlay, turn off **Custom output routing**.
-   To assign individual screens to monitors, turn it on. For exclusive
-   outputs leave Windowed Mode and Force Single Adapter off in SpiceCfg.
+2. Copy the entire ZIP contents into the game directory containing
+   `spice64.exe` (usually `contents`). Merge the `modules` folder. Keep your
+   existing INI when upgrading unless you want to restore defaults.
+
+   ```text
+   contents/
+     gd-arena.exe
+     spice64.exe       (already installed)
+     modules/
+       gd-arena-fix.dll
+       gd-arena-fix.ini
+   ```
+
+3. Open `gd-arena.exe` and select **GuitarFreaks** or **DrumMania**.
+   Enable the screens you want on the cabinet. For exclusive outputs leave
+   Windowed Mode and Force Single Adapter off in SpiceCfg.
 4. Click **Start Game** or **Save & Start**. The editor selects the cabinet
    XMLs and layout automatically. **Launch options** shows the base command
    and accepts extra flags. Existing scripts are never imported.
@@ -93,15 +98,16 @@ any pane. Restart the game to apply changes.
 | --- | --- |
 | ![DrumMania cabinet with four enabled output labels](docs/images/drummania.png) | ![GuitarFreaks cabinet with the touch panel grey and its label marked Disabled](docs/images/guitarfreaks.png) |
 
-Double-click `gd-arena-config.exe` beside the DLL, or run:
+Double-click `gd-arena.exe` beside `spice64.exe`, or run
 
 ```powershell
-.\gd-arena-config.exe
+.\gd-arena.exe
 ```
 
-Use `--config <path>` to edit another INI. The native Windows editor
-preserves comments and unknown settings and backs up existing files when
-saving changes. **Save** alone leaves the game closed. See
+Studio always uses `modules/gd-arena-fix.ini` under its own directory. It
+automatically saves valid edits after a short pause and preserves comments
+and unknown settings. **Save** writes immediately. To play without the mod,
+use your regular launch script without the GD Arena Fix hook. See
 [docs/config-gui.md](docs/config-gui.md) for the controls and limitations.
 
 ### Custom backgrounds
@@ -137,7 +143,7 @@ outputs. The files must have matching names: `gd-arena-fix.dll` reads
 `gd-arena-fix.ini`. The plugin defaults to
 3840×2160 at 120 Hz with interpolated animation, smooth note movement, diagnostics off
 and both legacy side disables off, with the optional side Live2D characters on.
-Routing is on with the main output on the primary display and the side/touch
+The default layout uses the main output on the primary display and the side/touch
 outputs off. Restart the game after changing a setting.
 
 The editor's *Restore Rendering Defaults* action restores stock 60 Hz timing and preserves your output layout. The main render resolution is also
@@ -173,18 +179,14 @@ Diagnostics=0
 Keys absent from an existing file keep the runtime fallbacks: 1920×1080,
 60 Hz, `AnimationTiming=0`, note smoothing on, both legacy disables on and
 routing off. Those fallbacks exist so older files keep behaving as before; they
-are not the game defaults. Opening an existing file preserves its settings. Switching the plugin on in the editor upgrades stock 60 Hz and original animation timing to the plugin preset. Click **Save** to write the change.
+are not the game defaults. Opening an existing file preserves its settings. Display Studio keeps existing rendering and timing choices.
 
-### Physical output routing (on by default)
+### Automatic output routing
 
-The packaged INI presents Main in exclusive fullscreen on the primary display,
-using that monitor's current size and refresh, and keeps Left, Right and Touch
-off. All four routes default to exclusive fullscreen in new configurations;
-choose a separate monitor before enabling another output. Existing saved modes
-are preserved, and older files without `Mode` retain borderless presentation.
-The editor opens with Settings on the right. Its **Enable plugin** switch writes
-`[outputs] Enabled`. Zero or an absent key disables the entire plugin after restart.
-The independent **Custom output routing** switch writes `[outputs] CustomRouting` (default `1`). Settings shows whether GD Arena Fix or Spice2x manages output. With custom routing enabled, the DLL keeps the game's source windows hidden and presents each enabled output
+With only Main enabled at the default primary display settings, Studio uses
+`-gdalayout 1` and the Spice2x touch overlay. Enable Left, Right or Touch,
+change the monitor, switch to borderless, or specify a custom size, refresh
+rate, offset or fit to use `-gdalayout 4`. The DLL presents each enabled output
 on its assigned monitor. Geometry rules, environment
 overrides and known limits are documented in
 [docs/output-routing.md](docs/output-routing.md).
@@ -195,6 +197,7 @@ with the default overlay bindings.
 ```ini
 [outputs]
 Enabled=1
+CustomRouting=0
 MissingMonitor=disable
 
 [output.main]

@@ -6,7 +6,7 @@ function element(tag,text) {
 }
 
 export function renderStatus({dirty, ready, busy, file, noticeKey, conversion, detail}, t) {
-  for(const id of ["save","saveAs","reload","open"])$(id).disabled=!ready||busy;
+  for(const id of ["save","reload","open"])$(id).disabled=!ready||busy;
   $("fields").inert = $("portrait").inert = busy;
   if($("file").title!==file){
     const split=file.lastIndexOf("\\")+1;
@@ -16,25 +16,24 @@ export function renderStatus({dirty, ready, busy, file, noticeKey, conversion, d
   const msg=noticeKey?t(noticeKey):dirty?t("pending"):conversion?t("conversion"):"";
   const text=[msg,detail].filter(Boolean).join(" ");
   if($("notice").textContent!==text)$("notice").textContent=text;
-  $("notice").classList.toggle("error",["invalid","pairError","exclusiveError","conflict","fileError"].includes(noticeKey));
+  $("notice").classList.toggle("error",["launchSyntax","launchConflict","invalid","pairError","exclusiveError","conflict","fileError"].includes(noticeKey));
 }
 
 export function renderCabinet({roles, draft, instrument, selected, cabinet}, t){
   const maps={};
-  const routed=draft["outputs.enabled"]==="1" && draft["outputs.customrouting"]==="1";
   for(const role of roles){
     const prefix="output."+role+".";
     const side=role==="left"||role==="right";
-    const show=routed && draft[prefix+"enabled"]==="1";
+    const show=draft[prefix+"enabled"]==="1";
     const character=draft[prefix+"renderlive2d"]!=="0";
     let texture=role==="main"?"drum":role;
     if(side && !character) texture=role+"-stage";
     else if(side && instrument==="guitar") texture="guitar-"+role;
-    maps[role]=routed ? (show ? texture : null) : "spice2x";
+    maps[role]=show ? texture : null;
     const button=$("pick-"+role);
     if(button){
       button.querySelector("strong").textContent=t(role);
-      button.querySelector("small").textContent=routed?t(show?"outputOn":"outputOff"):"Spice2x";
+      button.querySelector("small").textContent=t(show?"outputOn":"outputOff");
       button.dataset.enabled=String(show);
       button.setAttribute("aria-expanded",String(selected===role));
     }
@@ -55,7 +54,7 @@ export function renderHeading({locale, instrument, cabinet}, t){
   $("launch-options").querySelector("span").textContent=t("launchOptions");
   for(const id of ["undo","redo"])$(id).querySelector("span").textContent=t(id);
   $("hint").textContent=t(cabinet?"hint":"flat");
-  for(const key of ["open","reload","saveAs","save","cancel"])$(key).textContent=t(key);
+  for(const key of ["open","reload","save","cancel"])$(key).textContent=t(key);
   $("path-label").textContent=t("path");
   $("reset").querySelector("span").textContent=t("reset");
   $("close").querySelector("span").textContent=t("general");
@@ -63,7 +62,7 @@ export function renderHeading({locale, instrument, cabinet}, t){
   $("discard-help").textContent=t("discardHelp");
   $("discard-confirm").textContent=t("discardChanges");
   for(const [id,key,shortcut] of [["undo","undo","Ctrl+Z"],["redo","redo","Ctrl+Y"],["save","save","Ctrl+S"],
-    ["saveAs","saveAs","Ctrl+Shift+S"],["previous-output","previousOutput"],["next-output","nextOutput"]]){
+    ["previous-output","previousOutput"],["next-output","nextOutput"]]){
     $(id).title=[t(key),shortcut].filter(Boolean).join(" · ");
     $(id).setAttribute("aria-label",t(key));
   }

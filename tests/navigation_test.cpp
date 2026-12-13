@@ -234,9 +234,7 @@ int main() {
         const auto& p = gd::target::delta;
         std::vector<uint8_t> owner(gd::target::layout::entry_fixture_size);
         std::map<uintptr_t, int> fields;
-        auto run = [&] {
-            fast_login::update(owner.data(), p, [&](uintptr_t va) -> void* { return &fields.at(va); });
-        };
+        auto run = [&] { fast_login::update(owner.data(), p, [&](uintptr_t va) -> void* { return &fields.at(va); }); };
         auto& phase = fast_login::counter(owner.data(), l::phase);
         auto& age = fast_login::counter(owner.data(), l::caution_age);
         for (int wait : {13, 16, 18, 20}) {

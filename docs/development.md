@@ -14,7 +14,7 @@ $env:NODE_PATH = (Resolve-Path build/ui-tools/node_modules).Path
 node tests/config_editor_ui.cjs
 ```
 
-The test opens the desktop editor with a disposable WebView2 profile and INI. It exercises both a screen and a clickable output label, all three languages, save, reload, backups and validation. Build `gd-config-editor-test` alongside the editor. The test copies it to a temporary game directory as a stand-in for Spice and checks the arguments received through **Save & Start**. To refresh the cabinet screenshots used in both READMEs, run `node tests/config_editor_ui.cjs build/release/dist/gd-arena-config.exe --screenshots`. See [Configuration editor](config-gui.md) for the user controls.
+The test opens the desktop editor with a disposable WebView2 profile and INI. It exercises both a screen and a clickable output label, all three languages, save, reload, backups and validation. Build `gd-config-editor-test` alongside the editor. The test copies it to a temporary game directory as a stand-in for Spice and checks the arguments received through **Save & Start**. To refresh the cabinet screenshots used in both READMEs, run `node tests/config_editor_ui.cjs build/release/dist/gd-arena.exe --screenshots`. See [Configuration editor](config-gui.md) for the user controls.
 
 ### Live2D framing investigation
 
@@ -93,7 +93,7 @@ debug symbols. `build.cmd` is a convenience wrapper that sets up the x64 compile
 environment and invokes the same CMake preset. For IDE or local overrides, use
 an ignored `CMakeUserPresets.json`.
 
-The release preset places the DLL, default INI and editor in `build/release/dist/`.
+The release preset places the DLL and INI under `modules/` and the launcher at the root of `build/release/dist/`.
 The packaging target writes its ZIP and checksum alongside them. Developer test
 executables and their disposable INI live in `build/release/tests/`. Linker
 symbols live in `build/release/symbols/`.

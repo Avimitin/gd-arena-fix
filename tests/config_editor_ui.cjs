@@ -42,7 +42,7 @@ function layeredPmx() {
 
 async function test() {
     const root = path.resolve(__dirname, "..");
-    const exe = path.resolve(process.argv[2] || path.join(root, "build/release/dist/gd-arena-config.exe"));
+    const exe = path.resolve(process.argv[2] || path.join(root, "build/release/dist/gd-arena.exe"));
     const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "gd-studio-ui-"));
     const game = path.join(sandbox,"配置 with spaces"), dir=path.join(game,"modules");
     fs.mkdirSync(dir,{recursive:true});
@@ -57,7 +57,9 @@ async function test() {
         .replace(/^NoteSmoothing=1$/m,"NoteSmoothing=0"));
     fs.appendFileSync(ini, "\n[extra]\nuntouched=42\n");
     const profile = path.join(dir, "profile");
-    const child = spawn(exe, ["--config", ini], {env:{...process.env,
+    const installed=path.join(game,"gd-arena.exe");
+    fs.copyFileSync(exe,installed);
+    const child = spawn(installed, [], {cwd:sandbox,env:{...process.env,
         WEBVIEW2_USER_DATA_FOLDER:profile, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:"--remote-debugging-port=0"}});
     let browser, passed=false;
     try {
@@ -67,9 +69,13 @@ async function test() {
         browser = await chromium.connectOverCDP("http://127.0.0.1:" + port);
         const context = browser.contexts()[0];
         const page = context.pages()[0] || await context.waitForEvent("page");
+        page.on("pageerror",error=>console.error("Studio:",error));
+        page.setDefaultTimeout(8500);
         await page.waitForURL("https://studio.invalid/index.html");
         await page.emulateMedia({reducedMotion:"reduce"});
         await page.waitForFunction(() => document.getElementById("file")?.textContent.includes(".ini"));
+        assert.equal(await page.locator("#file").textContent(),ini);
+        assert.equal(await page.locator("#saveAs").count(),0);
         assert.equal(await page.locator("#scene canvas").count(),1);
         await page.locator("#language").selectOption("en");
         await page.locator("#instrument").selectOption("drum");
@@ -81,14 +87,14 @@ async function test() {
         // Clicking the artwork itself must execute the same command as the caption.
         await start.click({position:{x:46,y:16}});
         await page.locator("#launch-error").getByText(/spice64\.exe/).waitFor();
-        assert.match(await page.locator("#launch-command").innerText(),/ea3-config-dm.xml .*app-config-jd.xml .*avs-config-jd.xml -gdalayout 1$/);
+        assert.match(await page.locator("#launch-command").innerText(),/ea3-config-dm.xml .*app-config-jd.xml .*avs-config-jd.xml -gdalayout 1 -k gd-arena-fix\.dll$/);
         assert(await page.locator("#launch-confirm").isDisabled());
         await page.locator("#launch-done").click();
         await page.locator("#instrument").selectOption("guitar");
         assert(await page.locator(".guitar-icon").isVisible());
         assert(await page.locator(".drum-icon").isHidden());
         await page.locator("#launch-options").click();
-        assert.equal(await page.locator("#launch-mode").innerText(),"GuitarFreaks · Single screen");
+        await page.locator("#launch-mode").getByText("GuitarFreaks · Single screen").waitFor();
         await page.locator("#launch-command").getByText(/ea3-config-gf.xml .*app-config-jc.xml .*avs-config-jc.xml/).waitFor();
         const extra=page.locator('[id="launcher.extraflags"]');
         await extra.fill("-gdalayout 4");
@@ -165,48 +171,49 @@ async function test() {
         assert.match(cases.routes, /touch · DISPLAY2 · borderless · Desktop refresh · 90 Hz/);
         assert.match(cases.routes, /driver frame limit is below the saved game rate of 240 Hz/);
         assert.match(cases.layouts[0], /ownerSpice/);
-        assert.doesNotMatch(cases.layouts[0], /use -gdalayout 4/);
-        assert.match(cases.layouts[1], /indicates -gdalayout 1.*use -gdalayout 4.*turn off Custom output routing/);
-        assert.doesNotMatch(cases.layouts[2], /use -gdalayout 4/);
+        assert.doesNotMatch(cases.layouts[0], /require -gdalayout 4/);
+        assert.match(cases.layouts[1], /indicates -gdalayout 1.*require -gdalayout 4.*automatically/);
+        assert.doesNotMatch(cases.layouts[2], /require -gdalayout 4/);
         assert.match(cases.layouts[3], /indicates -gdalayout 2/);
         assert.match(cases.layouts[4], /indicates -gdalayout 1/);
         assert.match(cases.layouts[5], /does not identify the layout/);
-        assert.doesNotMatch(cases.layouts[6], /use -gdalayout 4/);
+        assert.doesNotMatch(cases.layouts[6], /require -gdalayout 4/);
         for (const localized of cases.localized) {
             assert.match(localized, /240 Hz/);
             assert.doesNotMatch(localized, /\{rate\}|undefined|driver frame limit/);
         }
-        assert.equal(await page.locator("#pick-main small").textContent(),"Spice2x");
-        const routingSwitch=page.getByRole("checkbox",{name:"Custom output routing"});
-        assert.doesNotMatch(await page.locator(".cabinet-picker").innerText(),/Single screen/);
-        assert(await routingSwitch.isDisabled());
-        await page.getByLabel("Enable plugin",{exact:true}).check();
+        const field = id => page.locator('[id="' + id + '"]');
+        assert.equal(await field("outputs.enabled").count(),0);
+        assert.equal(await field("outputs.customrouting").count(),0);
+        assert.equal(await page.locator("#pick-main small").textContent(),"Enabled");
+        assert.equal(await page.locator("#pick-left small").textContent(),"Disabled");
+        assert.equal(await page.locator("#launch-options").innerText(),"Launch Options");
+        await page.locator("#pick-main").click();
+        assert(await field("output.main.monitor").isEnabled());
+        await field("output.main.mode").selectOption("borderless");
+        await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
+        assert.match(readIni(),/\[outputs\]\s+Enabled=1\s+CustomRouting=1/);
+        await page.locator("#launch-options").click();
+        await page.locator("#launch-command").getByText(/-gdalayout 4 -k gd-arena-fix.dll$/).waitFor();
+        assert.equal(await page.locator("#launch-mode").innerText(),"GuitarFreaks · Custom outputs");
+        await page.locator("#launch-done").click();
         await page.keyboard.press("Control+z");
-        assert(!await page.getByLabel("Enable plugin",{exact:true}).isChecked());
+        assert.equal(await field("output.main.mode").inputValue(),"exclusive");
         await page.locator("#redo").click();
+        assert.equal(await field("output.main.mode").inputValue(),"borderless");
+        await page.locator("#undo").click();
+        await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
+        assert.match(readIni(),/\[outputs\]\s+Enabled=1\s+CustomRouting=0/);
+        assert.equal(fs.readdirSync(dir).filter(name=>name.includes(".bak-")).length,1);
+        assert.equal(await field("display.refresh").inputValue(),"60");
+        await field("display.refresh").selectOption("120");
+        await field("display.animationtiming").selectOption("2");
+        await field("display.notesmoothing").check();
+        assert.equal(await start.innerText(),"Save & Start");
         await page.locator("#reload").click();
         assert(await page.locator("#discard").isVisible());
-        assert(await page.locator("#cancel").evaluate(el=>el===document.activeElement));
         await page.keyboard.press("Escape");
-        assert(!await page.locator("#discard").isVisible());
-        assert.equal(await page.locator("#pick-main small").textContent(),"Enabled");
-        assert(await routingSwitch.isChecked());
-        assert.doesNotMatch(await page.locator(".cabinet-picker").innerText(),/Custom outputs/);
-        assert.equal(await page.locator("#launch-options").innerText(),"Launch Options");
-        assert.equal(await start.innerText(),"Save & Start");
-        assert(await start.locator("svg").isVisible());
-        await page.locator("#launch-options").click();
-        assert.equal(await page.locator("#launch-mode").innerText(),"GuitarFreaks · Custom outputs");
-        await page.locator("#launch-command").getByText(/-gdalayout 4 -k gd-arena-fix.dll$/).waitFor();
-        await page.locator("#launch-done").click();
-        const routedPreview=await page.locator("#scene canvas").screenshot();
-        await routingSwitch.uncheck();
-        assert.match(await page.locator("#output-owner").innerText(),/Spice2x.*touch input on its subscreen overlay/);
-        assert.deepEqual(await page.locator("#shortcuts small").allTextContents(),Array(4).fill("Spice2x"));
-        await page.waitForFunction(()=>performance.getEntriesByType("resource").some(r=>r.name.endsWith("/spice2x.ico")));
-        assert(!routedPreview.equals(await page.locator("#scene canvas").screenshot()));
-        await page.locator("#pick-main").click();
-        assert(await page.locator('[id="output.main.monitor"]').isDisabled());
+        await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
         const rendering=page.getByRole("region",{name:"Game rendering",exact:true});
         assert(await rendering.evaluate(section=>section===section.parentElement.firstElementChild));
         for(const id of ["display.width","display.refresh","display.animationtiming","display.notesmoothing"]){
@@ -214,8 +221,6 @@ async function test() {
         }
         assert(await page.locator('[id="display.refresh"]').isEnabled());
         await page.locator("#close").click();
-        await routingSwitch.check();
-        assert.match(await page.locator("#output-owner").innerText(),/GD Arena Fix.*game touch input only on the routed Touch panel/);
         assert.equal(await page.locator("#leaders polyline[points]").count(),4);
         await page.locator("#pick-touch").click();
         assert.equal(await page.locator("#panel-title").textContent(),"Touch panel");
@@ -249,6 +254,7 @@ async function test() {
             fs.mkdirSync(output,{recursive:true});
             for(const role of ["left","right","touch"]){
                 await page.locator("#pick-"+role).click();
+                await field("output."+role+".mode").selectOption("borderless");
                 await page.getByLabel("Enable this output").check();
                 await page.locator("#close").click();
             }
@@ -269,6 +275,14 @@ async function test() {
             }
             await capture.send("Emulation.clearDeviceMetricsOverride");
             await capture.detach();
+            for(const role of ["left","right","touch"]){
+                await page.locator("#pick-"+role).click();
+                await page.getByLabel("Enable this output").uncheck();
+                await field("output."+role+".mode").selectOption("exclusive");
+                await page.locator("#close").click();
+            }
+            await page.locator("#save").click();
+            await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
         }
         await page.reload();
         await page.waitForFunction(()=>document.getElementById("file").textContent.includes(".ini"));
@@ -322,13 +336,28 @@ async function test() {
         const bounds = await page.locator("#scene").boundingBox();
         assert((await page.locator("#sheet").boundingBox()).x >= bounds.x + bounds.width - 1);
         assert(await page.locator("#save-panel").isVisible());
-        const field = id => page.locator('[id="' + id + '"]');
-        assert(!await field("outputs.enabled").isChecked());
+        assert.equal(await field("outputs.enabled").count(),0);
+        await page.locator("#language").selectOption("en");
+        const song=field("backgrounds.songselect"), beforeInvalid=readIni();
+        await song.fill("missing");
+        await page.waitForFunction(()=>document.getElementById("notice").textContent.includes("existing image"));
+        assert(await song.evaluate(el=>el===document.activeElement));
+        assert.equal(readIni(),beforeInvalid);
+        await song.fill("");
+        await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
+        fs.appendFileSync(ini,"\n; external edit\n");
+        const external=readIni();
+        await field("display.faststartup").check();
+        await page.waitForFunction(()=>document.getElementById("notice").textContent.includes("changed on disk"));
+        assert.equal(readIni(),external);
+        await page.locator("#reload").click();
+        await page.locator("#discard-confirm").click();
+        await page.waitForFunction(()=>!document.getElementById("display.faststartup").checked);
+        await page.locator("#language").selectOption("zh-CN");
         assert(!await field("display.faststartup").isChecked());
         await field("display.faststartup").check();
         assert(!await field("display.fastlogin").isChecked());
         await field("display.fastlogin").check();
-        await field("outputs.enabled").check();
         const background=path.join(root,"src/config_editor/ui/textures/result.png");
         const charts=["Basic","Advanced","Extreme","Master","RookieBasic","RookieAdvanced"];
         const selector=page.locator("#background-difficulty");
@@ -475,13 +504,11 @@ async function test() {
         assert(await field("display.faststartup").isChecked());
         await field("display.faststartup").uncheck();
         assert(await field("display.fastlogin").isChecked());
-        await field("outputs.enabled").uncheck();
         await page.locator("#save").click();
         await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
-        assert.match(readIni(),/\[outputs\]\s+Enabled=0/);
+        assert.match(readIni(),/\[outputs\]\s+Enabled=1\s+CustomRouting=1/);
         assert.match(readIni(),/FastStartup=0/);
         await field("display.faststartup").check();
-        await field("outputs.enabled").check();
         await page.locator("#save").click();
         await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
         await page.locator("#pick-left").focus();
@@ -493,7 +520,12 @@ async function test() {
         assert.equal(readIni(),result);
         // The stand-in records argv and exits immediately. Never run a real game.
         await page.locator("#close").click();
-        await page.getByLabel("Custom output routing",{exact:true}).uncheck();
+        await page.locator("#pick-left").click();
+        await page.getByLabel("Enable this output").uncheck();
+        await page.locator("#close").click();
+        await page.locator("#pick-main").click();
+        await page.locator("#desktop-rate").check();
+        await page.locator("#close").click();
         await page.locator("#instrument").selectOption("drum");
         fs.mkdirSync(path.join(game,"prop"));
         for(const name of ["ea3-config-dm","app-config-jd","avs-config-jd"])
@@ -508,6 +540,8 @@ async function test() {
         for(let i=0;i<60&&!fs.existsSync(trace);++i)await delay(100);
         assert.match(fs.readFileSync(trace,"utf8"),/ea3-config-dm.xml\n-a\nprop\/app-config-jd.xml\n-v\nprop\/avs-config-jd.xml\n-gdalayout\n1\n-k\ngd-arena-fix.dll\n-k\nextra hook.dll\n$/);
         assert.match(readIni(),/ExtraFlags=-k "extra hook.dll"/);
+        assert.match(readIni(),/\[outputs\]\s+Enabled=1\s+CustomRouting=0/);
+        assert(!fs.existsSync(path.join(game,"gd-arena-fix.ini")));
         passed=true;
         console.log("PASS: desktop scene, languages, settings, backups, validation and isolated game launch.");
     } finally {

@@ -304,7 +304,7 @@ dialog footer button {min-width:74px}
   #save-panel {flex-wrap:wrap}
   #notice {order:1;flex:1 0 100%;text-align:center}
   #notice:empty {display:none}
-  #saveAs {margin-left:auto}
+  #save {margin-left:auto}
 }
 @media (max-width:630px) {
   :root {--toolbar-height:108px}

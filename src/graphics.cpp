@@ -39,6 +39,8 @@ IDirect3DDevice9* characters::device() {
 static IDirect3DSurface9* canvas = nullptr;
 static bool canvas_bound = false;
 static bool movie_canvas_bound = false;
+// Cache the slot only. The game can replace its surface during a device reset.
+static IDirect3DSurface9* const* movie_canvas_slot = nullptr;
 static bool canvas_is_backbuffer = false;
 static thread_local std::vector<uint8_t> native_up_vertices;
 static thread_local std::vector<D3DRECT> native_clear_rects;
@@ -366,11 +368,11 @@ static HRESULT STDMETHODCALLTYPE set_texture(IDirect3DDevice9Ex* object, DWORD s
 using StretchRect = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, IDirect3DSurface9*, const RECT*,
                                                 IDirect3DSurface9*, const RECT*, D3DTEXTUREFILTERTYPE);
 static HRESULT STDMETHODCALLTYPE stretch_rect(IDirect3DDevice9Ex* object, IDirect3DSurface9* source, const RECT* src,
-                                               IDirect3DSurface9* dest, const RECT* dst, D3DTEXTUREFILTERTYPE filter) {
+                                              IDirect3DSurface9* dest, const RECT* dst, D3DTEXTUREFILTERTYPE filter) {
     auto original = reinterpret_cast<StretchRect>(original_method(object, 34));
     // System and arena movies converge here, before the lanes and result UI.
-    if (object == device && !internal_call && backgrounds::main_region(src) &&
-        source == *static_cast<IDirect3DSurface9**>(at(target::get().movie_canvas))) {
+    if (object == device && !internal_call && movie_canvas_slot && source == *movie_canvas_slot &&
+        backgrounds::main_region(src)) {
         if (auto custom = backgrounds::replacement(object)) {
             Microsoft::WRL::ComPtr<IDirect3DSurface9> surface;
             if (SUCCEEDED(custom->GetSurfaceLevel(0, &surface)) &&
@@ -389,7 +391,7 @@ static HRESULT STDMETHODCALLTYPE set_render_target(IDirect3DDevice9Ex* object, D
     const HRESULT hr = original(object, index, surface);
     if (object == device && index == 0 && SUCCEEDED(hr)) {
         canvas_bound = surface == canvas;
-        movie_canvas_bound = surface && surface == *static_cast<IDirect3DSurface9**>(at(target::get().movie_canvas));
+        movie_canvas_bound = surface && movie_canvas_slot && surface == *movie_canvas_slot;
     }
     return hr;
 }
@@ -568,27 +570,24 @@ void capture_diagnostic_frame() {
     log("NOTE capture %ls: main canvas=%s, physical output=%s", prefix.c_str(), logical_saved ? "OK" : "FAILED",
         physical_saved ? "OK" : "FAILED");
 }
+static HRESULT canvas_buffer(IDirect3DSurface9** output) {
+    if (!make_canvas())
+        return D3DERR_NOTAVAILABLE;
+    canvas->AddRef();
+    *output = canvas;
+    return D3D_OK;
+}
 static HRESULT STDMETHODCALLTYPE get_buffer(IDirect3DDevice9Ex* object, UINT chain, UINT index, D3DBACKBUFFER_TYPE type,
                                             IDirect3DSurface9** output) {
-    if (!internal_call && object == device && chain == 0 && index == 0 && type == D3DBACKBUFFER_TYPE_MONO && output) {
-        if (!make_canvas())
-            return D3DERR_NOTAVAILABLE;
-        canvas->AddRef();
-        *output = canvas;
-        return D3D_OK;
-    }
+    if (!internal_call && object == device && chain == 0 && index == 0 && type == D3DBACKBUFFER_TYPE_MONO && output)
+        return canvas_buffer(output);
     return reinterpret_cast<GetBuffer>(original_method(object, 18))(object, chain, index, type, output);
 }
 static HRESULT STDMETHODCALLTYPE chain_buffer(IDirect3DSwapChain9* object, UINT index, D3DBACKBUFFER_TYPE type,
                                               IDirect3DSurface9** output) {
     if (!internal_call && index == 0 && type == D3DBACKBUFFER_TYPE_MONO && output &&
-        std::find(main_chains.begin(), main_chains.end(), object) != main_chains.end()) {
-        if (!make_canvas())
-            return D3DERR_NOTAVAILABLE;
-        canvas->AddRef();
-        *output = canvas;
-        return D3D_OK;
-    }
+        std::find(main_chains.begin(), main_chains.end(), object) != main_chains.end())
+        return canvas_buffer(output);
     return reinterpret_cast<ChainBuffer>(original_method(object, 5))(object, index, type, output);
 }
 static ULONG STDMETHODCALLTYPE chain_release(IDirect3DSwapChain9* object) {
@@ -706,25 +705,20 @@ static void fit_main_window(D3DPRESENT_PARAMETERS* pp) {
     if (!fit_output_window(main_window, pp->Windowed != FALSE, main_monitor))
         log("ERROR: main input client does not match physical output; check window sizing overrides");
 }
-static HRESULT STDMETHODCALLTYPE reset_ex(IDirect3DDevice9Ex* object, D3DPRESENT_PARAMETERS* pp,
-                                          D3DDISPLAYMODEEX* mode) {
-    auto original = reinterpret_cast<ResetEx>(original_method(object, 132));
-    if (object != device || !pp)
-        return original(object, pp, mode);
-    // Destination chains and held surfaces are default-pool resources: they
-    // must be gone before the device resets, and are rebuilt only after the
-    // next successful source acquisition.
+template <class ResetCall>
+static HRESULT reset_main(D3DPRESENT_PARAMETERS* pp, D3DDISPLAYMODEEX* mode, const char* name, ResetCall reset) {
+    // Both reset APIs must release default-pool resources before the native call.
     routing::on_before_reset();
     release_canvas();
     main_chains.clear();
-    force_windowed_presentation(pp, "ResetEx");
+    force_windowed_presentation(pp, name);
     MainParameters adjusted(pp, mode);
     HRESULT hr;
     {
         InternalCall bypass;
-        hr = original(object, pp, pp->Windowed ? nullptr : mode);
+        hr = reset();
     }
-    log("ResetEx returned %08lx", hr);
+    log("%s returned %08lx", name, hr);
     if (SUCCEEDED(hr)) {
         fit_main_window(pp);
         if (!make_canvas())
@@ -733,28 +727,18 @@ static HRESULT STDMETHODCALLTYPE reset_ex(IDirect3DDevice9Ex* object, D3DPRESENT
     }
     return hr;
 }
+static HRESULT STDMETHODCALLTYPE reset_ex(IDirect3DDevice9Ex* object, D3DPRESENT_PARAMETERS* pp,
+                                          D3DDISPLAYMODEEX* mode) {
+    auto original = reinterpret_cast<ResetEx>(original_method(object, 132));
+    if (object != device || !pp)
+        return original(object, pp, mode);
+    return reset_main(pp, mode, "ResetEx", [&] { return original(object, pp, pp->Windowed ? nullptr : mode); });
+}
 static HRESULT STDMETHODCALLTYPE reset(IDirect3DDevice9Ex* object, D3DPRESENT_PARAMETERS* pp) {
     auto original = reinterpret_cast<Reset>(original_method(object, 16));
     if (object != device || !pp)
         return original(object, pp);
-    routing::on_before_reset();
-    release_canvas();
-    main_chains.clear();
-    force_windowed_presentation(pp, "Reset");
-    MainParameters adjusted(pp, nullptr);
-    HRESULT hr;
-    {
-        InternalCall bypass;
-        hr = original(object, pp);
-    }
-    log("Reset returned %08lx", hr);
-    if (SUCCEEDED(hr)) {
-        fit_main_window(pp);
-        if (!make_canvas())
-            return D3DERR_NOTAVAILABLE;
-        routing::on_device_ready();
-    }
-    return hr;
+    return reset_main(pp, nullptr, "Reset", [&] { return original(object, pp); });
 }
 static HRESULT STDMETHODCALLTYPE create_device(IDirect3D9Ex* object, UINT adapter, D3DDEVTYPE type, HWND window,
                                                DWORD flags, D3DPRESENT_PARAMETERS* pp, D3DDISPLAYMODEEX* mode,
@@ -787,7 +771,10 @@ static HRESULT STDMETHODCALLTYPE create_device(IDirect3D9Ex* object, UINT adapte
     hook_method(device, 134, 16, reinterpret_cast<void*>(reset));
     hook_method(device, 134, 132, reinterpret_cast<void*>(reset_ex));
     hook_method(device, 134, 37, reinterpret_cast<void*>(set_render_target));
-    if (config.backgrounds.enabled()) {
+    movie_canvas_slot = game && config.backgrounds.enabled()
+                            ? static_cast<IDirect3DSurface9* const*>(at(target::get().movie_canvas))
+                            : nullptr;
+    if (movie_canvas_slot) {
         hook_method(device, 134, 34, reinterpret_cast<void*>(stretch_rect));
         hook_method(device, 134, 65, reinterpret_cast<void*>(set_texture));
     }

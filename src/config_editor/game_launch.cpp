@@ -10,6 +10,7 @@ bool exists_file(const Path& file) {
     std::error_code ec;
     return std::filesystem::is_regular_file(file, ec);
 }
+} // namespace
 // Spice compares every argument case-insensitively after stripping leading
 // dashes. Check the decoded argv, including quoted options, before starting.
 std::wstring extra_error(const std::wstring& flags) {
@@ -49,24 +50,34 @@ std::wstring extra_error(const std::wstring& flags) {
     }
     return {};
 }
-} // namespace
+Path studio_root() {
+    wchar_t exe[32768];
+    const auto length = GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)));
+    if (!length || length >= std::size(exe))
+        throw std::runtime_error("Cannot locate the running launcher.");
+    return Path(exe).parent_path();
+}
 
-LaunchPlan plan_game(const Model& model, const std::wstring& instrument) {
+Path studio_ini(const Path& root) {
+    return root / L"modules" / L"gd-arena-fix.ini";
+}
+
+LaunchPlan plan_game(const Path& root, const Model& model, const std::wstring& instrument) {
     if (instrument != L"drum" && instrument != L"guitar")
         throw std::invalid_argument("Invalid cabinet selection.");
     const bool guitar = instrument == L"guitar";
-    const bool plugin = model.on(L"outputs.enabled");
-    const bool routed = plugin && model.on(L"outputs.customrouting");
     const std::wstring ea3 = guitar ? L"prop/ea3-config-gf.xml" : L"prop/ea3-config-dm.xml";
     const std::wstring app = guitar ? L"prop/app-config-jc.xml" : L"prop/app-config-jd.xml";
     const std::wstring avs = guitar ? L"prop/avs-config-jc.xml" : L"prop/avs-config-jd.xml";
     LaunchPlan plan;
-    const auto modules = model.path.parent_path();
-    plan.root = modules.parent_path();
+    plan.routed = model.needs_routing();
+    plan.root = root;
+    if (!root.is_absolute() || model.path != studio_ini(root)) {
+        plan.error = L"launchLocation";
+        return plan;
+    }
     plan.command = L"spice64.exe -cmdoverride -e " + ea3 + L" -a " + app + L" -v " + avs +
-                   (routed ? L" -gdalayout 4" : L" -gdalayout 1");
-    if (plugin)
-        plan.command += L" -k gd-arena-fix.dll";
+                   (plan.routed ? L" -gdalayout 4" : L" -gdalayout 1") + L" -k gd-arena-fix.dll";
     plan.extra = trim(model.get(L"launcher.extraflags"));
     if (plan.command.size() + 1 + plan.extra.size() >= 32767) {
         plan.error = L"launchTooLong";
@@ -75,14 +86,7 @@ LaunchPlan plan_game(const Model& model, const std::wstring& instrument) {
     plan.error = extra_error(plan.extra);
     if (!plan.error.empty())
         return plan;
-    if (lower(modules.filename().wstring()) != L"modules" ||
-        lower(model.path.filename().wstring()) != L"gd-arena-fix.ini") {
-        plan.error = L"launchLocation";
-        return plan;
-    }
-    std::vector<Path> required{L"spice64.exe", ea3, app, avs};
-    if (plugin)
-        required.emplace_back(L"modules/gd-arena-fix.dll");
+    const Path required[]{L"spice64.exe", ea3, app, avs, L"modules/gd-arena-fix.dll"};
     for (const auto& file : required) {
         if (!exists_file(plan.root / file)) {
             plan.error = L"launchMissing";

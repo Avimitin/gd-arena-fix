@@ -9,7 +9,7 @@ VERSION = "0.1.20"
 root = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output-dir", type=Path,
-                    help="ZIP/checksum destination (defaults to the built DLL directory)")
+                    help="ZIP/checksum destination (defaults to the distribution root)")
 parser.add_argument("--dist-dir", type=Path, default=root / "build/release/dist",
                     help="directory containing the built DLL and editor (default: build/release/dist)")
 args = parser.parse_args()
@@ -21,12 +21,12 @@ output.mkdir(parents=True, exist_ok=True)
 # the public default INI rather than a developer's active profile. The GUI is
 # optional for play and is a standalone native executable.
 payload = {
-    f"{NAME}.dll": dist / f"{NAME}.dll",
-    f"{NAME}.ini": root / f"{NAME}.ini",
-    "gd-arena-config.exe": dist / "gd-arena-config.exe",
+    "gd-arena.exe": dist / "gd-arena.exe",
+    f"modules/{NAME}.dll": dist / "modules" / f"{NAME}.dll",
+    f"modules/{NAME}.ini": root / f"{NAME}.ini",
 }
-dll_bytes = payload[f"{NAME}.dll"].read_bytes()
-if (root / "LICENSE").read_bytes() not in payload["gd-arena-config.exe"].read_bytes():
+dll_bytes = payload[f"modules/{NAME}.dll"].read_bytes()
+if (root / "LICENSE").read_bytes() not in payload["gd-arena.exe"].read_bytes():
     raise RuntimeError("Rebuild the native editor: embedded project license missing")
 for notice in (root / "LICENSE", root / "third_party/minhook/LICENSE.txt"):
     if notice.read_bytes() not in dll_bytes:
