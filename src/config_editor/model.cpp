@@ -224,6 +224,7 @@ void Model::parse() {
     add(L"display", L"KeyboardNavigation", L"0");
     add(L"display", L"FastLogin", L"0");
     add(L"display", L"ExperimentalGuitar2P", L"0");
+    add(L"display", L"AutoPlay", L"0");
     add(L"display", L"FastStartup", L"0");
     add(L"launcher", L"ExtraFlags", L"");
     add(L"backgrounds", L"SongSelect", L"");
@@ -457,11 +458,9 @@ std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
         issue(L"display.width", L"Choose a supported Main render resolution.");
     integer(L"display.refresh", 60, UINT32_MAX);
     integer(L"display.animationtiming", 0, 2);
-    for (auto key : {L"notesmoothing", L"diagnostics"})
+    for (auto key : {L"notesmoothing", L"diagnostics", L"faststartup", L"fastlogin", L"keyboardnavigation",
+                     L"experimentalguitar2p", L"autoplay"})
         boolean(L"display." + std::wstring(key));
-    boolean(L"display.keyboardnavigation");
-    boolean(L"display.fastlogin");
-    boolean(L"display.faststartup");
     if (on(L"display.keyboardnavigation")) {
         std::vector<std::pair<std::wstring, gd::navigation::Binding>> assigned;
         for (auto spec : gd::navigation::bindings) {

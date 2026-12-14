@@ -7,7 +7,7 @@ function element(tag,text) {
 
 export function renderStatus({dirty, ready, busy, file, noticeKey, conversion, detail}, t) {
   for(const id of ["save","reload","open"])$(id).disabled=!ready||busy;
-  $("fields").inert = $("portrait").inert = busy;
+  $("studio-tabs").inert = $("fields").inert = $("portrait").inert = busy;
   if($("file").title!==file){
     const split=file.lastIndexOf("\\")+1;
     $("file").replaceChildren(element("span",file.slice(0,split)),element("strong",file.slice(split)));

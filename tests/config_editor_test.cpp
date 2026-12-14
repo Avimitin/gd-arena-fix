@@ -316,6 +316,8 @@ int main(int argc, char** argv) {
                   "keyboard defaults");
             check(!keys.on(L"display.fastlogin"), "fast login defaults off");
             check(!keys.on(L"display.faststartup"), "fast startup defaults off");
+            check(!keys.on(L"display.autoplay") && !keys.on(L"display.experimentalguitar2p"),
+                  "autoplay and two-player Guitar default off");
             keys.set(L"display.faststartup", L"1");
             check(!keys.on(L"display.fastlogin"), "startup and login are independent");
             keys.set(L"display.fastlogin", L"1");
@@ -330,9 +332,16 @@ int main(int argc, char** argv) {
             keys.set(L"display.keyvolume", L"F8");
             keys.set(L"display.keyrestart", L"Off");
             check(!errors(keys), "custom binding and disabled shortcut");
+            for (auto id : {L"display.autoplay", L"display.experimentalguitar2p"}) {
+                keys.set(id, L"2");
+                check(errors(keys), "patch switches accept only 0 and 1");
+                keys.set(id, L"1");
+            }
             keys.save();
             auto saved = Model::open(keys_path);
             check(saved.on(L"display.faststartup"), "fast startup roundtrip");
+            check(saved.on(L"display.autoplay") && saved.on(L"display.experimentalguitar2p"),
+                  "autoplay and two-player Guitar roundtrip");
             check(saved.on(L"display.fastlogin") && saved.on(L"display.keyboardnavigation") &&
                       saved.get(L"display.keyvolume") == L"F8" && saved.get(L"display.keyrestart") == L"Off",
                   "keyboard roundtrip");

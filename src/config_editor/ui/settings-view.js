@@ -8,6 +8,22 @@ function element(tag,text) {
 function option(value,text) {return new Option(text,value);}
 const rates = [60,90,120,144,160,240,360].map(n=>[String(n),n+" Hz"]);
 const sizes = ["1280×720","1920×1080","2560×1440","3840×2160"];
+export const studioTabs=["general","patches","keyboard","characters"];
+const patchGroups=[
+  ["startup",["fastStartup","fastLogin"]],
+  ["controls",["keyboardNavigation","experimentalGuitar2P"]],
+  ["testPlay",["autoPlay"]]
+];
+const patchField=name=>"display."+name.toLowerCase();
+export function fieldPanel(id) {
+  const [section,key]=id.split(".");
+  if(section==="output")return key;
+  if(section==="characters")return "characters";
+  if(section!=="display")return "general";
+  if(patchGroups.some(([,names])=>names.some(name=>patchField(name)===id)))return "patches";
+  if(key.startsWith("key")||key==="premiumexit")return "keyboard";
+  return ["width","height","refresh","animationtiming","notesmoothing"].includes(key)?"main":"general";
+}
 
 export function outputRates(devices,draft,prefix) {
   const id=draft[prefix+"monitor"].toLowerCase();
@@ -226,16 +242,6 @@ export function renderSettings({selected, instrument, bindings, draft, devices, 
     help.className="output-owner";
     basic.append(help);
     select(basic,"outputs.missingmonitor","missing",choices(["disable","off"],["primary","primary"]));
-    const speed=section(parent,"startup");
-    speed.className="startup-options";
-    for(const name of ["fastStartup","fastLogin","experimentalGuitar2P"]){
-      const input=toggle(speed,"display."+name.toLowerCase(),name);
-      input.parentElement.title=t(name+"Help");
-      const help=element("p",t(name+"Help"));
-      help.id=name+"-help";
-      input.setAttribute("aria-describedby",help.id);
-      speed.append(help);
-    }
     backgroundPanel(parent);
     displayTools(section(parent,"displays"));
     profilePanel(parent);
@@ -245,6 +251,19 @@ export function renderSettings({selected, instrument, bindings, draft, devices, 
     for(const key of ["diagnose","restore"]) action(buttons,key,actions[key]);
     if(overrides)parent.append(element("p",t("env")+" · "+overrides));
     if(conversion)parent.append(element("p",t("conversion")));
+  }
+  function patchPanel(parent){
+    for(const [group,names] of patchGroups){
+      const box=section(parent,group);
+      for(const name of names){
+        const input=toggle(box,patchField(name),name);
+        const help=element("p",t(name+"Help"));
+        help.id=name+"-help";
+        input.setAttribute("aria-describedby",help.id);
+        box.append(help);
+      }
+    }
+    parent.append(element("p",t("patchRestart")));
   }
   function characterPanel(parent){
     parent.append(element("h2",t("models")),element("p",t("modelHelp")));
@@ -272,7 +291,10 @@ export function renderSettings({selected, instrument, bindings, draft, devices, 
   }
   function keyboardPanel(parent){
     const field=key=>"display."+key;
-    toggle(parent,"display.keyboardnavigation","navigation");
+    const navigation=element("button",t(draft["display.keyboardnavigation"]==="1"?"navigationOn":"navigationOff"));
+    navigation.id="navigation-settings";
+    navigation.onclick=()=>actions.openPatch("keyboardNavigation");
+    parent.append(navigation);
     const help=element("p",t("captureHelp"));
     const feedback=element("p");
     feedback.id="binding-feedback";
@@ -353,12 +375,12 @@ export function renderSettings({selected, instrument, bindings, draft, devices, 
   }
   const fields=$("fields"), expanded=[...fields.querySelectorAll("details[open]")].map(n=>n.dataset.group);
   fields.replaceChildren();
-  const tabs=["general","keyboard","characters"],general=tabs.includes(selected);
+  const general=studioTabs.includes(selected);
   $("studio-tabs").hidden=!general;
   $("route-head").hidden=general;
   $("sheet").setAttribute("aria-labelledby",general?"tab-"+selected:"panel-title");
   fields.dataset.pane=selected;
-  for(const role of tabs){
+  for(const role of studioTabs){
     const button=$("tab-"+role);
     button.textContent=t(role);
     button.setAttribute("aria-pressed",String(role===selected));
@@ -366,6 +388,9 @@ export function renderSettings({selected, instrument, bindings, draft, devices, 
   document.body.classList.toggle("editing",!general);
   $("sheet").querySelector("h1").textContent=t(selected);
   if(selected==="characters")characterPanel(fields);
-  else if(selected==="keyboard")keyboardPanel(fields);else if(selected==="general")generalPanel(fields);else routePanel(fields);
+  else if(selected==="keyboard")keyboardPanel(fields);
+  else if(selected==="patches")patchPanel(fields);
+  else if(selected==="general")generalPanel(fields);
+  else routePanel(fields);
   for(const box of fields.querySelectorAll("details"))box.open=expanded.includes(box.dataset.group);
 }

@@ -6,7 +6,7 @@ Run **GuitarFreaks** or **DrumMania** on one monitor or route the cabinet screen
 
 Tested on GITADORA Delta `M32-007-2025122301` with spice2x on Windows x64.
 
-[Local two-player GuitarFreaks](docs/guitar-two-player.md) is experimental and off by default. Build from source to try it. The downloads below predate this feature.
+Source builds add a [Patches tab](docs/config-gui.md#patches) with optional autoplay for offline testing and [local two-player GuitarFreaks](docs/guitar-two-player.md). Both default to off. The downloads below predate these features.
 
 ## Download
 
@@ -20,7 +20,7 @@ Tested on GITADORA Delta `M32-007-2025122301` with spice2x on Windows x64.
 1. Download [the Windows x64 ZIP](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.21-beta.2/gd-arena-fix-0.1.21-beta.2-binary.zip) and extract it beside `spice64.exe` (usually in `contents`). Merge the `modules` folder. **Keep your existing `modules/gd-arena-fix.ini` when upgrading.**
 2. Open **`gd-arena.exe`** and choose your game. For a single display, leave only **Center monitor** enabled.
 3. Click **Center monitor** and match **Game refresh rate** to your display. The default is **4K at 120 Hz**. Try 1080p if the frame rate drops.
-4. For single-monitor login and PIN entry, turn on **Key Bindings → Enable keyboard navigation**. Click **Start Game** or **Save & Start**.
+4. For single-monitor login and PIN entry, turn on **Enable keyboard navigation** under **Key Bindings** in beta.2 or **Patches** in a current source build. Click **Start Game** or **Save & Start**.
 
 Settings save automatically and take effect on the next launch. If your batch file uses extra flags, add them under [Launch Options](docs/config-gui.md#start-game). Keep passwords in SpiceCfg.
 

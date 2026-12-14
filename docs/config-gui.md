@@ -118,10 +118,10 @@ Shell variables, redirection and command chaining are not expanded. The
 launcher rejects duplicate XML, layout, priority and GD Arena Fix hook
 options. Spice handles other options.
 
-### Fast startup and Fast login
+### Patches
 
-In **Settings**, choose either or both options, save and restart the game.
-Both default to off and work independently of keyboard navigation.
+Open **Patches** beside **Settings**. All five switches default to off.
+Changes apply on the next game launch. Existing INI keys stay under `[display]`.
 
 - **Fast startup** processes ready resources together and prepares the
   font cache in `%LOCALAPPDATA%\gd-arena-fix\glyphs-v1.bin` during device
@@ -136,11 +136,26 @@ Both default to off and work independently of keyboard navigation.
   Card reading, PIN entry, agreements, plan confirmation, service replies
   and error messages still run. Turn it off to read the card information
   or player board during login. Restart the game to apply the change.
+- **Enable keyboard navigation** adds single-screen keyboard and instrument controls.
+  Customize the shortcuts under **Key Bindings**.
+- **Two-player GuitarFreaks** lets P2 join by tapping P2 Start at the title before starting or reading the first card. See [two-player setup](guitar-two-player.md).
+- **Autoplay** plays all active charts in GuitarFreaks and DrumMania. The launch
+  button shows **Start Autoplay** while this option is enabled. Use guests or
+  disposable cards on a local server for offline tests. The game can still save
+  results. Turn autoplay off and restart before playing with a regular profile.
+
+The INI switch for built-in autoplay is `AutoPlay=1`. If Spice2x already applies
+the matching M32 AUTOPLAY patch at startup, leave this switch off. Arena Fix
+detects that patch and handles Wailing timing above 60 Hz. Disable the external
+patch in Spice2x to return to manual play. The launcher displays the INI setting.
+Check `gd-arena-fix.log` for the active autoplay source.
+
+Autoplay was backported from [Skyline's original commit](https://github.com/JamesLewisLiu/gd-arena-fix/commit/2187a8ad7b05e908927e65457f1cded326f351db).
 
 ### Key bindings
 
-Open **Key bindings** next to **Settings**. Enable keyboard navigation,
-select a key button and press one key or hold two keys together. Release
+Open **Key Bindings**. The navigation status button takes you to the switch in **Patches**.
+Select a key button and press one key or hold two keys together. Release
 to record. Esc cancels, × clears an action, and **Restore default keys**
 resets all 10 assignments. The tab uses the same Save and reload controls
 as the output settings. Save and restart the game to apply changes.

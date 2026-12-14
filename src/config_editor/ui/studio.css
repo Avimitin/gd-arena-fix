@@ -74,6 +74,7 @@ select:disabled {background-image:none}
 .segments button:first-child {border-radius:4px 0 0 4px}
 .segments button:last-child {border-radius:0 4px 4px 0}
 .segments button+button {margin-inline-start:-1px}
+#studio-tabs button {flex:1 0 auto;padding-inline:5px}
 .segments [aria-pressed=true] {z-index:1}
 button svg {width:17px;height:17px;display:block}
 ::-webkit-scrollbar {width:10px;height:10px}
@@ -100,6 +101,7 @@ button svg {width:17px;height:17px;display:block}
 .toolbar :focus-visible {outline-offset:-2px}
 .toolbar button:disabled {opacity:.45;filter:grayscale(1)}
 #start-game {min-width:94px}
+#start-game.autoplay svg path:first-of-type {fill:#ffb339;stroke:#a46306}
 #launch-options {min-width:110px}
 #history {display:flex;margin-inline-start:auto}
 #history button {min-width:58px}
@@ -208,9 +210,11 @@ main {
 .grid label:not(.check) {
   display:grid;grid-template-columns:42% minmax(0,1fr);gap:8px;align-items:center;text-align:end;
 }
-#fields .grid p,#fields .startup-options p {margin:-4px 0 3px 20px}
-#fields .startup-options p {margin-top:0}
-.startup-options p+label {margin-top:6px}
+#fields .grid p {margin:-4px 0 3px 20px}
+#fields[data-pane=patches] section p {margin:2px 0 0 20px}
+#fields[data-pane=patches] p+label {margin-top:10px}
+#fields[data-pane=patches] > p {margin:16px 0 0}
+#navigation-settings {margin-bottom:4px}
 .actions {margin-top:8px;flex-wrap:wrap}
 .actions button {padding-inline:8px;flex:auto}
 .monitors {list-style:none;padding:0;background:white;border:1px solid #bababa;max-height:96px;overflow:auto}
@@ -304,15 +308,10 @@ dialog footer button {min-width:74px}
   #fields h2 {margin-bottom:6px}
   #fields .grid {gap:5px}
   #fields .grid p {margin-top:-2px}
-  .startup-options {display:grid;grid-template-columns:1fr 1fr;column-gap:8px}
-  .startup-options h2 {grid-column:1/-1}
-  .startup-options p {grid-row:3}
-  .startup-options p+label {margin-top:0}
 }
 @media (max-height:760px) {
   :root {--gap:9px}
   #backgrounds {gap:6px}
-  #fields .startup-options p {display:none}
   #fields h2 {margin-bottom:4px}
 }
 @media (max-width:900px) {

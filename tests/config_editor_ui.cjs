@@ -332,8 +332,12 @@ async function test() {
                         if(item.scrollWidth>item.clientWidth+1 || item.scrollHeight>item.clientHeight+1)
                             issues.push({locale,layout:"clipped toolbar command",id:item.id});
                     }
-                    for (const role of ["general","characters","keyboard","main","left","right","touch"]) {
+                    for (const role of ["general","patches","characters","keyboard","main","left","right","touch"]) {
                         (document.getElementById("pick-"+role)||document.getElementById("tab-"+role)).click();
+                        for(const tab of sheet.querySelectorAll("#studio-tabs button")){
+                            if(tab.offsetWidth && tab.scrollWidth>tab.clientWidth+1)
+                                issues.push({locale,role,clipped:tab.id});
+                        }
                         const controls=[...sheet.querySelectorAll("#fields .grid > label")];
                         if(controls.some((control,i)=>i && control.offsetTop < controls[i-1].offsetTop+controls[i-1].offsetHeight-1))
                             issues.push({locale,role,layout:"overlapping setting rows"});
@@ -396,6 +400,13 @@ async function test() {
             await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
             console.log("PASS: AV1 hint, autosave, language, quiet H.264 and HEVC, reset");
         }
+        assert.equal(await field("display.faststartup").count(),0);
+        await page.locator("#tab-general").focus();
+        await page.keyboard.press("ArrowRight");
+        assert.equal(await page.locator("#tab-patches").getAttribute("aria-pressed"),"true");
+        assert.equal(await page.locator("#fields input[type=checkbox]").count(),5);
+        assert(!await field("display.autoplay").isChecked());
+        assert(!await field("display.keyboardnavigation").isChecked());
         fs.appendFileSync(ini,"\n; external edit\n");
         const external=readIni();
         await field("display.faststartup").check();
@@ -411,6 +422,13 @@ async function test() {
         await field("display.fastlogin").check();
         assert(!await field("display.experimentalguitar2p").isChecked());
         await field("display.experimentalguitar2p").check();
+        await field("display.autoplay").check();
+        assert.match(await start.innerText(),/自动演奏/);
+        await page.locator("#undo").click();
+        assert(!await field("display.autoplay").isChecked());
+        await page.locator("#redo").click();
+        assert(await field("display.autoplay").isChecked());
+        await page.locator("#tab-general").click();
         const background=path.join(root,"src/config_editor/ui/textures/result.png");
         const charts=["Basic","Advanced","Extreme","Master","RookieBasic","RookieAdvanced"];
         const selector=page.locator("#background-difficulty");
@@ -498,9 +516,13 @@ async function test() {
         assert.equal(await page.locator(".binding-row").count(),10);
         assert.deepEqual(await page.locator("#fields h2 ~ .binding-row label").evaluateAll(labels=>labels.map(l=>l.htmlFor)),
             ["display.premiumexit","display.keyrestart","display.keyendsong"]);
+        assert.equal(await field("display.keyboardnavigation").count(),0);
+        await page.locator("#navigation-settings").click();
+        assert(await field("display.keyboardnavigation").evaluate(e=>e===document.activeElement));
         await field("display.keyboardnavigation").check();
+        await page.locator("#tab-keyboard").click();
         await page.locator(".binding-row").first().locator("button").last().click();
-        await page.locator("#fields > button").click();
+        await page.locator("#restoreKeys").click();
         assert.equal(await field("display.keyleft").textContent(),"Left");
         const settings=field("display.keyvolume");
         assert.equal(await settings.textContent(),"V");
@@ -553,6 +575,7 @@ async function test() {
         assert.match(result,/KeyVolume=F8/);
         assert.match(result,/FastLogin=1/);
         assert.match(result,/ExperimentalGuitar2P=1/);
+        assert.match(result,/AutoPlay=1/);
         assert.match(result,/FastStartup=1/);
         for(const key of ["SongSelect","Gameplay","ScoreResult",...charts.map(k=>"Gameplay"+k)])
             assert(result.includes(key+"="+background));
@@ -567,7 +590,15 @@ async function test() {
         assert.match(result,/untouched=42/);
         assert(!fs.readdirSync(dir).some(name=>name.includes(".bak-")));
         await page.getByText("重新載入檔案",{exact:true}).click();
+        await page.waitForFunction(()=>!document.getElementById("reload").disabled);
         await page.locator("#language").selectOption("en");
+        await page.locator("#tab-patches").click();
+        assert(await field("display.autoplay").isChecked());
+        assert.equal(await start.innerText(),"Start Autoplay");
+        if(process.env.GD_PATCHES_SCREENSHOT)
+            await page.locator("#sheet").screenshot({path:process.env.GD_PATCHES_SCREENSHOT});
+        await field("display.autoplay").uncheck();
+        assert.equal(await start.innerText(),"Save & Start");
         assert(await field("display.faststartup").isChecked());
         await field("display.faststartup").uncheck();
         assert(await field("display.fastlogin").isChecked());
@@ -575,6 +606,7 @@ async function test() {
         await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
         assert.match(readIni(),/\[outputs\]\s+Enabled=1\s+CustomRouting=1/);
         assert.match(readIni(),/FastStartup=0/);
+        assert.match(readIni(),/AutoPlay=0/);
         await field("display.faststartup").check();
         await page.locator("#save").click();
         await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
@@ -584,7 +616,7 @@ async function test() {
         await page.keyboard.press("Escape");
         await page.locator("#save").click();
         await page.waitForFunction(()=>document.getElementById("notice").textContent.includes("separate monitor"));
-        assert.equal(readIni(),result);
+        assert.equal(readIni(),result.replace(/^AutoPlay=1$/m,"AutoPlay=0"));
         // The stand-in records argv and exits immediately. Never run a real game.
         await page.locator("#close").click();
         await page.locator("#pick-left").click();

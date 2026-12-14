@@ -1,7 +1,7 @@
 import {mountCabinet} from "./cabinet.js";
 import {characterPreview} from "./character-preview.js";
 import {initialLanguage,translate} from "./i18n.js";
-import {renderSettings} from "./settings-view.js";
+import {renderSettings, studioTabs, fieldPanel} from "./settings-view.js";
 import {createCabinetLabels, renderCabinet, renderHeading, renderStatus} from "./studio-view.js";
 import {diagnosticsPanel} from "./diagnostics.js";
 
@@ -57,7 +57,11 @@ function status(){
   renderStatus({dirty, ready, busy, file, noticeKey, conversion, detail}, t);
   $("undo").disabled=busy||!past.length;
   $("redo").disabled=busy||!future.length;
-  const launchLabel=t(running?"gameRunning":dirty||conversion?"saveStart":"startGame");
+  const autoplay=draft["display.autoplay"]==="1";
+  const launchLabel=t(running?"gameRunning":dirty||conversion?
+    (autoplay?"saveAutoplay":"saveStart"):(autoplay?"startAutoplay":"startGame"));
+  $("start-game").classList.toggle("autoplay",autoplay);
+  $("start-game").title=autoplay?t("autoPlayHelp"):"";
   const caption=$("start-game").querySelector("span");
   if(caption.textContent!==launchLabel)caption.textContent=$("launch-confirm").textContent=launchLabel;
   $("start-game").disabled=!ready||busy||running;
@@ -129,6 +133,10 @@ function showProfile(data){
 const settingsActions = {
   showProfile: () => send("profileFolder"),
   edit, editGroup,
+  openPatch(name){
+    openPanel("patches");
+    $("display."+name.toLowerCase())?.focus();
+  },
   selectCharacter:portrait.select,
   chooseCharacter: id => send("chooseCharacter\n"+id),
   chooseBackground: id => send("chooseBackground\n"+id),
@@ -220,6 +228,7 @@ function showLaunch(data){
   $("launch-title").textContent=t("launchOptions");
   $("launch-mode").textContent=$("instrument").selectedOptions[0].text+" · "+(data.routed===undefined?"…":t(data.routed?"launchRouted":"launchSingle"));
   $("launch-help").textContent=t(data.routed===undefined?"automaticLayout":data.routed?"launchRoutes":"launchOverlay");
+  if(draft["display.autoplay"]==="1")$("launch-help").textContent+=" "+t("autoPlayHelp");
   $("command-label").textContent=t("launchBase")+":";
   $("launch-command").textContent=data.command;
   $("extra-label").textContent=t("launchExtra")+":";
@@ -281,7 +290,7 @@ bridge.addEventListener("message",({data})=>{
   else if(data.type==="invalid"){
     if(data.reason){noticeKey=data.reason;status();return;}
     const parts=data.field.split(".");
-    if(!automatic)openPanel(parts[0]==="characters"?"characters":parts[0]==="display" && (parts[1].startsWith("key") || parts[1]==="premiumexit")?"keyboard":parts[0]==="output"?parts[1]:["width","height","refresh","animationtiming","notesmoothing"].includes(parts[1])?"main":"general");
+    if(!automatic)openPanel(fieldPanel(data.field));
     const control=$(data.field);
     const level=control?.closest("[data-level]")?.dataset.level;
     if(level&&!automatic){
@@ -296,7 +305,7 @@ bridge.addEventListener("message",({data})=>{
 });
 const updateLeaders = createCabinetLabels(roles, openPanel);
 function drawLeaders() { updateLeaders(cabinet, roles.includes(selected)?selected:"general"); }
-for(const role of ["general","keyboard","characters"])$("tab-"+role).onclick=()=>openPanel(role);
+for(const role of studioTabs)$("tab-"+role).onclick=()=>openPanel(role);
 $("close").onclick=closePanel;
 for(const [id,direction] of [["previous-output",-1],["next-output",1]]){
   $(id).onclick=()=>{

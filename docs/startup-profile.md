@@ -2,7 +2,7 @@
 
 ## Using Fast startup
 
-In Display Studio select **Settings → Fast startup**, save and restart.
+In Display Studio select **Patches → Fast startup**, save and restart.
 The INI equivalent is `FastStartup=1` under `[display]`. The packaged
 default is off. Fast login is independent. Turning Fast startup off restores
 ordinary loading and leaves the cache unused on disk.

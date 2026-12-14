@@ -5,7 +5,7 @@ Arena Fix has an experimental two-player mode for Delta `M32-007-2025122301`. Ke
 ## Setup
 
 1. In SpiceCfg bind both guitars separately, including **Guitar P2 Start**, the five frets, both picks and the wail controls. Use a Spice2x build with SDK v0 button support. Assign P2 Start its own button.
-2. In Arena Fix turn on **Settings → Startup → Two-player GuitarFreaks**. For a single monitor, also turn on **Key bindings → Enable keyboard navigation**. Restart the game. The INI equivalents are `ExperimentalGuitar2P=1` and `KeyboardNavigation=1` under `[display]`. For one launch use `GDMOD_ExperimentalGuitar2P=1`.
+2. In Arena Fix open **Patches** and turn on **Two-player GuitarFreaks**. For a single monitor, also turn on **Enable keyboard navigation** in the same tab. Restart the game. The INI equivalents are `ExperimentalGuitar2P=1` and `KeyboardNavigation=1` under `[display]`. For one launch use `GDMOD_ExperimentalGuitar2P=1`.
 3. At the title screen press and release **P2 Start** just before starting the game. The request expires after five seconds and applies to one entry. On newer Spice2x builds a notification confirms it. For solo play start as usual without pressing P2 Start.
 
 Turn off the switch and restart to remove the two-player hooks. This build leaves the original game image and Spice2x unchanged.

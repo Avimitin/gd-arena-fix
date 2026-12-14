@@ -6,7 +6,7 @@
 
 已在 Windows x64 上使用 spice2x 和 GITADORA Delta `M32-007-2025122301` 测试。
 
-[本地双人 GuitarFreaks](docs/guitar-two-player.md) 是实验性功能，默认关闭。如需体验，请从源码编译。以下发布包尚未包含此功能。
+源码版新增[补丁选项卡](docs/config-gui.md#patches)，提供离线测试用的自动演奏和[本地双人 GuitarFreaks](docs/guitar-two-player.md)。这两项默认关闭，以下发布包尚未包含这些功能。
 
 ## 下载
 
@@ -20,7 +20,7 @@
 1. 下载 [Windows x64 压缩包](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.21-beta.2/gd-arena-fix-0.1.21-beta.2-binary.zip)，解压到 `spice64.exe` 所在目录（通常是 `contents`），合并 `modules` 文件夹。**升级时请保留原有的 `modules/gd-arena-fix.ini`。**
 2. 打开 **`gd-arena.exe`**，选择游戏。单屏使用时只需启用 **中央显示器**。
 3. 点击 **中央显示器**，将 **游戏刷新率** 设为与显示器一致。默认渲染设置为 **4K、120 Hz**。如果掉帧，可先将渲染分辨率降到 1080p。
-4. 如需在单屏上登录和输入密码，请在 **按键绑定** 中勾选 **启用键盘导航**。点击 **启动游戏** 或 **保存并启动**。
+4. 如需在单屏上登录和输入密码，请勾选 **启用键盘导航**。beta.2 版在 **按键绑定** 中设置，当前源码版在 **补丁** 中设置。点击 **启动游戏** 或 **保存并启动**。
 
 设置会自动保存，重启游戏后生效。原有启动脚本中的额外参数需手动填入[启动选项](docs/config-gui.md#start-game)。密码请留在 SpiceCfg 中。
 

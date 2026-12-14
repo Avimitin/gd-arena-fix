@@ -1,6 +1,6 @@
 # Single-monitor keyboard and instrument controls
 
-Open **Key bindings** in Display Studio, check **Enable keyboard navigation**,
+Open **Patches** in Display Studio, check **Enable keyboard navigation**,
 save and restart the game. The INI equivalent is `KeyboardNavigation=1`
 under `[display]`. Studio loads the plugin automatically.
 For a single Spice-managed window use `-gdalayout 1`, set `CustomRouting=0`

@@ -269,8 +269,16 @@ dependencies. Supply your own supported `gdxg.dll`:
 The trailing arguments are `DisableLive2D` (`0`/`1`), Refresh in Hz
 (e.g. `60`/`120`/`144`/`240`),
 `AnimationTiming` (`0`/`1`/`2`, default `2`), `DisableSideCompositing` (`0`/`1`),
-and `NoteSmoothing` (`0`/`1`). The last two default to `0` in this test command.
+and `NoteSmoothing` (`0`/`1`). Side compositing suppression and note smoothing default to `0` in this test command.
 For note smoothing, use `--verify-image 'C:\path\to\gdxg.dll' 1 120 2 0 1`.
+
+Two optional arguments follow note smoothing. The first selects GuitarFreaks
+two-player hooks (`0` off, `1` on, default `1` for verification only). The second
+selects the autoplay test case (`0` manual, `1` built-in, `2` simulated external
+patch, default `0`). For example, `--verify-image 'C:\path\to\gdxg.dll' 0 120 2 0 1 1 1`
+checks two-player hooks alongside built-in autoplay at 120 Hz. Repeat at 60 Hz
+to cover the native Wailing queue. Both INI switches default to off.
+
 Run all four combinations after changes to the character patches. The test
 checks instruction guards, MinHook relocation, the selected timing patches,
 unchanged shared constants and game-file hash, and retained character IDs.
