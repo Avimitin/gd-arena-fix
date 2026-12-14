@@ -14,19 +14,13 @@ struct Detector {
     Scene sample(bool attract, bool selection, int stage, int play, unsigned play_frame, unsigned result_state,
                  bool panel, double now) {
         const bool playing = initialized && play_frame != frame && play_frame > 0;
-        initialized = true;
-        frame = play_frame;
-        if (attract || selection || play != 5) {
-            active = Scene::None;
-            return !attract && selection && stage == 7 ? Scene::Songs : Scene::None;
-        }
-        // Native counters can remain set after a level and hold for several presents at high refresh.
-        if (playing) {
-            // Result state 1 runs throughout the song. Only the transition
-            // to state 2 starts the score sequence.
-            active = result_state >= 2 ? Scene::Result : panel ? Scene::Gameplay : Scene::None;
-            until = now + .1;
-        }
+        initialized = true, frame = play_frame;
+        if (attract || selection || play != 5)
+            return active = Scene::None, (!attract && selection && stage == 7) ? Scene::Songs : Scene::None;
+        (void)(playing && (active = result_state >= 2 ? Scene::Result
+                                    : panel           ? Scene::Gameplay
+                                                      : Scene::None,
+                           until = now + .1, 1));
         return now < until ? active : Scene::None;
     }
 };
@@ -34,10 +28,10 @@ struct Frame {
     unsigned width = 0, height = 0;
     std::vector<uint8_t> pixels;
 };
-// Only the render thread owns these resources. Only still images use a CPU upload.
 class FrameUpload {
     using Texture = Microsoft::WRL::ComPtr<IDirect3DTexture9>;
     Texture display;
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> level0;
     std::array<Texture, 3> staging;
     size_t next = 0;
     unsigned width = 0, height = 0;
@@ -47,11 +41,13 @@ class FrameUpload {
     IDirect3DTexture9* get() const {
         return display.Get();
     }
+    IDirect3DSurface9* surface() const {
+        return level0.Get();
+    }
 };
 namespace transfer {
 class Reader;
 }
-// A one-frame mailbox. The decoder never touches the game device.
 class Stream {
     struct State;
     std::shared_ptr<State> state;
@@ -64,20 +60,21 @@ class Stream {
     ~Stream();
     Stream(const Stream&) = delete;
     Stream& operator=(const Stream&) = delete;
-    // Only still images are delivered as CPU pixels.
     bool take(Frame& frame);
     HRESULT advance(IDirect3DDevice9* device);
     IDirect3DTexture9* get() const;
+    IDirect3DSurface9* surface() const;
     bool shared() const;
     bool failed() const;
 };
 void update();
 void record_gap(double seconds);
 void report_uploads();
-inline bool main_region(const RECT* rect) {
-    return rect && rect->left == 691 && rect->top == 0 && rect->right == 2611 && rect->bottom == 1080;
+inline bool main_region(const RECT* r) {
+    return r && r->left == 691 && r->top == 0 && r->right == 2611 && r->bottom == 1080;
 }
 IDirect3DTexture9* replacement(IDirect3DDevice9* device);
+IDirect3DSurface9* replacement_surface(IDirect3DDevice9* device);
 IDirect3DBaseTexture9* substitute(IDirect3DBaseTexture9* original);
 void reset();
 } // namespace gd::backgrounds

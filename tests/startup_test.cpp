@@ -1,5 +1,4 @@
 #include "../src/startup.h"
-#include "../src/startup_fonts.h"
 #include <cstdio>
 using namespace gd::startup;
 #define CHECK(x)                                                                                                       \

@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/song_timing.h"
+#include "../src/scene_timing.h"
 static void native_song_scene_test() {
     const auto& p = gd::target::get();
     const auto hooks = gd::song_inline_hooks();

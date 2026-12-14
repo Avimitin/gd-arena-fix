@@ -1,5 +1,4 @@
 ; Preserve every GPR, flags, all YMM registers and MXCSR at a native instruction.
-; A fixed frame pointer permits either native stack alignment and unwind.
 EXTERN gd_inline_dispatch:PROC
 PUBLIC gd_inline_shim
 .code
@@ -65,7 +64,12 @@ gd_inline_shim PROC FRAME
     vzeroupper
     lea rcx, [rbp+240h]
     call gd_inline_dispatch
+    stmxcsr [rbp+24h]
+    mov eax, [rbp+20h]
+    cmp eax, [rbp+24h]
+    je skip_mxcsr
     ldmxcsr [rbp+20h]
+skip_mxcsr:
     vmovdqu ymm0, ymmword ptr [rbp+040h]
     vmovdqu ymm1, ymmword ptr [rbp+060h]
     vmovdqu ymm2, ymmword ptr [rbp+080h]

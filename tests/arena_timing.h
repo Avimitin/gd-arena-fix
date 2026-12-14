@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/arena_timing.h"
+#include "../src/scene_timing.h"
 static unsigned arena_stop_calls;
 static uint64_t __fastcall arena_stop_stub() {
     ++arena_stop_calls;

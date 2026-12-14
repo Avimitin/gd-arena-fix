@@ -2,7 +2,7 @@
 #include "../src/inline_hook.h"
 #include "../src/note_clock.h"
 #include "../src/note_diagnostics.h"
-#include "../src/timers.h"
+#include "../src/scene_timing.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

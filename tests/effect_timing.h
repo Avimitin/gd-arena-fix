@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/effect_timing.h"
+#include "../src/scene_timing.h"
 static unsigned ending_inputs, ending_labels;
 static uint64_t __fastcall ending_input() {
     ++ending_inputs;

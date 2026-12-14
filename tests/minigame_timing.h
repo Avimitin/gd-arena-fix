@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/minigame_timing.h"
+#include "../src/scene_timing.h"
 static unsigned mini_inputs, mini_sounds;
 static uint64_t __fastcall mini_input_stub(unsigned) {
     ++mini_inputs;

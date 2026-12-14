@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/selection_diagnostics.h"
+#include "../src/note_diagnostics.h"
 
 static int64_t __fastcall selection_update_observer(int64_t a, uint64_t b, uint64_t c) {
     check(a == -123 && b == 456 && c == 789, "selection update preserves arguments");

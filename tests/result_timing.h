@@ -1,6 +1,6 @@
 #pragma once
 #include "../src/backgrounds.h"
-#include "../src/result_timing.h"
+#include "../src/scene_timing.h"
 static unsigned result_cues, result_inputs;
 static uint64_t __fastcall result_sound(unsigned, unsigned, unsigned) {
     ++result_cues;

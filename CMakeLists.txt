@@ -27,42 +27,11 @@ add_library(minhook STATIC
 target_compile_options(minhook PRIVATE /W3)
 
 add_library(gd-core OBJECT
-    src/autoplay.cpp
     src/platform.cpp
-    src/frame_profile.cpp
     src/graphics.cpp
-    src/backgrounds.cpp
-    src/characters.cpp
-    src/model_assets.cpp
-    src/pmx.cpp
-    src/navigation.cpp
-    src/startup.cpp
-    src/startup_fonts.cpp
-    src/overlay_pointer.cpp
     src/timing.cpp
-    src/routing_config.cpp
-    src/routing_bootstrap.cpp
-    src/routing_monitor.cpp
-    src/routing_input.cpp
-    src/routing_present.cpp
-    src/routing_exclusive.cpp
-    src/timers.cpp
+    src/routing.cpp
     src/scene_timing.cpp
-    src/result_timing.cpp
-    src/effect_timing.cpp
-    src/song_timing.cpp
-    src/service_timing.cpp
-    src/system_timing.cpp
-    src/tutorial_timing.cpp
-    src/drum_tutorial_timing.cpp
-    src/summary_timing.cpp
-    src/minigame_timing.cpp
-    src/arena_timing.cpp
-    src/options_timing.cpp
-    src/inline_hook.cpp
-    src/note_diagnostics.cpp
-    src/selection_diagnostics.cpp
-    src/animations.cpp
     src/animation_shim.asm
     src/inline_shim.asm
 )
@@ -87,11 +56,10 @@ add_custom_target(default-ini ALL
         "${CMAKE_SOURCE_DIR}/gd-arena-fix.ini" "${GD_OUTPUT_DIR}/modules/gd-arena-fix.ini"
     VERBATIM
 )
-add_library(config-editor-model STATIC src/config_editor/model.cpp src/config_editor/spice_launch.cpp
-    src/config_editor/game_launch.cpp src/config_editor/display_check.cpp)
+add_library(config-editor-model STATIC src/config_editor/model.cpp)
 target_compile_definitions(config-editor-model PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_compile_options(config-editor-model PRIVATE /W4 /EHsc /utf-8)
-target_link_libraries(config-editor-model PUBLIC user32 shell32 d3d9)
+target_link_libraries(config-editor-model PUBLIC user32 shell32 advapi32 d3d9)
 include(FetchContent)
 FetchContent_Declare(webview2
     URL https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg
@@ -117,10 +85,9 @@ add_custom_command(OUTPUT "${studio_dir}/studio.rc" "${studio_dir}/studio_assets
     DEPENDS "${purism_SOURCE_DIR}/LICENSE"
     DEPENDS tools/embed_editor.py ${studio_assets} "${webview2_SOURCE_DIR}/LICENSE.txt" "${webview2_SOURCE_DIR}/NOTICE.txt" "${nvapi_SOURCE_DIR}/License.txt"
     VERBATIM)
-add_executable(gd-arena-config WIN32 src/config_editor/editor.cpp src/config_editor/diagnose.cpp src/config_editor/editor.rc "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc")
+add_executable(gd-arena-config WIN32 src/config_editor/editor.cpp src/config_editor/editor.rc "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc")
 set_target_properties(gd-arena-config PROPERTIES OUTPUT_NAME gd-arena)
 target_compile_options(gd-arena-config PRIVATE /W4 /EHsc /utf-8)
-target_sources(gd-arena-config PRIVATE src/model_assets.cpp src/config_editor/character_preview.cpp)
 target_include_directories(gd-arena-config PRIVATE "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}/build/native/include")
 target_link_libraries(gd-arena-config PRIVATE config-editor-model comdlg32 shell32 shlwapi ole32 version advapi32
     PurismCore windowscodecs windowsapp crypt32 mfplat mfreadwrite mfuuid

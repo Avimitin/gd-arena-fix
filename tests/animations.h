@@ -1,7 +1,7 @@
 #pragma once
 #include "../src/animations.h"
 #include "../src/animation_clock.h"
-#include "../src/timers.h"
+#include "../src/scene_timing.h"
 #include "../src/scene_timing.h"
 #include <array>
 

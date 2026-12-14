@@ -1,6 +1,6 @@
 #pragma once
 #include "../src/note_diagnostics.h"
-#include "../src/timers.h"
+#include "../src/scene_timing.h"
 #include <array>
 #include <cmath>
 #include <cstddef>

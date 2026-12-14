@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/system_timing.h"
+#include "../src/scene_timing.h"
 static uint64_t __fastcall system_probe_stub() {
     return 0;
 }

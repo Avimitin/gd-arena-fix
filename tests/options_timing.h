@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/options_timing.h"
+#include "../src/scene_timing.h"
 static unsigned preview_open_calls;
 static uint64_t __fastcall preview_seek_stub(uintptr_t, const char* label) {
     if (!strcmp(label, "open"))

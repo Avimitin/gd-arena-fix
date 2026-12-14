@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/drum_tutorial_timing.h"
+#include "../src/scene_timing.h"
 static unsigned drum_polls;
 static uint64_t __fastcall drum_input_stub() {
     ++drum_polls;

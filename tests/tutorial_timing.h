@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/tutorial_timing.h"
+#include "../src/scene_timing.h"
 static std::array<unsigned, 64> tutorial_cues;
 static unsigned tutorial_sounds;
 static uint64_t __fastcall tutorial_narration_stub(unsigned cue) {

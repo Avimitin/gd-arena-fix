@@ -118,6 +118,15 @@ Shell variables, redirection and command chaining are not expanded. The
 launcher rejects duplicate XML, layout, priority and GD Arena Fix hook
 options. Spice handles other options.
 
+### Auto-start
+
+Under **Settings → Auto-start**, two independent switches support unattended boot:
+
+- **Start Display Studio with Windows** registers or removes the current `gd-arena.exe` path in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (the same per-user startup entry Windows Task Manager shows under Startup Apps). It is machine-local and is not saved in the INI.
+- **Automatically start game on launch** (`[launcher] AutoStartGame=1`) opens a 5-second countdown dialog when `gd-arena.exe` starts, then runs the same **Start Game** check and launch sequence for the selected cabinet. Click **Cancel** (or press **Esc**) to stay in the editor, or **Launch Now** to start immediately.
+
+Enable both options to start Display Studio and launch the game automatically after signing in to Windows.
+
 ### Patches
 
 Open **Patches** beside **Settings**. All switches default to off.

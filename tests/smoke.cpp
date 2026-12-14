@@ -5,7 +5,6 @@
 #include "../src/config.h"
 #include "../src/live2d.h"
 #include "../src/routing.h"
-#include "../src/routing_bootstrap.h"
 #include "../src/routing_present.h"
 #include <algorithm>
 #include <cstdio>

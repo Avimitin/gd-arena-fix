@@ -1,7 +1,5 @@
 #include "../src/config_editor/model.h"
-#include "../src/config_editor/game_launch.h"
-#include "../src/config_editor/display_check.h"
-#include "../src/config_editor/spice_launch.h"
+#include "../src/config_editor/auto_start.h"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -213,6 +211,57 @@ int main(int argc, char** argv) {
                       "hook.dll\n--layered-allowlist=Test\n-url\nhttps://example.invalid/?x=1&y=2\n",
                   "exact arguments and working directory");
             std::filesystem::remove(root / L"spice64.exe");
+        }
+        {
+            const std::wstring test_subkey = L"Software\\GITADORA Display Studio Test\\" +
+                                             std::to_wstring(GetCurrentProcessId()) + L"-" +
+                                             std::to_wstring(GetTickCount64());
+            struct RegistryCleanup {
+                std::wstring key;
+                ~RegistryCleanup() {
+                    RegDeleteTreeW(HKEY_CURRENT_USER, key.c_str());
+                    RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\GITADORA Display Studio Test");
+                }
+            } cleanup{test_subkey};
+            const auto exe_a = directory / L"folder a 模拟" / L"gd-arena.exe";
+            const auto exe_b = directory / L"folder b" / L"gd-arena.exe";
+            check(auto_start_command(exe_a) == L"\"" + exe_a.lexically_normal().wstring() + L"\"",
+                  "auto-start command quotes full executable path");
+            auto initial = query_auto_start(exe_a, test_subkey.c_str());
+            check(!initial.enabled && !initial.other_path && !initial.error, "absent auto-start key is off");
+            auto enabled_a = set_auto_start(exe_a, true, test_subkey.c_str());
+            check(enabled_a.enabled && !enabled_a.other_path && !enabled_a.error &&
+                      enabled_a.registered == auto_start_command(exe_a),
+                  "enabling auto-start writes quoted exe path");
+            auto seen_by_b = query_auto_start(exe_b, test_subkey.c_str());
+            check(!seen_by_b.enabled && seen_by_b.other_path && !seen_by_b.error,
+                  "another installation detects existing registration");
+            auto noop_disable_b = set_auto_start(exe_b, false, test_subkey.c_str());
+            check(!noop_disable_b.enabled && noop_disable_b.other_path && !noop_disable_b.error &&
+                      query_auto_start(exe_a, test_subkey.c_str()).enabled,
+                  "disabling from another installation does not remove the registered copy");
+            auto switched_b = set_auto_start(exe_b, true, test_subkey.c_str());
+            check(switched_b.enabled && !switched_b.other_path && !switched_b.error &&
+                      query_auto_start(exe_a, test_subkey.c_str()).other_path,
+                  "enabling switches registration to the current installation");
+            auto disabled_b = set_auto_start(exe_b, false, test_subkey.c_str());
+            check(!disabled_b.enabled && !disabled_b.other_path && !disabled_b.error,
+                  "disabling removes registration for the current installation");
+            auto invalid_path = query_auto_start(Path(L"relative\\gd-arena.exe"), test_subkey.c_str());
+            check(invalid_path.error && !invalid_path.enabled, "relative executable path rejected");
+            check(studio_executable().parent_path() == studio_root(), "studio executable resides in studio root");
+        }
+        {
+            auto auto_path = directory / L"autostart.ini";
+            auto m = Model::open(auto_path);
+            check(!m.on(L"launcher.autostartgame"), "auto-start game defaults off");
+            m.set(L"launcher.autostartgame", L"2");
+            check(errors(m), "auto-start game rejects non-boolean value");
+            m.set(L"launcher.autostartgame", L"1");
+            check(!errors(m), "auto-start game accepts 1");
+            m.save();
+            check(Model::open(auto_path).on(L"launcher.autostartgame"), "auto-start game roundtrip");
+            check(profile(auto_path, L"launcher", L"AutoStartGame") == L"1", "Win32 INI readback for AutoStartGame");
         }
         {
             auto path = directory / L"backgrounds.ini";

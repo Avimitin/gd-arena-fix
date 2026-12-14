@@ -13,6 +13,7 @@ inline DiagnosticHook bind_hook(const target::Site& site, void* replacement, voi
     return {site.address, site.signature.copy(), replacement, original};
 }
 std::vector<DiagnosticHook> note_diagnostic_hooks();
+std::vector<DiagnosticHook> selection_diagnostic_hooks();
 std::vector<InlineHook> note_inline_hooks();
 void set_gf_projection_callers_valid(bool valid);
 bool gf_projection_callers_valid();
