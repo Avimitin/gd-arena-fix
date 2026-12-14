@@ -6,6 +6,8 @@ Run **GuitarFreaks** or **DrumMania** on one monitor or route the cabinet screen
 
 Tested on GITADORA Delta `M32-007-2025122301` with spice2x on Windows x64.
 
+[Local two-player GuitarFreaks](docs/guitar-two-player.md) is experimental and off by default. Build from source to try it. The downloads below predate this feature.
+
 ## Download
 
 | Version | Features |

@@ -409,6 +409,8 @@ async function test() {
         await field("display.faststartup").check();
         assert(!await field("display.fastlogin").isChecked());
         await field("display.fastlogin").check();
+        assert(!await field("display.experimentalguitar2p").isChecked());
+        await field("display.experimentalguitar2p").check();
         const background=path.join(root,"src/config_editor/ui/textures/result.png");
         const charts=["Basic","Advanced","Extreme","Master","RookieBasic","RookieAdvanced"];
         const selector=page.locator("#background-difficulty");
@@ -550,6 +552,7 @@ async function test() {
         assert.match(result,/KeyboardNavigation=1/);
         assert.match(result,/KeyVolume=F8/);
         assert.match(result,/FastLogin=1/);
+        assert.match(result,/ExperimentalGuitar2P=1/);
         assert.match(result,/FastStartup=1/);
         for(const key of ["SongSelect","Gameplay","ScoreResult",...charts.map(k=>"Gameplay"+k)])
             assert(result.includes(key+"="+background));

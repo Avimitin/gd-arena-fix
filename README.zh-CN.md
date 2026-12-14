@@ -6,6 +6,8 @@
 
 已在 Windows x64 上使用 spice2x 和 GITADORA Delta `M32-007-2025122301` 测试。
 
+[本地双人 GuitarFreaks](docs/guitar-two-player.md) 是实验性功能，默认关闭。如需体验，请从源码编译。以下发布包尚未包含此功能。
+
 ## 下载
 
 | 版本 | 如何选择 |

@@ -30,6 +30,10 @@ Keyboard confirmation still requires a 1.25-second hold.
 
 ## GuitarFreaks
 
+For [two local players](guitar-two-player.md), use P2's guitar for the second
+sign-in. On the shared style and lane prompts, P2 Red and Green move the
+highlight and P2 Start confirms. Each guitar can open its own song settings.
+
 With keyboard navigation enabled, GuitarFreaks P1 also controls login.
 Red moves up and Green moves down. Pick Up moves left and Pick Down
 moves right, including on the shuffled PIN pad. Tap Purple (Guitar P1 P)

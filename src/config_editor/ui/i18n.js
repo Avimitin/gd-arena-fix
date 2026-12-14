@@ -97,6 +97,8 @@ const entries = {
   clearKey:["Clear","清除","清除"],
   restoreKeys:["Restore Default Keys","恢复默认按键","還原預設按鍵"],
   keyleft:["Left","左","左"], keyright:["Right","右","右"],keyup:["Up","上","上"],keydown:["Down","下","下"],
+  experimentalGuitar2P:["Two-player GuitarFreaks","双人 GuitarFreaks","雙人 GuitarFreaks"],
+  experimentalGuitar2PHelp:["Bind Guitar P2 in Spice2x. For single-screen prompts, enable keyboard navigation. At the title, tap P2 Start just before starting or reading the first card. Use the same reader for both cards. Two guests use two credits. For solo play, skip P2 Start.","在 Spice2x 中配置 Guitar P2。单屏游玩请启用键盘导航。双人游玩时，在标题画面先按 P2 Start，随即按开始或刷第一张卡。两张卡依次使用同一读卡器。双人游客消耗两个游戏点。单人游玩时直接开始。","在 Spice2x 中設定 Guitar P2。單螢幕遊玩請啟用鍵盤導覽。雙人遊玩時，在標題畫面先按 P2 Start，隨即按開始或刷第一張卡。兩張卡依序使用同一讀卡機。雙人訪客消耗兩個遊戲點。單人遊玩時直接開始。"],
   fastLogin:["Fast login","快速登录","快速登入"],
   fastLoginHelp:["Skip card and player info, payment notices and login delays. You still confirm the plan.","跳过卡片和玩家信息、支付提示及登录动画等待。仍需手动确认方案。","跳過卡片和玩家資訊、付款提示及登入動畫等待。仍需手動確認方案。"],
   fastStartup:["Fast startup","快速启动","快速啟動"],

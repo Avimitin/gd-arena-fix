@@ -228,7 +228,7 @@ export function renderSettings({selected, instrument, bindings, draft, devices, 
     select(basic,"outputs.missingmonitor","missing",choices(["disable","off"],["primary","primary"]));
     const speed=section(parent,"startup");
     speed.className="startup-options";
-    for(const name of ["fastStartup","fastLogin"]){
+    for(const name of ["fastStartup","fastLogin","experimentalGuitar2P"]){
       const input=toggle(speed,"display."+name.toLowerCase(),name);
       input.parentElement.title=t(name+"Help");
       const help=element("p",t(name+"Help"));

@@ -1463,7 +1463,7 @@ static int verify_routed_image(const wchar_t* path, const wchar_t* mode) {
     return 0;
 }
 static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, unsigned animations,
-                        bool disable_side_compositing, bool note_smoothing) {
+                        bool disable_side_compositing, bool note_smoothing, bool guitar_two_player) {
     const auto image_hash = gd::sha256_file(path);
     check(gd::target::select(image_hash), "supported game file selects one central address profile");
     std::ifstream file(path, std::ios::binary);
@@ -1497,6 +1497,9 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
     gd::config.animation_timing = animations;
     gd::config.note_smoothing = note_smoothing;
     gd::config.guitar_two_player = true;
+    std::vector<gd::InlineHook> guitar_hooks;
+    gd::guitar::configure(guitar_hooks);
+    gd::config.guitar_two_player = guitar_two_player;
     const auto& entry = gd::target::get().entry_single_store;
     const auto* store = static_cast<const uint8_t*>(gd::at(entry.address));
     int32_t displacement;
@@ -1580,10 +1583,11 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
             patch_sites.push_back(patch->address);
         for (const auto& hook : gd::scene_inline_hooks())
             patch_sites.push_back(hook.site->address);
-        patch_sites.push_back(entry.address);
-        patch_sites.push_back(gd::target::get().guitar_layout_init.address);
-        patch_sites.push_back(gd::target::get().guitar_lane_back.address);
-        patch_sites.push_back(gd::target::get().guitar_lane_front.address);
+        if (guitar_two_player) {
+            patch_sites.push_back(gd::target::get().guitar_song_menu.address);
+            for (const auto& hook : guitar_hooks)
+                patch_sites.push_back(hook.site->address);
+        }
         const auto dm_note_hooks = gd::note_inline_hooks();
         check(dm_note_hooks.size() == 5, "Diagnostics includes all DM note clock sites in timing transactions");
         for (const auto& hook : dm_note_hooks)
@@ -1634,8 +1638,17 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
     verify_entry_count(false);
     verify_guitar_lanes(false);
     gd::install_timing_and_present();
-    verify_entry_count(true);
-    verify_guitar_lanes(true);
+    const auto verify_guitar_site = [&](const gd::target::Site& site) {
+        const bool unchanged = memcmp(gd::at(site.address), site.signature.storage.data(), site.signature.length) == 0;
+        check(unchanged != guitar_two_player, "Guitar 2P switch controls each hook site");
+    };
+    verify_guitar_site(gd::target::get().guitar_song_menu);
+    for (const auto& hook : guitar_hooks)
+        verify_guitar_site(*hook.site);
+    verify_entry_count(guitar_two_player);
+    verify_guitar_lanes(guitar_two_player);
+    puts(guitar_two_player ? "PASS: Guitar 2P enabled, all hook sites installed"
+                           : "PASS: Guitar 2P disabled, all hook sites unchanged");
     selection_diagnostics_test();
     native_selection_motion_test();
     native_selection_motion_test(true);
@@ -1855,7 +1868,8 @@ int wmain(int argc, wchar_t** argv) {
             return verify_image(
                 argv[2], argc >= 4 && wcstoul(argv[3], nullptr, 10) != 0,
                 argc >= 5 ? wcstoul(argv[4], nullptr, 10) : 120, argc >= 6 ? wcstoul(argv[5], nullptr, 10) : 2,
-                argc >= 7 && wcstoul(argv[6], nullptr, 10) != 0, argc >= 8 && wcstoul(argv[7], nullptr, 10) != 0);
+                argc >= 7 && wcstoul(argv[6], nullptr, 10) != 0, argc >= 8 && wcstoul(argv[7], nullptr, 10) != 0,
+                argc < 9 || wcstoul(argv[8], nullptr, 10) != 0);
         if (argc >= 2 && wcscmp(argv[1], L"--rendering") == 0) {
             check(argc == 4 || argc == 5, "usage: --rendering WIDTH HEIGHT [discard|copy|flip]");
             output_width = gd::config.width = wcstoul(argv[2], nullptr, 10);

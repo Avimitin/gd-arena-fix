@@ -1,5 +1,6 @@
 #include "navigation.h"
 #include "fast_login.h"
+#include "guitar_input.h"
 #include "routing_present.h"
 #include <wrl/client.h>
 
@@ -45,7 +46,8 @@ Prompt detect() {
         if (entry == 9)
             return {Screen::Board};
         if (entry == 0 && field<void*>(at(p.entry_owner))) {
-            const int step = field<int>(at(p.entry_step_p1));
+            const int step =
+                field<int>(at(p.entry_step_p1), guitar::second_login ? target::layout::login::payment_stride : 0);
             if (step == 18)
                 return {Screen::Plan};
             // Guest and paid flows converge at the native Main caution.
@@ -121,7 +123,7 @@ PollKeypad original_keypad;
 thread_local Numpad numpad;
 int __fastcall poll_keypad(unsigned player) {
     const int native = original_keypad(player);
-    if (player != 0)
+    if (player != unsigned(guitar::second_login))
         return native;
     const auto& p = target::get();
     const auto page = field<int>(at(p.entry_panel));
@@ -375,9 +377,19 @@ void update() {
     const auto next = detect();
     if (!focus || next.screen != Screen::Card)
         numpad = {};
-    const auto p1 = at(target::get().p1_instrument_input);
-    const CabinetInput input{cabinet_instrument(), field<unsigned>(p1),
-                             field<unsigned>(p1, layout::instrument_presses)};
+    const bool p2 = guitar::second_login || (next.screen == Screen::Settings && guitar::second_options);
+    const auto controls = at(target::get().p1_instrument_input + (p2 ? target::layout::guitar_input_stride : 0));
+    const CabinetInput input{cabinet_instrument(), field<unsigned>(controls),
+                             field<unsigned>(controls, layout::instrument_presses)};
+    // The instrument's native pick can accept Rookie before a synthetic
+    // touch arrives. Give the pair a pick-free path on shared prompts.
+    if (focus && input.instrument == Instrument::Guitar && config.guitar_two_player && guitar::admitted &&
+        (next.screen == Screen::Style || next.screen == Screen::Lane || next.screen == Screen::Tutorial)) {
+        const unsigned held = guitar::player.previous;
+        keys |= held & CabinetInput::red ? Left : 0u;
+        keys |= held & CabinetInput::green ? Right : 0u;
+        keys |= held & 0x80 ? Accept : 0u; // raw P2 Start
+    }
     if (input.instrument == Instrument::Guitar && next.screen == Screen::Settings &&
         nav.prompt.screen != Screen::Settings)
         next_sample = seconds() + .4;

@@ -325,6 +325,9 @@ void install_timing_and_present() {
     auto scene_patches = timing ? scene_timing_patches() : std::vector<const target::Patch*>{};
     auto inline_hooks = timing ? scene_inline_hooks() : std::vector<InlineHook>{};
     guitar::configure(inline_hooks);
+    if (config.guitar_two_player)
+        scenes.push_back(bind_hook(profile.guitar_song_menu, reinterpret_cast<void*>(guitar::song_menu),
+                                   reinterpret_cast<void**>(&guitar::native_menu)));
     characters::configure(profile, scenes);
     if (config.fast_startup) {
         config.fast_startup = startup::configure(profile, scenes, inline_hooks, scene_patches);

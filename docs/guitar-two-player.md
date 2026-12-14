@@ -1,25 +1,49 @@
-# Two local Guitar players
+# Two local GuitarFreaks players
 
-This experiment is off by default. Use a local test setup with two guest credits. **A single Start tap enrolled both guests and consumed both test credits when two were available.** Independent opt-in for each player is unverified. Avoid using the experiment for paid play.
+Arena Fix has an experimental two-player mode for Delta `M32-007-2025122301`. Keep it on a test setup until you have verified your controllers, login and results. The setting defaults to off. DrumMania keeps its usual single player.
 
-Set `ExperimentalGuitar2P=1` under `[display]` in the plugin INI, or set `GDMOD_ExperimentalGuitar2P=1` for one launch. Restart the game. Setting it to zero and restarting restores native behavior. Separate P2 bindings alone may be insufficient on J33I. See the live test below. Keyboard navigation still targets the first player's menus.
+## Setup
 
-The log should contain `Experimental Guitar 2P` with `expanded 1` during entry. This verifies the slot calculation only. To check both chart renderers, enable smoothing above 60 Hz and use **Record Next Song**. Check the CSV for both `Guitar P1 clock` and `Guitar P2 clock`.
+1. In SpiceCfg bind both guitars separately, including **Guitar P2 Start**, the five frets, both picks and the wail controls. Use a Spice2x build with SDK v0 button support. Assign P2 Start its own button.
+2. In Arena Fix turn on **Settings → Startup → Two-player GuitarFreaks**. For a single monitor, also turn on **Key bindings → Enable keyboard navigation**. Restart the game. The INI equivalents are `ExperimentalGuitar2P=1` and `KeyboardNavigation=1` under `[display]`. For one launch use `GDMOD_ExperimentalGuitar2P=1`.
+3. At the title screen press and release **P2 Start** just before starting the game. The request expires after five seconds and applies to one entry. On newer Spice2x builds a notification confirms it. For solo play start as usual without pressing P2 Start.
 
-## Implementation and tests
+Turn off the switch and restart to remove the two-player hooks. This build leaves the original game image and Spice2x unchanged.
 
-For the supported Delta image, the entry hook removes the single-slot choice for ARENA Guitar when the prior restriction was clear. The game computes its own count and initializes the players. The experiment leaves the cabinet ID, credentials, credit processing, judgment and session networking unchanged.
+## Playing together
 
-When the second Guitar slot is active, the experiment selects the native split layout in the gameplay state after the game has copied the player flags. The two lane passes also need a separate branch selection because the ARENA compositor otherwise draws a single lane. Some HUD elements still use the ARENA positions. The machine class stays unchanged. Native setup selects the normal ARENA layout at the next initialization.
+- **Two guests** need two credits at the tested rate. Press P2 Start, then use P1 pink or the touch screen to start.
+- **Two cards** share the ARENA reader. Press P2 Start and present the first card. Present the second card on the same reader once P1's prompt appears. Finish P1's PIN and plan first. On the second prompt use P2's guitar. Each player confirms their own plan. The cabinet's normal countdown applies. [Login controls](keyboard-navigation.md#guitarfreaks) are the same on both guitars. Holding purple on a plan for 1.25 seconds can charge immediately.
+- **Style and lane** are shared at first. Use P2 red and green to move and P2 Start to confirm the highlighted choice. Use this method promptly to choose full GuitarFreaks before the Rookie tutorial starts.
+- **Difficulty and part** are individual. At song selection double-tap yellow to change between Guitar and Bass. Double-tap blue to change difficulty. Use pink plus pick to open the chart grid and confirm each player's choice. Check the highlight and the GO mark. The loading screen shows only one chart. After a failed stage the game can suggest a lower difficulty. Check both choices before confirming again.
+- **Settings** open with a double tap on pink at song selection. Edit one player's settings at a time. Use the guitar that opened the panel and double-tap pink again to finish.
 
-The isolated game-image test executes the original slot calculation before and after installing the hook at 60 and 120 Hz. It checks the native origins at 285 and 953 for two players and 619 for solo P1, plus the corresponding perspective calculation. DrumMania retains a single slot.
+## Verification
 
-## Local Smart EA test
+The DLL uses Spice2x's SDK for P2, routes the native player records through the shared prompts and selects split gameplay only with a second active player. The three menu music packs lack the Guitar+Bass stem. The menu uses their Guitar mix for those requests. Playable charts keep their original mixes.
 
-An offline guest run on the supported Guitar image used a temporary test build that tapped the touch menu while the window was hidden. The normal build does not include that automation. Both player flags were active and both lanes and note streams appeared in Rookie Basic. The first song recorded 3,108 chart clock samples per player with no dropped profile events. Both players remained active on the second song. An earlier build exited during gameplay before the lane artwork change. The cause of that exit is unknown.
+Use `gd-arena-fix.log` to check for `Guitar P2 SDK input ready`, the HUD slot, `expanded 1` at entry and the split gameplay layout. With smoothing above 60 Hz, **Record Next Song** should capture both Guitar chart clocks.
 
-The score and gauge still use the solo layout and overlap the lanes. The note bars can extend past lane boundaries. Treat this as a rendering and entry experiment.
+### Acceptance checks
 
-Spice reported the injected P2 fret and pick buttons as pressed. Only P1 produced a visible fret response. The game log reported COM1 on J33I. The local Spice2x reference source in `games/gitadora/j33i.cpp` builds the 0x012F status from P1 controls only. Check the installed Spice build and the game's second input path before assuming that a P2 binding reaches gameplay.
+| Area | Expected behavior |
+| --- | --- |
+| Solo and disabled mode | One credit, one active player and a centered lane. No P2 hooks with the switch off. |
+| Login | Present different cards and sign in each player with their own PIN and plan. Verify both player flags in song selection. |
+| Settings | Change speed for one player, close and reopen the editor, and check the other player's previous value. |
+| Chart selection | Choose different parts and difficulties, including Extreme and Master. Both charts should follow the same song time at each player's chosen speed. |
+| Gameplay and results | Verify simultaneous and isolated inputs, separate scores, the stage transition and individual results. |
 
-Independent input, player judgments, separate results and a linked three-person session with DrumMania remain unverified.
+### Local test results
+
+The windowed test used 1280×720 at 120 Hz, two disposable cards on a loopback server and controller inputs through the Spice API. Both players entered their own PIN, confirmed Light separately and reached song selection. P1 set 1.0× and P2 set 2.0×. Both settings held for all three stages. The scores below are snapshots during short controller tests.
+
+| Song | Player 1 | Player 2 | Input check |
+| --- | --- | --- | --- |
+| GHOST | Guitar Master 9.20 | Bass Extreme 6.20 | P2 alone changed the scores to 0 and 138. P1 alone then changed them to 25 and 138. |
+| GHOST | Guitar Extreme 6.80 | Bass Master 7.70 | Simultaneous input produced 297 and 71. |
+| For UltraPlayers | Bass Extreme 7.00 | Guitar Master 9.10 | After switching parts the scores reached 313 and 81. |
+
+All three stages ended in failure after the short input checks. The game returned to the title sequence. The local server recorded one play and all three corresponding charts per card, including the instrument swap. Reversing the cards at the next login restored 2.0× in P1's settings and 1.0× in P2's. A cleared-stage result screen still needs verification.
+
+Smart EA guest runs also covered solo entry with the feature on and two guest players on different charts. A linked DrumMania session, physical controller and card hardware and live service behavior need separate validation.
