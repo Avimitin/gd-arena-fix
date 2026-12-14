@@ -191,6 +191,8 @@ if(BUILD_TESTING)
     add_test(NAME note-rendering COMMAND gd-arena-fix-test --test-note-rendering)
     add_test(NAME dm-note-rendering COMMAND gd-arena-fix-test --test-dm-note-rendering)
     add_test(NAME inline-hook COMMAND gd-arena-fix-test --test-inline-hook)
+    add_test(NAME guitar-sdk-opt-in COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/guitar_sdk.py"
+        "$<TARGET_FILE:gd-arena-fix>")
     add_test(NAME game-profiles COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/profile_data.py")
 
     add_executable(gd-routing-test tests/routing_test.cpp)

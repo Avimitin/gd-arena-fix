@@ -47,7 +47,7 @@ Prompt detect() {
             return {Screen::Board};
         if (entry == 0 && field<void*>(at(p.entry_owner))) {
             const int step =
-                field<int>(at(p.entry_step_p1), guitar::second_login ? target::layout::login::payment_stride : 0);
+                field<int>(at(p.entry_step_p1), guitar::p2_controls() ? target::layout::login::payment_stride : 0);
             if (step == 18)
                 return {Screen::Plan};
             // Guest and paid flows converge at the native Main caution.
@@ -123,7 +123,7 @@ PollKeypad original_keypad;
 thread_local Numpad numpad;
 int __fastcall poll_keypad(unsigned player) {
     const int native = original_keypad(player);
-    if (player != unsigned(guitar::second_login))
+    if (player != unsigned(guitar::p2_controls()))
         return native;
     const auto& p = target::get();
     const auto page = field<int>(at(p.entry_panel));
@@ -377,7 +377,7 @@ void update() {
     const auto next = detect();
     if (!focus || next.screen != Screen::Card)
         numpad = {};
-    const bool p2 = guitar::second_login || (next.screen == Screen::Settings && guitar::second_options);
+    const bool p2 = guitar::p2_controls(next.screen == Screen::Settings);
     const auto controls = at(target::get().p1_instrument_input + (p2 ? target::layout::guitar_input_stride : 0));
     const CabinetInput input{cabinet_instrument(), field<unsigned>(controls),
                              field<unsigned>(controls, layout::instrument_presses)};

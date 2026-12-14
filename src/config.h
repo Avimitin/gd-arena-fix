@@ -19,6 +19,9 @@ inline unsigned read_setting(const wchar_t* key, unsigned fallback, const wchar_
         result = wcstoul(value, nullptr, 10);
     return result;
 }
+inline bool read_guitar_two_player(const wchar_t* path) {
+    return read_setting(L"ExperimentalGuitar2P", 0, path) == 1;
+}
 inline Config read_config(const wchar_t* path) {
     Config result;
     result.width = read_setting(L"Width", 1920, path);
@@ -30,7 +33,7 @@ inline Config read_config(const wchar_t* path) {
     result.animation_timing = read_setting(L"AnimationTiming", 0, path);
     result.note_smoothing = read_setting(L"NoteSmoothing", 1, path) != 0;
     result.autoplay = read_setting(L"AutoPlay", 0, path) == 1;
-    result.guitar_two_player = read_setting(L"ExperimentalGuitar2P", 0, path) == 1;
+    result.guitar_two_player = read_guitar_two_player(path);
     result.keyboard_navigation = read_setting(L"KeyboardNavigation", 0, path) == 1;
     result.fast_login = read_setting(L"FastLogin", 0, path) == 1;
     result.fast_startup = read_setting(L"FastStartup", 0, path) == 1;

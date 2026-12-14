@@ -207,6 +207,8 @@ inline void skin_init(InlineContext& c) {
 // Only the current song's native slot flags decide the result layout. A
 // pending join or a previous two-player stage must not affect a solo result.
 inline bool split_result() {
+    if (!config.guitar_two_player)
+        return false;
     const auto& p = target::get();
     return memory<unsigned>(p.cabinet_instrument) == 1 && memory<unsigned>(p.entry_machine) == 3 &&
            !memory<uint8_t>(p.guitar_layout) && memory<uint8_t>(p.player_active) &&
@@ -233,6 +235,45 @@ inline void* result_skill_color(void* parent, const char* name) {
         set_texture(node, "gdg_live_nr_skl_cl_00.png");
     return node;
 }
+// game_common_10 builds the total-skill background from four rotated
+// quarters. The ARENA atlas supplies a complete disc under the same name.
+// Keep the unrotated layer, leaving the separate animated gauge intact.
+inline void adjust_skill_disc(void* parent, void* (*find)(void*, const char*)) {
+    using namespace target::layout;
+    const auto& p = target::get();
+    constexpr auto disc = "gdg_nr_t_skl02.png";
+    auto link = [](void* node, size_t offset) {
+        return *reinterpret_cast<void**>(static_cast<uint8_t*>(node) + offset);
+    };
+    std::array<void*, 4> layers{};
+    auto* node = find(parent, disc);
+    for (size_t i = 0; i < layers.size(); ++i) {
+        if (!node || find(node, disc) != node)
+            return;
+        auto* layer = link(node, track);
+        if (!layer || bool(link(layer, track_rotation)) != (i != 0))
+            return;
+        layers[i] = node;
+        node = link(node, sibling);
+    }
+    auto scale = reinterpret_cast<void (*)(void*, float, float)>(at(p.result_set_scale));
+    auto offset = reinterpret_cast<void (*)(void*, float, float, float)>(at(p.result_set_offset));
+    auto visible = reinterpret_cast<void (*)(void*, bool)>(at(p.result_set_visible));
+    // LIVE scales the disc to 128% and the gauge to 67%. The common
+    // gauge stays at 100%. Its corner anchor (0.5682%, 99.4318%) is
+    // evaluated against the loaded 266px texture, even in the old layout.
+    constexpr float zoom = 1.28f / 0.67f;
+    constexpr float shift = (0.5f - 0.005682f) * 266.f * zoom;
+    scale(layers[0], zoom, zoom);
+    offset(layers[0], -shift, shift, 0.f);
+    for (size_t i = 1; i < layers.size(); ++i)
+        visible(layers[i], false);
+}
+inline void* result_skill_digit(void* parent, const char* name) {
+    auto find = reinterpret_cast<void* (*)(void*, const char*)>(at(target::get().result_find_child));
+    adjust_skill_disc(parent, find);
+    return find(parent, name);
+}
 // This lookup thunk is local to regular result initialization. The common
 // layout uses the same sprites without ARENA's "live_" prefix. A missed
 // judgment lookup leaves all six rows showing frame zero (Perfect).
@@ -250,6 +291,10 @@ inline void result_lookup(InlineContext& c) {
         {"gdg_live_info_stage00.png", "gdg_info_stage00.png"}, {"gdg_live_nr_backwh.png", "gdg_nr_backwh.png"},
     };
     const std::string_view name(reinterpret_cast<const char*>(c.rdx));
+    if (name == "rs00-com_num01c_00.png") {
+        c.ip = reinterpret_cast<uintptr_t>(result_skill_digit);
+        return;
+    }
     if (name == "00-gdg_live_nr_skl_cl_00.png") {
         c.rdx = reinterpret_cast<uintptr_t>("00-gdg_nr_skl_cl_00.png");
         c.ip = reinterpret_cast<uintptr_t>(result_skill_color);

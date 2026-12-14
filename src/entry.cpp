@@ -42,12 +42,20 @@ static void verify_window_call(const target::Profile& profile, uintptr_t call_va
     (void)profile;
 }
 static void disable();
+static bool ini_path(wchar_t (&ini)[MAX_PATH]) {
+    const DWORD size = GetModuleFileNameW(self, ini, MAX_PATH);
+    if (!size || size >= MAX_PATH)
+        return false;
+    auto* dot = wcsrchr(ini, L'.');
+    if (!dot || dot - ini + std::size(L".ini") > MAX_PATH)
+        return false;
+    *dot = 0;
+    return wcscat_s(ini, L".ini") == 0;
+}
 void initialize() {
     wchar_t ini[MAX_PATH];
-    GetModuleFileNameW(self, ini, MAX_PATH);
-    if (auto dot = wcsrchr(ini, L'.'))
-        *dot = 0;
-    wcscat_s(ini, L".ini");
+    if (!ini_path(ini))
+        throw std::runtime_error("cannot locate DLL configuration");
     if (!routing::load(ini))
         throw std::runtime_error("output routing configuration rejected: " + routing::last_error());
     if (!routing::config().enabled) {
@@ -209,5 +217,10 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
 }
 
 extern "C" __declspec(dllexport) int __cdecl spice_sdk_entry_point(gd::guitar::SdkInit init) {
+    // Spice can call this before the first graphics or option callback.
+    // Read the same opt-in without triggering full game initialization.
+    wchar_t ini[MAX_PATH];
+    if (!gd::ini_path(ini) || !gd::read_guitar_two_player(ini))
+        return 0;
     return gd::guitar::connect(init);
 }

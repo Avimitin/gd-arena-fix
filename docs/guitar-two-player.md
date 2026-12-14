@@ -8,7 +8,7 @@ Arena Fix has an experimental two-player mode for Delta `M32-007-2025122301`. Ke
 2. In Arena Fix open **Patches** and turn on **Two-player GuitarFreaks**. For a single monitor, also turn on **Enable keyboard navigation** in the same tab. Restart the game. The INI equivalents are `ExperimentalGuitar2P=1` and `KeyboardNavigation=1` under `[display]`. For one launch use `GDMOD_ExperimentalGuitar2P=1`.
 3. At the title screen press and release **P2 Start** just before starting the game. The request expires after five seconds and applies to one entry. On newer Spice2x builds a notification confirms it. For solo play start as usual without pressing P2 Start.
 
-Turn off the switch and restart to remove the two-player hooks. This build leaves the original game image and Spice2x unchanged.
+Turn off the switch and restart to remove the two-player hooks. If you set `GDMOD_ExperimentalGuitar2P`, clear it or set it to `0` because it overrides the saved switch. With the feature off, the DLL skips P2 controller registration, keeps navigation on P1 and leaves the original entry, gameplay and result screens in place. Autoplay and keyboard navigation have separate switches.
 
 ## Playing together
 
@@ -22,6 +22,10 @@ Turn off the switch and restart to remove the two-player hooks. This build leave
 ## Verification
 
 The DLL uses Spice2x's SDK for P2, routes the native player records through the shared prompts and selects split gameplay only with a second active player. The three menu music packs lack the Guitar+Bass stem. The menu uses their Guitar mix for those requests. Playable charts keep their original mixes.
+
+Delta still contains the two result panels in `game_common_10` under `gdg_top03`. The game draws both panels, including the rank, skill, judgments and character. ARENA selects its cabinet type at boot and separately checks it during entry, gameplay and results. The patch keeps the ARENA cabinet type and selects the two-player layout only for the relevant screens.
+
+The common layout expects four rotated quarters for the total-skill background. ARENA loads a whole disc under the same texture name. At result setup the DLL centers one disc and hides the other three after checking the four layers. The animated gauge still uses all its original quarters.
 
 Use `gd-arena-fix.log` to check for `Guitar P2 SDK input ready`, the HUD slot, `expanded 1` at entry and the split gameplay layout. With smoothing above 60 Hz, **Record Next Song** should capture both Guitar chart clocks.
 
@@ -57,3 +61,15 @@ Two Smart EA guests cleared 朧 with built-in autoplay. Both players received SS
 | P2 | Bass Extreme 6.05 | 443 / 443 | 1,438,748 | 121.00 |
 
 Smart EA guest runs also covered solo entry with the feature on and two guest players on different charts. A linked DrumMania session, physical controller and card hardware and live service behavior need separate validation.
+
+### Two saved profiles on Asphyxia
+
+The windowed game connected through Spice2x `-url` to a loopback copy of Asphyxia Core and the GITADORA plugin with an empty database. Two new test cards registered, signed in and completed a three-stage Light session using autoplay. Each profile saved one play and three chart records across two songs. Every chart saved 100.00%, SS, clear, full combo and Excellent. The plugin's chart records do not retain the raw point totals.
+
+| Stage | First card | Second card |
+| --- | --- | --- |
+| Ater Regis -Alius- | Guitar Extreme 7.65 · 153.00 | Guitar Master 8.90 · 178.00 |
+| ABSOLUTE R6 | Bass Extreme 6.80 · 136.00 | Bass Master 8.90 · 178.00 |
+| ABSOLUTE R6 | Guitar Extreme 7.30 · 146.00 | Guitar Extreme 7.30 · 146.00 |
+
+After restarting both processes and reversing the cards, P1 recovered 2.50× and 356.00 total skill. P2 recovered 1.50× and 299.00. A separate solo login with the first card showed 146.00 for ABSOLUTE R6 and MAX on both Extreme charts. The plugin's per-song `update` field for that card still referenced Bass at 136.00. Check the chart records and in-game display when investigating that field.

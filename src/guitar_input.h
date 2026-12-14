@@ -100,6 +100,11 @@ inline bool second_login = false;
 inline bool second_options = false;
 inline bool options_open = false;
 
+// The shared navigation code also runs with all two-player hooks absent.
+inline bool p2_controls(bool settings = false) {
+    return config.guitar_two_player && admitted && (second_login || (settings && second_options));
+}
+
 // Replay the native pointer advance and comparison. On Guitar only, pass
 // the second sample through the same held/edge calculation as the first.
 // Both slots then follow native menu, judgment and result processing.

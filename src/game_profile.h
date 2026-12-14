@@ -474,6 +474,7 @@ struct Profile {
     Site guitar_hud_init, guitar_hud_ready, guitar_skin_init;
     Site guitar_result_asset, guitar_result_panels, guitar_result_preference, guitar_result_lookup;
     uintptr_t guitar_result_live, guitar_result_common, result_find_child, result_set_texture;
+    uintptr_t result_set_scale, result_set_offset, result_set_visible;
     Site guitar_mix_store;
     uintptr_t guitar_mix, guitar_p2_tilt;
     std::array<Site, 5> guitar_hud_checks;
@@ -2075,6 +2076,9 @@ inline constexpr Profile delta{
     .guitar_result_common = 0x18063FEB0,
     .result_find_child = 0x1801845E0,
     .result_set_texture = 0x180184320,
+    .result_set_scale = 0x180184230,
+    .result_set_offset = 0x180184260,
+    .result_set_visible = 0x180187A90,
     .guitar_mix_store = {0x1801B68D3, {0x89, 0x3D, 0x4F, 0x03, 0xC8, 0x15}},
     .guitar_mix = 0x195E36C28,
     .guitar_p2_tilt = 0x1B04D3458,
@@ -2340,6 +2344,7 @@ inline constexpr unsigned afp_ordinal = 15;
 inline constexpr size_t animation_size = 312, pose_floats = 16, pose_unknown_index = 5;
 inline constexpr size_t asset = 160, track = 168, frame = 200, kind = 202, active = 206;
 inline constexpr size_t transform_flags = 240, playback_flags = 241, texture = 248;
+inline constexpr size_t sibling = 192, track_rotation = 88;
 inline constexpr size_t track_timeline = 16, timeline_end = 6, timeline_scale = 8, texture_ready = 0;
 inline constexpr size_t sprite_object = 0, sprite_active = 12, sprite_frame = 16;
 inline constexpr size_t dm_effect_stride = 184, dm_lanes = 9;

@@ -34,6 +34,43 @@ static void verify_entry_count(bool hooked) {
                 : "PASS: unmodified native ARENA Guitar entry offers one slot");
 }
 
+// Exercise the game's transform setters on isolated animation nodes.
+// Only the name lookup needs a stand-in for the AVS import.
+static void verify_skill_disc() {
+    using namespace gd::target::layout;
+    alignas(8) uint8_t nodes[4][animation_size]{}, tracks[4][track_size]{};
+    auto lookup = [](void* node, const char* name) -> void* {
+        return strcmp(name, "gdg_nr_t_skl02.png") == 0 ? node : nullptr;
+    };
+    for (int i = 0; i < 4; ++i) {
+        anim_field<void*>(nodes[i], track) = tracks[i];
+        nodes[i][transform_flags] = 3;
+        if (i)
+            anim_field<void*>(tracks[i], track_rotation) = tracks[i];
+    }
+    auto adjust = [&] { gd::guitar::adjust_skill_disc(nodes[0], lookup); };
+    std::array<uint8_t, animation_size> original{};
+    memcpy(original.data(), nodes[0], animation_size);
+    adjust();
+    check(!memcmp(nodes[0], original.data(), animation_size), "a single disc stays unchanged");
+    for (int i = 0; i < 3; ++i)
+        anim_field<void*>(nodes[i], sibling) = nodes[i + 1];
+    anim_field<void*>(tracks[3], track_rotation) = nullptr;
+    adjust();
+    check(nodes[1][transform_flags] == 3 && nodes[2][transform_flags] == 3,
+          "an unexpected fourth sprite leaves earlier siblings visible");
+    anim_field<void*>(tracks[3], track_rotation) = tracks[3];
+    adjust();
+    check(nodes[0][transform_flags] == 3 && nodes[1][transform_flags] == 2 && nodes[2][transform_flags] == 2 &&
+              nodes[3][transform_flags] == 2,
+          "only the unrotated skill disc remains visible");
+    const float zoom = anim_field<float>(nodes[0], 0x120);
+    check(zoom > 1.90f && zoom < 1.92f && zoom == anim_field<float>(nodes[0], 0x124) &&
+              std::abs(anim_field<float>(nodes[0], 0x110) + 131.489f * zoom) < .01f &&
+              std::abs(anim_field<float>(nodes[0], 0x114) - 131.489f * zoom) < .01f,
+          "the loaded disc center coincides with the gauge after scaling");
+}
+
 static void verify_guitar_lanes(bool hooked) {
     using namespace gd;
     const auto& p = target::get();
@@ -83,6 +120,7 @@ static void verify_guitar_lanes(bool hooked) {
     init();
     check(origin(0) == 619, "Drum cabinet remains untouched");
     if (hooked) {
+        verify_skill_disc();
         check(!strcmp(static_cast<const char*>(at(p.guitar_result_common)), "game_common_10") &&
                   !strcmp(static_cast<const char*>(at(p.guitar_result_live)), "result_live10"),
               "native result asset names match the profile");
@@ -113,6 +151,16 @@ static void verify_guitar_lanes(bool hooked) {
             c.rdx = other;
             guitar::result_lookup(c);
             check(c.rdx == other, "unchanged result child names pass through");
+            const auto digit = reinterpret_cast<uintptr_t>("rs00-com_num01c_00.png");
+            c.rdx = digit;
+            guitar::result_lookup(c);
+            check(c.rdx == digit && c.ip == (split ? reinterpret_cast<uintptr_t>(guitar::result_skill_digit)
+                                                   : reinterpret_cast<uintptr_t>(at(p.result_find_child))),
+                  "only the split total-skill lookup adjusts the disc");
+            c.rdx = reinterpret_cast<uintptr_t>("00-gdg_nr_t_skl_en.png");
+            guitar::result_lookup(c);
+            check(c.ip == reinterpret_cast<uintptr_t>(at(p.result_find_child)),
+                  "animated gauge quarters use the original lookup");
             c.rdx = reinterpret_cast<uintptr_t>("00-gdg_live_nr_skl_cl_00.png");
             guitar::result_lookup(c);
             if (split) {
@@ -240,7 +288,16 @@ static void guitar_two_player_test() {
     std::vector<InlineHook> hooks;
     guitar::configure(hooks);
     check(hooks.empty(), "Guitar P2 defaults off");
+    guitar::admitted = guitar::second_login = guitar::second_options = true;
+    check(!guitar::p2_controls() && !guitar::p2_controls(true) && !guitar::split_result(),
+          "disabled two-player mode ignores stale P2 login, settings and result state");
     config.guitar_two_player = true;
+    check(guitar::p2_controls(), "second player can use login controls after joining");
+    guitar::second_login = false;
+    check(!guitar::p2_controls() && guitar::p2_controls(true), "P2 settings only change controls in the editor");
+    guitar::admitted = false;
+    check(!guitar::p2_controls(true), "solo controls stay with P1");
+    guitar::second_options = false;
     guitar::configure(hooks);
     check(hooks.size() == 28 && hooks[0].site == &fixture.entry_single_store, "entry and layout hooks even at 60 Hz");
     uint32_t source = 0, version[5]{};
