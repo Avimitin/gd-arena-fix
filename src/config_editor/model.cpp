@@ -223,6 +223,7 @@ void Model::parse() {
         add(L"display", key, value);
     add(L"display", L"KeyboardNavigation", L"0");
     add(L"display", L"FastLogin", L"0");
+    add(L"display", L"ExperimentalGuitar2P", L"0");
     add(L"display", L"FastStartup", L"0");
     add(L"launcher", L"ExtraFlags", L"");
     add(L"backgrounds", L"SongSelect", L"");

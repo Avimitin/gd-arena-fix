@@ -1,4 +1,5 @@
 #include "frame_profile.h"
+#include "guitar_input.h"
 #include "mod.h"
 #include "config.h"
 #include "navigation.h"
@@ -205,4 +206,8 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH)
         return gd::bootstrap(module) ? TRUE : FALSE;
     return TRUE;
+}
+
+extern "C" __declspec(dllexport) int __cdecl spice_sdk_entry_point(gd::guitar::SdkInit init) {
+    return gd::guitar::connect(init);
 }

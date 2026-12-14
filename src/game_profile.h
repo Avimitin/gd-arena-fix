@@ -463,6 +463,25 @@ struct Profile {
     uintptr_t volume_enabled, volume_open, play_panel, play_sequence, play_frame, play_rules, restart_blocked;
     Site keypad_poll;
     uintptr_t cabinet_instrument, p1_instrument_input;
+    Site guitar_hud_init, guitar_hud_ready, guitar_skin_init;
+    Site guitar_mix_store;
+    uintptr_t guitar_mix, guitar_p2_tilt;
+    std::array<Site, 5> guitar_hud_checks;
+    std::array<Site, 2> guitar_common_load;
+    uintptr_t guitar_register;
+    Site guitar_input_tail;
+    std::array<Site, 2> guitar_card_readers;
+    std::array<Site, 4> guitar_style;
+    uintptr_t guitar_option_set;
+    Site guitar_song_menu, guitar_open_options;
+    uintptr_t guitar_options;
+    Site guitar_login_dispatch;
+    uintptr_t guitar_login_next;
+    uintptr_t guitar_input_fold;
+    Site entry_single_store, guitar_layout_init, guitar_lane_back, guitar_lane_front;
+    uintptr_t guitar_layout, guitar_lane_origin, guitar_projection;
+    uintptr_t entry_single_flag, entry_machine, entry_session;
+    uintptr_t entry_count_begin, entry_count_end, entry_instrument_source;
     // Optional startup acceleration. The reader retry branch has its own
     // comparison and must keep its original threshold.
     Site startup_texture, startup_probe_path, startup_retry;
@@ -1973,6 +1992,47 @@ inline constexpr Profile delta{
     .keypad_poll = {0x180234AC0, {0x48, 0x63, 0xc1, 0x48, 0x8d, 0x15, 0xf6, 0x46, 0xd9, 0x2f}},
     .cabinet_instrument = 0x182823C40,
     .p1_instrument_input = 0x1B04D50E8,
+    .guitar_hud_init = {0x180289F05, {0x48, 0x89, 0x7c, 0x24, 0x50}},
+    .guitar_hud_ready = {0x18028966F, {0x81, 0x7a, 0x10, 0, 0x40, 0, 0}},
+    .guitar_skin_init = {0x1803C1ADC, {0xC6, 0x80, 0x53, 0x1D, 0, 0, 0}},
+    .guitar_mix_store = {0x1801B68D3, {0x89, 0x3D, 0x4F, 0x03, 0xC8, 0x15}},
+    .guitar_mix = 0x195E36C28,
+    .guitar_p2_tilt = 0x1B04D3458,
+    .guitar_hud_checks = {{{0x1802899E0, {0x81, 0x79, 0x10, 0, 0x40, 0, 0}},
+                           {0x180289C34, {0x81, 0x79, 0x10, 0, 0x40, 0, 0}},
+                           {0x180289D09, {0x81, 0x79, 0x10, 0, 0x40, 0, 0}},
+                           {0x1803713AE, {0x81, 0x79, 0x10, 0, 0x40, 0, 0}},
+                           {0x180372D23, {0x81, 0x79, 0x10, 0, 0x40, 0, 0}}}},
+    .guitar_common_load = {{{0x1801F9B65, {0xE8, 0xE6, 0xF4, 0xF8, 0xFF}},
+                            {0x18022BA8F, {0xE8, 0xBC, 0xD5, 0xF5, 0xFF}}}},
+    .guitar_register = 0x180189050,
+    .guitar_input_tail = {0x1804306B2, {0x48, 0x83, 0xC6, 0x14, 0x83, 0xFD, 0x01}},
+    .guitar_card_readers = {{{0x1801E6487, {0x81, 0x79, 0x10, 0x00, 0x40, 0x00, 0x00}},
+                             {0x180234586, {0x81, 0x79, 0x10, 0x00, 0x40, 0x00, 0x00}}}},
+    .guitar_style = {{{0x18033D636, {0xE8, 0x25, 0x47, 0xEB, 0xFF}},
+                      {0x18033D65A, {0xE8, 0x01, 0x47, 0xEB, 0xFF}},
+                      {0x18033D67A, {0xE8, 0xE1, 0x46, 0xEB, 0xFF}},
+                      {0x18033D2C6, {0xE8, 0x95, 0x4A, 0xEB, 0xFF}}}},
+    .guitar_option_set = 0x1801F1D60,
+    .guitar_song_menu = {0x18033F260, {0x40, 0x53, 0x57, 0x48, 0x83, 0xEC, 0x78}},
+    .guitar_open_options = {0x1803DA28A, {0xBA, 0x08, 0x00, 0x00, 0x00}},
+    .guitar_options = 0x1829321A0,
+    .guitar_login_dispatch = {0x180240487, {0x41, 0x0f, 0xb6, 0x06, 0x48, 0x8d, 0x04, 0x40}},
+    .guitar_login_next = 0x1802404DF,
+    .guitar_input_fold = 0x180430687,
+    .entry_single_store = {0x180241C5E, {0x88, 0x0D, 0x9F, 0x83, 0x9D, 0x2F}},
+    .guitar_layout_init = {0x1802B8A8A, {0x41, 0xC6, 0x81, 0x8C, 0x00, 0x00, 0x00, 0x00}},
+    .guitar_lane_back = {0x1802888A5, {0x81, 0x79, 0x10, 0x00, 0x40, 0x00, 0x00}},
+    .guitar_lane_front = {0x180287DE5, {0x81, 0x7A, 0x10, 0x00, 0x40, 0x00, 0x00}},
+    .guitar_layout = 0x1808F55C9,
+    .guitar_lane_origin = 0x1803C19F0,
+    .guitar_projection = 0x1803BD870,
+    .entry_single_flag = 0x1AFC1A003,
+    .entry_machine = 0x182927B78,
+    .entry_session = 0x1AF6C3720,
+    .entry_count_begin = 0x180241C2B,
+    .entry_count_end = 0x180241C8E,
+    .entry_instrument_source = 0x195EE8BB8,
     .startup_texture = {0x18017E8A0, {0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x41, 0x54}},
     .startup_probe_path = {0x18014D9A5, {0x48, 0x8d, 0x8c, 0x24, 0x60, 0x01, 0x00, 0x00, 0x41, 0xb8, 0xa4, 0x01,
                                          0x00, 0x00, 0xff, 0x15, 0xbf, 0x74, 0x43, 0x00, 0x85, 0xc0, 0x7f, 0x14}},
@@ -2135,6 +2195,7 @@ inline constexpr size_t lane_busy = 168, lane_phase = 176;
 inline constexpr size_t touch_controller = 0x3ebc38, touch_state = 0x5708, touch_receiver = 0x5690;
 } // namespace navigation
 namespace selection {
+inline constexpr size_t p2_active = 0x54;
 inline constexpr size_t owner_size = 4111424, stage = 72, enabled = 60, input_mode = 120;
 inline constexpr size_t lock1 = 4111324, lock2 = 4111328, skip1 = 4111345, skip2 = 4111368, main_ui = 4111400;
 inline constexpr size_t valid = 1, ready = 2, direction = 4, continuation = 8, phase = 12, velocity = 16, idle = 20,
@@ -2202,6 +2263,11 @@ inline constexpr size_t transform_flags = 240, playback_flags = 241, texture = 2
 inline constexpr size_t track_timeline = 16, timeline_end = 6, timeline_scale = 8, texture_ready = 0;
 inline constexpr size_t sprite_object = 0, sprite_active = 12, sprite_frame = 16;
 inline constexpr size_t dm_effect_stride = 184, dm_lanes = 9;
+inline constexpr size_t guitar_skin = 0x1d53, guitar_skin_stride = 12;
+inline constexpr size_t guitar_input_stride = 0x14;
+inline constexpr size_t guitar_options_stride = 0x237098, guitar_option_bytes = 0x100;
+inline constexpr size_t guitar_p2_from_layout = 2, play_layout = 0x89, play_reset = 0x8C;
+inline constexpr size_t entry_instrument = 0x44D088, entry_local_count = 0x44D08C;
 inline constexpr size_t entry_display_cache = 0x551110, entry_fixture_size = 0x556a00, entry_warning_counter = 4;
 inline constexpr size_t note_fade1 = 4188, note_fade2 = 4190;
 inline constexpr size_t note_artwork = 0x1D53, note_artwork_stride = 12;
