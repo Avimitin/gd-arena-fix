@@ -6,21 +6,21 @@ Run **GuitarFreaks** or **DrumMania** on one monitor or route the cabinet screen
 
 Tested on GITADORA Delta `M32-007-2025122301` with spice2x on Windows x64.
 
-Source builds add a [Patches tab](docs/config-gui.md#patches) with optional autoplay for offline testing and [local two-player GuitarFreaks](docs/guitar-two-player.md). Both default to off. The downloads below predate these features.
+The [Patches tab](docs/config-gui.md#patches) includes experimental [local two-player GuitarFreaks](docs/guitar-two-player.md), autoplay for offline testing and an option to keep Live2D on results with the left screen off. All three default to off.
 
 ## Download
 
 | Version | Features |
 | --- | --- |
-| [GuitarFreaks + DrumMania beta · v0.1.21-beta.2](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.21-beta.2) | Drum controls, smoother notes, hardware video decoding and frame profiling. |
-| [Stable · v0.1.20](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.20) | Uses `gd-arena-config.exe` and your existing launch script. Follow the [stable setup guide](https://github.com/Avimitin/gd-arena-fix/blob/v0.1.20/README.md#download-and-install). |
+| [Stable · v0.1.21](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.21) | GuitarFreaks and DrumMania launcher, drum controls, smoother notes, hardware video decoding and frame profiling. |
+| [Previous · v0.1.20](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.20) | Uses `gd-arena-config.exe` and your existing launch script. Follow the [v0.1.20 setup guide](https://github.com/Avimitin/gd-arena-fix/blob/v0.1.20/README.md#download-and-install). |
 
-## Start the beta
+## Download and install
 
-1. Download [the Windows x64 ZIP](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.21-beta.2/gd-arena-fix-0.1.21-beta.2-binary.zip) and extract it beside `spice64.exe` (usually in `contents`). Merge the `modules` folder. **Keep your existing `modules/gd-arena-fix.ini` when upgrading.**
+1. Download [the Windows x64 ZIP](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.21/gd-arena-fix-0.1.21-binary.zip) and extract it beside `spice64.exe` (usually in `contents`). Merge the `modules` folder. **Keep your existing `modules/gd-arena-fix.ini` when upgrading.**
 2. Open **`gd-arena.exe`** and choose your game. For a single display, leave only **Center monitor** enabled.
 3. Click **Center monitor** and match **Game refresh rate** to your display. The default is **4K at 120 Hz**. Try 1080p if the frame rate drops.
-4. For single-monitor login and PIN entry, turn on **Enable keyboard navigation** under **Key Bindings** in beta.2 or **Patches** in a current source build. Click **Start Game** or **Save & Start**.
+4. For single-monitor login and PIN entry, turn on **Enable keyboard navigation** under **Patches**. Click **Start Game** or **Save & Start**.
 
 Settings save automatically and take effect on the next launch. If your batch file uses extra flags, add them under [Launch Options](docs/config-gui.md#start-game). Keep passwords in SpiceCfg.
 
