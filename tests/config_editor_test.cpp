@@ -360,6 +360,9 @@ int main(int argc, char** argv) {
         check(!model.on(L"output.left.enabled") && !model.on(L"output.right.enabled") &&
                   !model.on(L"output.touch.enabled"),
               "fresh other outputs off");
+        check(!model.on(L"outputs.forceresultlive2d"), "results override is opt-in");
+        model.set(L"outputs.forceresultlive2d", L"1");
+        check(!model.needs_routing(), "retaining the character alone does not change output ownership");
         model.set(L"output.left.renderlive2d", L"0");
         model.set(L"output.right.renderlive2d", L"0");
         model.save();
@@ -367,6 +370,7 @@ int main(int argc, char** argv) {
         check(profile(path, L"output.left", L"RenderLive2D") == L"0" &&
                   profile(path, L"output.left", L"Enabled") == L"0",
               "save side preference while off");
+        check(profile(path, L"outputs", L"ForceResultLive2D") == L"1", "save results preference while left is off");
         model.set(L"outputs.enabled", L"0");
         model.save();
         model.set(L"outputs.enabled", L"1");
@@ -383,6 +387,7 @@ int main(int argc, char** argv) {
                   model.get(L"output.main.width") == L"800" && model.on(L"outputs.enabled"),
               "restore preserves layout");
         check(model.on(L"output.left.renderlive2d") && model.get(L"display.refresh") == L"60", "restore rendering");
+        check(!model.on(L"outputs.forceresultlive2d"), "restore clears the results override");
         model.save();
         model.restore_rendering();
         check(!model.dirty(), "restore defaults no-op");

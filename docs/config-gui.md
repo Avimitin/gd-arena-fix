@@ -120,8 +120,8 @@ options. Spice handles other options.
 
 ### Patches
 
-Open **Patches** beside **Settings**. All five switches default to off.
-Changes apply on the next game launch. Existing INI keys stay under `[display]`.
+Open **Patches** beside **Settings**. All switches default to off.
+Changes apply on the next game launch.
 
 - **Fast startup** processes ready resources together and prepares the
   font cache in `%LOCALAPPDATA%\gd-arena-fix\glyphs-v1.bin` during device
@@ -139,6 +139,11 @@ Changes apply on the next game launch. Existing INI keys stay under `[display]`.
 - **Enable keyboard navigation** adds single-screen keyboard and instrument controls.
   Customize the shortcuts under **Key Bindings**.
 - **Two-player GuitarFreaks** lets P2 join by tapping P2 Start at the title before starting or reading the first card. See [two-player setup](guitar-two-player.md).
+- **Keep Live2D on results** keeps the main results character visible when
+  the left output is disabled. You can also change this switch in the **Left**
+  panel while that output is off. Both controls save `ForceResultLive2D` under
+  `[outputs]`. An enabled left output uses **Render Live2D characters** instead.
+  Spice2x single-window mode already retains the character.
 - **Autoplay** plays all active charts in GuitarFreaks and DrumMania. The launch
   button shows **Start Autoplay** while this option is enabled. Use guests or
   disposable cards on a local server for offline tests. The game can still save

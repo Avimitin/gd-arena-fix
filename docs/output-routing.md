@@ -204,6 +204,7 @@ their monitors, modes and geometry. Studio saves valid edits automatically.
 | --- | --- |
 | `outputs.Enabled` | Strict `0`/`1`. The packaged file ships `1` (main output only). A file with no `[outputs]` section, or `0`, disables the entire plugin. |
 | `outputs.CustomRouting` | `1` (legacy fallback) assigns outputs through GD Arena Fix. `0` uses Spice2x presentation and ignores saved route settings. |
+| `outputs.ForceResultLive2D` | `1` keeps the main results character when the left output is disabled. Defaults to `0`. Applies to custom routing only. |
 | `outputs.MissingMonitor` | `disable` (default) keeps a route off when its monitor is missing; `primary` resolves it to the primary display and logs that fallback. |
 | `Enabled` | Strict `0`/`1`. While `0` the rest of the section is inert. |
 | `Mode` | `exclusive` in packaged and new configurations, or `borderless`. Existing files without this key retain borderless presentation. Exclusive creates a fullscreen device on the selected monitor only. |
@@ -285,6 +286,7 @@ Overrides take precedence per key and use `GDMOD_<Section>_<Key>`:
 ```
 GDMOD_Outputs_Enabled=1
 GDMOD_Outputs_MissingMonitor=primary
+GDMOD_Outputs_ForceResultLive2D=1
 GDMOD_OutputMain_Enabled=1
 GDMOD_OutputMain_Monitor=\\.\DISPLAY2
 GDMOD_OutputMain_X=-100
@@ -389,12 +391,15 @@ destination size.
 The current DLL uses the side route's `Enabled` and `RenderLive2D` settings.
 The INI retains `DisableLive2D` and `DisableSideCompositing` for older DLLs.
 
-- A side that is configured off skips its own compositing copies (its edge
-  blit and its 645x1126 tile) and its own Live2D character draw. The other side,
-  the centre screen and the touch panel keep their original behaviour.
+- A disabled side skips its edge blit, its 645x1126 tile and, by default,
+  its character draw. The main results screen shares the left character.
+  Enable **Patches → Keep Live2D on results** to retain that draw with the
+  left output off. The left draw callback stays available throughout the game,
+  so it can add rendering work. Both side outputs can stay disabled.
 - `RenderLive2D=0` on an enabled side skips only that side's Live2D character
-  draw; its compositing, the other side, the main screen and the touch panel are
-  untouched.
+  draw. On the left this also hides the main results character, even if
+  `ForceResultLive2D=1`. The saved override takes effect again when the
+  left output is disabled.
 
 The character gate is a real per-side draw gate, not a relabelled global switch.
 The game's character-to-screen assignment is static data in `gdxg.dll`:

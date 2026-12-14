@@ -1410,6 +1410,7 @@ static int verify_routed_image(const wchar_t* path, const wchar_t* mode) {
         const wchar_t* name;
         RouteSpec left, right;
         bool left_gate, right_gate, left_route, right_route;
+        bool force_result = false;
     } cases[]{
         {L"left-off", {L"0", nullptr}, {L"1", L"1"}, true, false, false, true},
         {L"right-off", {L"1", L"1"}, {L"0", nullptr}, false, true, true, false},
@@ -1417,14 +1418,18 @@ static int verify_routed_image(const wchar_t* path, const wchar_t* mode) {
         {L"right-render0", {L"1", L"1"}, {L"1", L"0"}, false, true, true, true},
         {L"both-on", {L"1", L"1"}, {L"1", nullptr}, false, false, true, true},
         {L"both-off", {L"0", nullptr}, {L"0", nullptr}, true, true, false, false},
+        {L"results", {L"0", nullptr}, {L"0", nullptr}, false, true, false, false, true},
     };
     const Case* selected = nullptr;
     for (const auto& candidate : cases)
         if (wcscmp(mode, candidate.name) == 0)
             selected = &candidate;
     check(selected != nullptr, "routed verification mode is left-off, right-off, left-render0, right-render0, both-on "
-                               "or both-off");
+                               "both-off or results");
     const std::wstring ini = routed_ini(selected->left, selected->right);
+    if (selected->force_result)
+        check(WritePrivateProfileStringW(L"outputs", L"ForceResultLive2D", L"1", ini.c_str()) != FALSE,
+              "write results override");
     check(gd::routing::load(ini.c_str()), "verification configuration loads");
     DeleteFileW(ini.c_str());
     gd::install_timing_and_present();

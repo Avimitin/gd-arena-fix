@@ -305,10 +305,8 @@ void install_timing_and_present() {
     for (const auto& hook : diagnostics)
         require_bytes(hook.address, hook.signature);
     // Legacy mode keeps the packaged [display] switches exactly as before.
-    // Routed mode derives its policy from the configured routes: a side that is
-    // configured off (or has RenderLive2D=0) skips only its own Live2D draw at
-    // the proven per-screen callback, and a side that is configured off also
-    // skips its own compositing copies.
+    // Routed mode controls Live2D separately from the side copies so the
+    // left character can still appear on the main results screen.
     const bool routed_render = routing::requested();
     const bool suppress_sides = (config.disable_live2d || config.disable_side_compositing);
     const auto optional_render_patches =
@@ -523,6 +521,9 @@ void install_timing_and_present() {
                                 : "disabled; original note projection retained");
     if (routed_render) {
         const auto side_live2d = [](routing::Role role) -> const char* {
+            if (role == routing::Role::Left && routing::suppress_side_compositing(role) &&
+                !routing::suppress_live2d_draw(role))
+                return "retained for results (ForceResultLive2D=1)";
             if (!routing::suppress_live2d_draw(role))
                 return "drawn";
             return routing::config().routes[unsigned(role)].enabled ? "skipped (RenderLive2D=0)"

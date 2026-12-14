@@ -404,7 +404,8 @@ async function test() {
         await page.locator("#tab-general").focus();
         await page.keyboard.press("ArrowRight");
         assert.equal(await page.locator("#tab-patches").getAttribute("aria-pressed"),"true");
-        assert.equal(await page.locator("#fields input[type=checkbox]").count(),5);
+        assert.equal(await page.locator("#fields input[type=checkbox]").count(),6);
+        assert(!await field("outputs.forceresultlive2d").isChecked());
         assert(!await field("display.autoplay").isChecked());
         assert(!await field("display.keyboardnavigation").isChecked());
         fs.appendFileSync(ini,"\n; external edit\n");
@@ -422,6 +423,7 @@ async function test() {
         await field("display.fastlogin").check();
         assert(!await field("display.experimentalguitar2p").isChecked());
         await field("display.experimentalguitar2p").check();
+        await field("outputs.forceresultlive2d").check();
         await field("display.autoplay").check();
         assert.match(await start.innerText(),/自动演奏/);
         await page.locator("#undo").click();
@@ -575,6 +577,7 @@ async function test() {
         assert.match(result,/KeyVolume=F8/);
         assert.match(result,/FastLogin=1/);
         assert.match(result,/ExperimentalGuitar2P=1/);
+        assert.match(result,/ForceResultLive2D=1/);
         assert.match(result,/AutoPlay=1/);
         assert.match(result,/FastStartup=1/);
         for(const key of ["SongSelect","Gameplay","ScoreResult",...charts.map(k=>"Gameplay"+k)])
@@ -612,7 +615,11 @@ async function test() {
         await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
         await page.locator("#pick-left").focus();
         await page.keyboard.press("Enter");
+        assert(await field("outputs.forceresultlive2d").isChecked());
+        assert(!await field("output.left.enabled").isChecked());
         await page.getByLabel("Enable this output").check();
+        assert(await field("output.left.renderlive2d").isVisible());
+        assert.equal(await field("outputs.forceresultlive2d").count(),0);
         await page.keyboard.press("Escape");
         await page.locator("#save").click();
         await page.waitForFunction(()=>document.getElementById("notice").textContent.includes("separate monitor"));
@@ -621,6 +628,7 @@ async function test() {
         await page.locator("#close").click();
         await page.locator("#pick-left").click();
         await page.getByLabel("Enable this output").uncheck();
+        assert(await field("outputs.forceresultlive2d").isChecked());
         await page.locator("#close").click();
         await page.locator("#pick-main").click();
         await page.locator("#desktop-rate").check();

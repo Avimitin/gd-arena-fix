@@ -280,6 +280,9 @@ bool parse_config(const wchar_t* ini_path, Config& out, std::string& error) {
         return false;
     if (!out.custom_routing)
         return true; // Spice2x owns output, so saved cabinet assignments are inactive.
+    if (!lookup(L"outputs", outputs, L"ForceResultLive2D", text, present, error) ||
+        (present && !parse_bool(text, out.force_result_live2d, "outputs.ForceResultLive2D", error)))
+        return false;
     if (!lookup(L"outputs", outputs, L"MissingMonitor", text, present, error))
         return false;
     if (!present) {
@@ -433,7 +436,11 @@ bool suppress_live2d_draw(Role role) {
     if (!state.requested)
         return false;
     const auto& route = state.config.routes[unsigned(role)];
-    return !(route.enabled && route.render_live2d);
+    if (route.enabled)
+        return !route.render_live2d;
+    // Delta reuses group 1 for the character behind the main results.
+    // Retain only that callback. No monitor, window or side copies are needed.
+    return !(role == Role::Left && state.config.force_result_live2d);
 }
 bool characters_shown(Role role) {
     return !suppress_live2d_draw(role);

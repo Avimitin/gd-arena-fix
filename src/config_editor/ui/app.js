@@ -83,7 +83,7 @@ function edit(id, value, gesture) {
     draft[prefix + "x"] = draft[prefix + "y"] = "0";
   }
   noticeKey = detail = "";
-  if (id.endsWith(".mode") || id.endsWith(".monitor") ||
+  if (id==="output.left.enabled" || id.endsWith(".mode") || id.endsWith(".monitor") ||
       (id.startsWith("output.") && id.endsWith(".refresh"))) {
     const focus=document.activeElement.id;
     renderPanel();
@@ -99,7 +99,7 @@ function restoreRendering() {
   checkpoint();
   Object.assign(draft, {"display.width":"3840","display.height":"2160","display.refresh":"60","display.animationtiming":"0",
     "display.notesmoothing":"0","display.diagnostics":"0","display.disablelive2d":"0","display.disablesidecompositing":"0",
-    "output.left.renderlive2d":"1","output.right.renderlive2d":"1"});
+    "output.left.renderlive2d":"1","output.right.renderlive2d":"1","outputs.forceresultlive2d":"0"});
   noticeKey = detail = "";
   renderPanel(); paint(); status(); request("draft");
 }

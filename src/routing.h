@@ -55,6 +55,7 @@ struct Config {
     bool missing_monitor_primary = false;
     std::array<RouteConfig, role_count> routes{};
     bool custom_routing = true; // Existing enabled INIs use the cabinet router.
+    bool force_result_live2d = false;
 };
 struct MonitorInfo {
     std::wstring device; // \\.\DISPLAYn
@@ -123,9 +124,8 @@ const std::string& last_error();
 // monitor set, so a disconnected monitor cannot permanently suppress a side):
 //  - a route that is configured off never shows its output, so the optional
 //    compositing copies proven to belong to that side are skipped;
-//  - the same rule drives the independent per-side Live2D draw gate: the side
-//    screen's Live2D draw callback returns without drawing when that side
-//    cannot show a character. The proven draw dataflow is
+//  - the left Live2D callback also supplies the results character. It can
+//    stay active with its output off. The draw dataflow is
 //    saved_characters[0] -> placements 1/3 -> render group 1 -> left screen and
 //    saved_characters[1] -> placements 2/5 -> render group 2 -> right screen,
 //    so a side is suppressed without touching the other side, the main screen,

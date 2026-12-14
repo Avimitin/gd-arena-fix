@@ -243,6 +243,7 @@ void Model::parse() {
         add(L"display", spec.name, spec.fallback);
     add(L"outputs", L"Enabled", L"0");
     add(L"outputs", L"CustomRouting", L"1");
+    add(L"outputs", L"ForceResultLive2D", L"0");
     add(L"outputs", L"MissingMonitor", L"disable");
     for (auto role : {L"main", L"left", L"right", L"touch"}) {
         auto s = L"output." + std::wstring(role);
@@ -400,6 +401,7 @@ void Model::restore_rendering() {
                               {L"disablesidecompositing", L"0"}})
         set(L"display." + std::wstring(key), value);
     set(L"output.left.renderlive2d", L"1");
+    set(L"outputs.forceresultlive2d", L"0");
     set(L"output.right.renderlive2d", L"1");
 }
 std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
@@ -479,6 +481,7 @@ std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const {
     }
     boolean(L"outputs.enabled");
     boolean(L"outputs.customrouting", on(L"outputs.enabled"));
+    boolean(L"outputs.forceresultlive2d", on(L"outputs.customrouting"));
     if (!on(L"outputs.customrouting"))
         return result;
     choice(L"outputs.missingmonitor", L"disable", L"primary", on(L"outputs.enabled"));

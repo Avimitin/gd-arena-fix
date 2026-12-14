@@ -327,6 +327,18 @@ void policy_test() {
         route_section(file.path, L"output.right", L"0", nullptr);
         check(gd::routing::load(file.path.c_str()), "main-only configuration loads");
         expect(true, true, true, true, "configured-off sides gate their own Live2D draw and compositing");
+        write_value(file.path, L"output.left", L"RenderLive2D", L"0");
+        write_value(file.path, L"outputs", L"ForceResultLive2D", L"1");
+        check(gd::routing::load(file.path.c_str()), "main-only results override loads");
+        expect(false, true, true, true, "only the left character callback survives for results");
+        check(!gd::routing::config().routes[unsigned(Role::Left)].enabled, "results never activate the output");
+        {
+            Env off(L"GDMOD_Outputs_ForceResultLive2D", L"0");
+            check(gd::routing::load(file.path.c_str()), "results opt-out override loads");
+            expect(true, true, true, true, "opt-out restores the original side gates");
+        }
+        write_value(file.path, L"outputs", L"ForceResultLive2D", L"2");
+        check(!gd::routing::load(file.path.c_str()), "invalid results switch rejected");
     }
     {
         // Independent sides: the left route off must not gate the right draw.
@@ -336,6 +348,9 @@ void policy_test() {
         route_section(file.path, L"output.right", L"1", L"1");
         check(gd::routing::load(file.path.c_str()), "left-off configuration loads");
         expect(true, false, true, false, "left-off keeps the right Live2D draw and compositing");
+        write_value(file.path, L"outputs", L"ForceResultLive2D", L"1");
+        check(gd::routing::load(file.path.c_str()), "results with right output loads");
+        expect(false, false, true, false, "restoring results keeps right compositing and skips left copies");
     }
     {
         // RenderLive2D=0 while the route stays enabled gates only that draw.
@@ -345,6 +360,9 @@ void policy_test() {
         route_section(file.path, L"output.right", L"1", L"1");
         check(gd::routing::load(file.path.c_str()), "RenderLive2D=0 configuration loads");
         expect(true, false, false, false, "RenderLive2D=0 skips one side's draw but keeps its compositing");
+        write_value(file.path, L"outputs", L"ForceResultLive2D", L"1");
+        check(gd::routing::load(file.path.c_str()), "enabled left with saved results override loads");
+        expect(true, false, false, false, "enabled left still respects its own RenderLive2D setting");
     }
     {
         File file{temporary_ini()};

@@ -12,15 +12,16 @@ export const studioTabs=["general","patches","keyboard","characters"];
 const patchGroups=[
   ["startup",["fastStartup","fastLogin"]],
   ["controls",["keyboardNavigation","experimentalGuitar2P"]],
+  ["scoreResult",["forceResultLive2D"]],
   ["testPlay",["autoPlay"]]
 ];
-const patchField=name=>"display."+name.toLowerCase();
+const patchField=name=>name==="forceResultLive2D"?"outputs.forceresultlive2d":"display."+name.toLowerCase();
 export function fieldPanel(id) {
   const [section,key]=id.split(".");
   if(section==="output")return key;
   if(section==="characters")return "characters";
-  if(section!=="display")return "general";
   if(patchGroups.some(([,names])=>names.some(name=>patchField(name)===id)))return "patches";
+  if(section!=="display")return "general";
   if(key.startsWith("key")||key==="premiumexit")return "keyboard";
   return ["width","height","refresh","animationtiming","notesmoothing"].includes(key)?"main":"general";
 }
@@ -144,15 +145,16 @@ export function renderSettings({selected, instrument, bindings, draft, devices, 
         String(info?.rates.includes(info.desktop)?info.desktop:(items[0]?.[0]||60)));
     }
     updateRates();
-    if(selected==="left"||selected==="right"){
-      const characters=toggle(basic,p+"renderlive2d","renderCharacters");
-      if(selected==="left"){
-        const note=element("p",t("leftCharacterNote"));
-        note.id="left-character-note";
-        characters.setAttribute("aria-describedby",note.id);
-        basic.append(note);
-      }
-    }
+    if(selected==="left"){
+      const enabled=draft[p+"enabled"]==="1";
+      const characters=enabled ? toggle(basic,p+"renderlive2d","renderCharacters")
+                               : toggle(basic,patchField("forceResultLive2D"),"forceResultLive2D");
+      const note=element("p",t(enabled?"leftCharacterNote":"forceResultLive2DHelp"));
+      note.id="left-character-note";
+      characters.setAttribute("aria-describedby",note.id);
+      basic.append(note);
+    }else if(selected==="right")
+      toggle(basic,p+"renderlive2d","renderCharacters");
     const geom=group(route,"geometry");
     for(const key of ["width","height","x","y"]){
       const control=number(geom,p+key,key,(exclusive && ["x","y"].includes(key)));
