@@ -17,6 +17,7 @@ Turn off the switch and restart to remove the two-player hooks. This build leave
 - **Style and lane** are shared at first. Use P2 red and green to move and P2 Start to confirm the highlighted choice. Use this method promptly to choose full GuitarFreaks before the Rookie tutorial starts.
 - **Difficulty and part** are individual. At song selection double-tap yellow to change between Guitar and Bass. Double-tap blue to change difficulty. Use pink plus pick to open the chart grid and confirm each player's choice. Check the highlight and the GO mark. The loading screen shows only one chart. After a failed stage the game can suggest a lower difficulty. Check both choices before confirming again.
 - **Settings** open with a double tap on pink at song selection. Edit one player's settings at a time. Use the guitar that opened the panel and double-tap pink again to finish.
+- **Stage results** use the game's two-player layout when both guitar slots are active. The character stays behind the score panels. Solo play keeps the ARENA result screen.
 
 ## Verification
 
@@ -32,7 +33,9 @@ Use `gd-arena-fix.log` to check for `Guitar P2 SDK input ready`, the HUD slot, `
 | Login | Present different cards and sign in each player with their own PIN and plan. Verify both player flags in song selection. |
 | Settings | Change speed for one player, close and reopen the editor, and check the other player's previous value. |
 | Chart selection | Choose different parts and difficulties, including Extreme and Master. Both charts should follow the same song time at each player's chosen speed. |
-| Gameplay and results | Verify simultaneous and isolated inputs, separate scores, the stage transition and individual results. |
+| Gameplay and results | Verify simultaneous and isolated inputs, separate scores, both result panels and the transition to the next stage. |
+
+For a repeatable clear, use **Patches → Autoplay** with two guests on a local server. Choose different charts so the two note totals can be checked against the results. Autoplay affects both sides and leaves score saving enabled. Turn it off and restart before using regular player cards.
 
 ### Local test results
 
@@ -44,6 +47,13 @@ The windowed test used 1280×720 at 120 Hz, two disposable cards on a loopback s
 | GHOST | Guitar Extreme 6.80 | Bass Master 7.70 | Simultaneous input produced 297 and 71. |
 | For UltraPlayers | Bass Extreme 7.00 | Guitar Master 9.10 | After switching parts the scores reached 313 and 81. |
 
-All three stages ended in failure after the short input checks. The game returned to the title sequence. The local server recorded one play and all three corresponding charts per card, including the instrument swap. Reversing the cards at the next login restored 2.0× in P1's settings and 1.0× in P2's. A cleared-stage result screen still needs verification.
+All three stages ended in failure after the short input checks. The game returned to the title sequence. The local server recorded one play and all three corresponding charts per card, including the instrument swap. Reversing the cards at the next login restored 2.0× in P1's settings and 1.0× in P2's.
+
+Two Smart EA guests cleared 朧 with built-in autoplay. Both players received SS with their own judgment totals, max combo and song skill. Each rank appeared to the left of its skill panel. The game advanced to the second stage. The guest run did not test saving a clear to two cards.
+
+| Player | Chart | Perfect / Max combo | Score | Song skill |
+| --- | --- | --- | --- | --- |
+| P1 | Guitar Extreme 6.00 | 496 / 496 | 1,397,000 | 120.00 |
+| P2 | Bass Extreme 6.05 | 443 / 443 | 1,438,748 | 121.00 |
 
 Smart EA guest runs also covered solo entry with the feature on and two guest players on different charts. A linked DrumMania session, physical controller and card hardware and live service behavior need separate validation.

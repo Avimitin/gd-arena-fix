@@ -204,6 +204,63 @@ inline void skin_init(InlineContext& c) {
         state[guitar_skin + guitar_skin_stride] = 0;
     }
 }
+// Only the current song's native slot flags decide the result layout. A
+// pending join or a previous two-player stage must not affect a solo result.
+inline bool split_result() {
+    const auto& p = target::get();
+    return memory<unsigned>(p.cabinet_instrument) == 1 && memory<unsigned>(p.entry_machine) == 3 &&
+           !memory<uint8_t>(p.guitar_layout) && memory<uint8_t>(p.player_active) &&
+           memory<uint8_t>(p.player_active + 1);
+}
+inline void result_asset(InlineContext& c) {
+    const auto& p = target::get();
+    // gdg_top03 in game_common_10 owns both 00-gdg_result and 01-gdg_result.
+    c.rcx = reinterpret_cast<uintptr_t>(at(split_result() ? p.guitar_result_common : p.guitar_result_live));
+}
+inline void result_version(InlineContext& c) {
+    const auto model = *reinterpret_cast<const uint32_t*>(c.rcx + 0x10);
+    c.cmp32(split_result() ? 0 : model, 0x4000);
+}
+// The shared layout has a skill color sprite, but ARENA loads only the
+// LIVE texture series. Bind that series to the common node, preserving the
+// native per-player color index, positioning and animation.
+inline void* result_skill_color(void* parent, const char* name) {
+    const auto& p = target::get();
+    auto find = reinterpret_cast<void* (*)(void*, const char*)>(at(p.result_find_child));
+    auto set_texture = reinterpret_cast<void (*)(void*, const char*)>(at(p.result_set_texture));
+    auto* node = find(parent, name);
+    if (node)
+        set_texture(node, "gdg_live_nr_skl_cl_00.png");
+    return node;
+}
+// This lookup thunk is local to regular result initialization. The common
+// layout uses the same sprites without ARENA's "live_" prefix. A missed
+// judgment lookup leaves all six rows showing frame zero (Perfect).
+inline void result_lookup(InlineContext& c) {
+    c.ip = reinterpret_cast<uintptr_t>(at(target::get().result_find_child));
+    if (!c.rdx || !split_result())
+        return;
+    static constexpr struct {
+        std::string_view live;
+        const char* common;
+    } names[] = {
+        {"gdg_live_nr_hantei00.png", "gdg_nr_hantei00.png"},   {"gdg_live_nr_cmd00.png", "gdg_nr_cmd00.png"},
+        {"gdg_live_nr_cmd10.png", "gdg_nr_cmd10.png"},         {"gdg_live_nr_cmd20.png", "gdg_nr_cmd20.png"},
+        {"gdg_live_nr_cmd30.png", "gdg_nr_cmd30.png"},         {"gdg_live_nr_cmd40.png", "gdg_nr_cmd40.png"},
+        {"gdg_live_info_stage00.png", "gdg_info_stage00.png"}, {"gdg_live_nr_backwh.png", "gdg_nr_backwh.png"},
+    };
+    const std::string_view name(reinterpret_cast<const char*>(c.rdx));
+    if (name == "00-gdg_live_nr_skl_cl_00.png") {
+        c.rdx = reinterpret_cast<uintptr_t>("00-gdg_nr_skl_cl_00.png");
+        c.ip = reinterpret_cast<uintptr_t>(result_skill_color);
+        return;
+    }
+    for (const auto& entry : names)
+        if (entry.live == name) {
+            c.rdx = reinterpret_cast<uintptr_t>(entry.common);
+            return;
+        }
+}
 // The three system music packs lack the Guitar+Bass stem d__k. Use
 // their standard Guitar menu mix d_bk. Leave every playable chart intact.
 inline void system_mix(InlineContext& c) {
@@ -232,6 +289,10 @@ inline void configure(std::vector<InlineHook>& hooks) {
     hooks.push_back({&p.guitar_mix_store, system_mix});
     hooks.push_back({&p.guitar_hud_init, hud_init});
     hooks.push_back({&p.guitar_hud_ready, lane_pass<true>});
+    hooks.push_back({&p.guitar_result_asset, result_asset});
+    hooks.push_back({&p.guitar_result_panels, result_version});
+    hooks.push_back({&p.guitar_result_preference, result_version});
+    hooks.push_back({&p.guitar_result_lookup, result_lookup});
     for (const auto& site : p.guitar_hud_checks)
         hooks.push_back({&site, lane_pass<false>});
     for (const auto& site : p.guitar_common_load)

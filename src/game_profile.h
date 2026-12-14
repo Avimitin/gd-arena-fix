@@ -472,6 +472,8 @@ struct Profile {
     Site keypad_poll;
     uintptr_t cabinet_instrument, p1_instrument_input;
     Site guitar_hud_init, guitar_hud_ready, guitar_skin_init;
+    Site guitar_result_asset, guitar_result_panels, guitar_result_preference, guitar_result_lookup;
+    uintptr_t guitar_result_live, guitar_result_common, result_find_child, result_set_texture;
     Site guitar_mix_store;
     uintptr_t guitar_mix, guitar_p2_tilt;
     std::array<Site, 5> guitar_hud_checks;
@@ -2065,6 +2067,14 @@ inline constexpr Profile delta{
     .guitar_hud_init = {0x180289F05, {0x48, 0x89, 0x7c, 0x24, 0x50}},
     .guitar_hud_ready = {0x18028966F, {0x81, 0x7a, 0x10, 0, 0x40, 0, 0}},
     .guitar_skin_init = {0x1803C1ADC, {0xC6, 0x80, 0x53, 0x1D, 0, 0, 0}},
+    .guitar_result_asset = {0x180289A9A, {0x48, 0x8D, 0x0D, 0xBF, 0xCE, 0x3A, 0x00}},
+    .guitar_result_panels = {0x180399F42, {0x81, 0x79, 0x10, 0, 0x40, 0, 0}},
+    .guitar_result_preference = {0x1803994D8, {0x81, 0x79, 0x10, 0, 0x40, 0, 0}},
+    .guitar_result_lookup = {0x180395C90, {0xE9, 0x4B, 0xE9, 0xDE, 0xFF}},
+    .guitar_result_live = 0x180636960,
+    .guitar_result_common = 0x18063FEB0,
+    .result_find_child = 0x1801845E0,
+    .result_set_texture = 0x180184320,
     .guitar_mix_store = {0x1801B68D3, {0x89, 0x3D, 0x4F, 0x03, 0xC8, 0x15}},
     .guitar_mix = 0x195E36C28,
     .guitar_p2_tilt = 0x1B04D3458,

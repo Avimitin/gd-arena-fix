@@ -82,6 +82,49 @@ static void verify_guitar_lanes(bool hooked) {
     memory<uint32_t>(p.cabinet_instrument) = 0;
     init();
     check(origin(0) == 619, "Drum cabinet remains untouched");
+    if (hooked) {
+        check(!strcmp(static_cast<const char*>(at(p.guitar_result_common)), "game_common_10") &&
+                  !strcmp(static_cast<const char*>(at(p.guitar_result_live)), "result_live10"),
+              "native result asset names match the profile");
+        auto& p1 = memory<uint8_t>(p.player_active);
+        const auto previous = p1;
+        for (unsigned mask = 0; mask < 32; ++mask) {
+            memory<uint32_t>(p.cabinet_instrument) = mask & 1;
+            memory<uint32_t>(p.entry_machine) = mask & 2 ? 3 : 2;
+            layout = !(mask & 4);
+            p1 = !!(mask & 8);
+            p2 = !!(mask & 16);
+            const bool split = mask == 31;
+            InlineContext c{};
+            guitar::result_asset(c);
+            check(c.rcx == reinterpret_cast<uintptr_t>(at(split ? p.guitar_result_common : p.guitar_result_live)),
+                  "two active guitars select the split result asset");
+            uint32_t version[5]{0, 0, 0, 0, 0x4000};
+            c.rcx = reinterpret_cast<uintptr_t>(version);
+            guitar::result_version(c);
+            check(bool(c.flags & 64) == !split, "panel lookup follows the result asset");
+            c.rdx = reinterpret_cast<uintptr_t>("gdg_live_nr_hantei00.png");
+            guitar::result_lookup(c);
+            check(c.ip == reinterpret_cast<uintptr_t>(at(p.result_find_child)) &&
+                      !strcmp(reinterpret_cast<const char*>(c.rdx),
+                              split ? "gdg_nr_hantei00.png" : "gdg_live_nr_hantei00.png"),
+                  "judgment labels use the selected layout's sprite");
+            const auto other = reinterpret_cast<uintptr_t>("gdg_rs_count");
+            c.rdx = other;
+            guitar::result_lookup(c);
+            check(c.rdx == other, "unchanged result child names pass through");
+            c.rdx = reinterpret_cast<uintptr_t>("00-gdg_live_nr_skl_cl_00.png");
+            guitar::result_lookup(c);
+            if (split) {
+                check(c.ip == reinterpret_cast<uintptr_t>(guitar::result_skill_color) &&
+                          !strcmp(reinterpret_cast<const char*>(c.rdx), "00-gdg_nr_skl_cl_00.png"),
+                      "only a split result rebinds the skill texture on the common node");
+            } else
+                check(c.ip == reinterpret_cast<uintptr_t>(at(p.result_find_child)), "solo skill art stays native");
+        }
+        p1 = previous;
+        memory<uint32_t>(p.cabinet_instrument) = 0;
+    }
     p2 = layout = 0;
     if (hooked)
         puts("PASS: P2 active selects native split origins and perspective, solo and drum unaffected");
@@ -199,7 +242,7 @@ static void guitar_two_player_test() {
     check(hooks.empty(), "Guitar P2 defaults off");
     config.guitar_two_player = true;
     guitar::configure(hooks);
-    check(hooks.size() == 24 && hooks[0].site == &fixture.entry_single_store, "entry and layout hooks even at 60 Hz");
+    check(hooks.size() == 28 && hooks[0].site == &fixture.entry_single_store, "entry and layout hooks even at 60 Hz");
     uint32_t source = 0, version[5]{};
     fixture.entry_instrument_source = reinterpret_cast<uintptr_t>(&source);
     for (source = 0; source < 2; ++source)
