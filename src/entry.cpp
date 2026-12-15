@@ -90,7 +90,7 @@ void initialize() {
         log("Routed -WINDOW bootstrap: query slot %p literal %p sites %p/%p", window_slot, at(rp.window_literal),
             at(rp.window_topology_return), at(rp.window_style_return));
     }
-    log("gd-arena-fix 0.1.23: %ux%u @ %u Hz; native main rendering", config.width, config.height, config.refresh);
+    log("gd-arena-fix 0.1.24: %ux%u @ %u Hz; native main rendering", config.width, config.height, config.refresh);
     set_transaction_hooks(std::move(extra)), install_timing_and_present();
     WHEN(routing::requested(), (routing::on_hooks_enabled(), routing_ready = true));
     HMODULE pinned = nullptr;
