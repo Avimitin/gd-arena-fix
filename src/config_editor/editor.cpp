@@ -548,6 +548,7 @@ struct PreviewRequest {
     unsigned slot;
 };
 std::optional<PreviewRequest> pending;
+std::map<std::wstring, Path> preview_media;
 std::map<std::wstring, std::wstring> video_requests;
 std::future<std::wstring> video_result;
 Path selected_log;
@@ -555,6 +556,209 @@ HANDLE game = nullptr;
 std::optional<DisplayCheck> pending_check;
 
 FN(void cancel_autosave(), KillTimer(window, save_timer); pending_save.clear())
+bool is_preview_field(std::wstring_view field) {
+    return field.starts_with(L"backgrounds.") || field.starts_with(L"shutters.") || field.starts_with(L"notes.");
+}
+const wchar_t* preview_media_kind(std::wstring_view field, const std::wstring& path) {
+    if (path.empty())
+        return nullptr;
+    std::error_code ec;
+    const Path p(path);
+    if (field.starts_with(L"notes.")) {
+        return gd::notes::kind(path) == gd::notes::Kind::Image && std::filesystem::is_regular_file(p, ec) ? L"image"
+                                                                                                          : nullptr;
+    }
+    if (field.starts_with(L"backgrounds.") || field.starts_with(L"shutters.")) {
+        const auto k = gd::backgrounds::kind(path);
+        if ((k != gd::backgrounds::Kind::Image && k != gd::backgrounds::Kind::Video) ||
+            !std::filesystem::is_regular_file(p, ec))
+            return nullptr;
+        return k == gd::backgrounds::Kind::Video ? L"video" : L"image";
+    }
+    return nullptr;
+}
+void sync_preview_media_from_model() {
+    preview_media.clear();
+    for (const auto& [k, f] : model.all_fields()) {
+        if (!is_preview_field(k))
+            continue;
+        const auto val = f.value();
+        if (preview_media_kind(k, val))
+            preview_media.emplace(k, Path(val));
+    }
+}
+const wchar_t* preview_mime(const Path& path) {
+    const auto ext = lower(path.extension().wstring());
+    if (ext == L".png")
+        return L"image/png";
+    if (ext == L".jpg" || ext == L".jpeg")
+        return L"image/jpeg";
+    if (ext == L".webp")
+        return L"image/webp";
+    if (ext == L".gif")
+        return L"image/gif";
+    if (ext == L".bmp")
+        return L"image/bmp";
+    if (ext == L".tif" || ext == L".tiff")
+        return L"image/tiff";
+    if (ext == L".mp4" || ext == L".m4v")
+        return L"video/mp4";
+    if (ext == L".webm")
+        return L"video/webm";
+    if (ext == L".mov")
+        return L"video/quicktime";
+    if (ext == L".mkv")
+        return L"video/x-matroska";
+    if (ext == L".avi")
+        return L"video/x-msvideo";
+    if (ext == L".wmv")
+        return L"video/x-ms-wmv";
+    return nullptr;
+}
+bool parse_u64(std::wstring_view s, uint64_t& out) {
+    if (s.empty())
+        return false;
+    uint64_t v = 0;
+    for (wchar_t c : s) {
+        if (c < L'0' || c > L'9')
+            return false;
+        const uint64_t d = uint64_t(c - L'0');
+        if (v > (UINT64_MAX - d) / 10)
+            return false;
+        v = v * 10 + d;
+    }
+    out = v;
+    return true;
+}
+bool parse_byte_range(std::wstring_view hdr, uint64_t file_size, uint64_t& start, uint64_t& end) {
+    while (!hdr.empty() && (hdr.front() == L' ' || hdr.front() == L'\t'))
+        hdr.remove_prefix(1);
+    while (!hdr.empty() && (hdr.back() == L' ' || hdr.back() == L'\t'))
+        hdr.remove_suffix(1);
+    if (hdr.size() < 6 || _wcsnicmp(hdr.data(), L"bytes=", 6) != 0)
+        return false;
+    hdr.remove_prefix(6);
+    const auto dash = hdr.find(L'-');
+    if (dash == hdr.npos || file_size == 0)
+        return false;
+    const auto s_part = hdr.substr(0, dash), e_part = hdr.substr(dash + 1);
+    if (!parse_u64(s_part, start) || start >= file_size)
+        return false;
+    if (e_part.empty()) {
+        end = file_size - 1;
+        return true;
+    }
+    if (!parse_u64(e_part, end) || end < start)
+        return false;
+    end = std::min<uint64_t>(end, file_size - 1);
+    return true;
+}
+struct TaskString {
+    LPWSTR p = nullptr;
+    FN(~TaskString(), CoTaskMemFree(p))
+};
+HRESULT serve_preview_media(ICoreWebView2Environment* env, ICoreWebView2WebResourceRequest* req, std::wstring_view rel,
+                            ComPtr<ICoreWebView2WebResourceResponse>& resp) {
+    if (const auto q = rel.find_first_of(L"?#"); q != rel.npos)
+        rel = rel.substr(0, q);
+    const auto it = preview_media.find(std::wstring(rel));
+    const wchar_t* mime = it != preview_media.end() ? preview_mime(it->second) : nullptr;
+    if (!mime) {
+        return env->CreateWebResourceResponse(nullptr, 404, L"Not found",
+                                              L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff", &resp);
+    }
+    HANDLE h = CreateFileW(it->second.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return env->CreateWebResourceResponse(nullptr, 404, L"Not found",
+                                              L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff", &resp);
+    }
+    Defer close_h{[&] {
+        if (h != INVALID_HANDLE_VALUE)
+            CloseHandle(h);
+    }};
+    LARGE_INTEGER sz{};
+    if (!GetFileSizeEx(h, &sz) || sz.QuadPart < 0) {
+        return env->CreateWebResourceResponse(nullptr, 404, L"Not found",
+                                              L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff", &resp);
+    }
+    const uint64_t file_size = uint64_t(sz.QuadPart);
+    ComPtr<ICoreWebView2HttpRequestHeaders> req_hdrs;
+    TaskString range_hdr;
+    const bool has_range = req && SUCCEEDED(req->get_Headers(&req_hdrs)) && req_hdrs &&
+                           SUCCEEDED(req_hdrs->GetHeader(L"Range", &range_hdr.p)) && range_hdr.p && *range_hdr.p;
+    if (has_range) {
+        uint64_t start = 0, end = 0;
+        if (!parse_byte_range(range_hdr.p, file_size, start, end)) {
+            const std::wstring h416 = L"Content-Range: bytes */" + std::to_wstring(file_size) +
+                                      L"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff";
+            return env->CreateWebResourceResponse(nullptr, 416, L"Range Not Satisfiable", h416.c_str(), &resp);
+        }
+        constexpr uint64_t max_chunk = 2ULL * 1024 * 1024;
+        end = std::min<uint64_t>(end, start + max_chunk - 1);
+        const size_t chunk_len = size_t(end - start + 1);
+        LARGE_INTEGER pos{};
+        pos.QuadPart = LONGLONG(start);
+        if (!SetFilePointerEx(h, pos, nullptr, FILE_BEGIN)) {
+            return env->CreateWebResourceResponse(nullptr, 404, L"Not found",
+                                                  L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff", &resp);
+        }
+        std::vector<BYTE> buf(chunk_len);
+        size_t total = 0;
+        while (total < chunk_len) {
+            DWORD got = 0;
+            if (!ReadFile(h, buf.data() + total, DWORD(chunk_len - total), &got, nullptr) || got == 0)
+                break;
+            total += got;
+        }
+        if (total == 0) {
+            return env->CreateWebResourceResponse(nullptr, 404, L"Not found",
+                                                  L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff", &resp);
+        }
+        end = start + total - 1;
+        ComPtr<IStream> strm;
+        strm.Attach(SHCreateMemStream(buf.data(), UINT(total)));
+        if (!strm)
+            return E_OUTOFMEMORY;
+        const std::wstring h206 = L"Content-Type: " + std::wstring(mime) +
+                                  L"\r\nAccept-Ranges: bytes\r\nContent-Range: bytes " + std::to_wstring(start) + L"-" +
+                                  std::to_wstring(end) + L"/" + std::to_wstring(file_size) + L"\r\nContent-Length: " +
+                                  std::to_wstring(total) +
+                                  L"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff";
+        return env->CreateWebResourceResponse(strm.Get(), 206, L"Partial Content", h206.c_str(), &resp);
+    }
+    ComPtr<IStream> strm;
+    constexpr uint64_t mem_limit = 32ULL * 1024 * 1024;
+    if (file_size <= mem_limit) {
+        std::vector<BYTE> buf(static_cast<size_t>(file_size));
+        size_t total = 0;
+        while (total < buf.size()) {
+            DWORD got = 0;
+            if (!ReadFile(h, buf.data() + total, DWORD(buf.size() - total), &got, nullptr) || got == 0)
+                break;
+            total += got;
+        }
+        if (total != buf.size()) {
+            return env->CreateWebResourceResponse(nullptr, 404, L"Not found",
+                                                  L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff", &resp);
+        }
+        strm.Attach(SHCreateMemStream(buf.empty() ? nullptr : buf.data(), UINT(buf.size())));
+    } else {
+        CloseHandle(h);
+        h = INVALID_HANDLE_VALUE;
+        if (FAILED(SHCreateStreamOnFileEx(it->second.c_str(), STGM_READ | STGM_SHARE_DENY_NONE, FILE_ATTRIBUTE_NORMAL,
+                                          FALSE, nullptr, &strm)))
+            strm.Reset();
+    }
+    if (!strm) {
+        return env->CreateWebResourceResponse(nullptr, 404, L"Not found",
+                                              L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff", &resp);
+    }
+    const std::wstring h200 = L"Content-Type: " + std::wstring(mime) + L"\r\nAccept-Ranges: bytes\r\nContent-Length: " +
+                              std::to_wstring(file_size) +
+                              L"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff";
+    return env->CreateWebResourceResponse(strm.Get(), 200, L"OK", h200.c_str(), &resp);
+}
 FN(void start_preview(), if (!pending || portrait.valid()) return; rendering = pending->id;
    portrait = std::async(std::launch::async, character_preview, Path(pending->path), pending->slot); pending.reset();
    SetTimer(window, 4, 30, nullptr))
@@ -572,10 +776,6 @@ FN(
         c < 32 ? (swprintf_s(buf, L"\\u%04x", unsigned(c)), out += buf) : (out += c);
     } return out + L"\"")
 FN(const wchar_t* jb(bool b), return b ? L"true" : L"false")
-struct TaskString {
-    LPWSTR p = nullptr;
-    FN(~TaskString(), CoTaskMemFree(p))
-};
 FN(void check_wv(HRESULT hr), if (FAILED(hr)) throw std::runtime_error("WebView2 initialization failed."))
 FN(void post(const std::wstring& json), webview->PostWebMessageAsJson(json.c_str()))
 
@@ -684,7 +884,7 @@ FN(
         if (cmd == L"load" || cmd == L"reload")
             return cancel_autosave(), dirty = false,
                                       WHEN(cmd == L"reload", (model = Model::open(model.path), model.prepare_studio())),
-                                      state();
+                                      sync_preview_media_from_model(), state();
         if (cmd == L"draft" || cmd == L"pauseSave" || cmd == L"resumeSave" || cmd == L"language" || cmd == L"monitors")
             return cmd == L"draft"        ? (void)(pending_save = L"autosave" + body.substr(5), dirty = true,
                                             SetTimer(window, save_timer, 650, nullptr))
@@ -716,6 +916,28 @@ FN(
             WHEN(line.size() == 1 && line[0] >= L'0' && line[0] <= L'2' && std::getline(input, req.path) &&
                      req.id.size() <= 16 && req.path.size() < 32767,
                  (req.slot = line[0] - L'0', pending = std::move(req), start_preview()));
+            return;
+        }
+        if (cmd == L"previewMedia") {
+            std::wstring id, field, p;
+            if (std::getline(input, id) && std::getline(input, field)) {
+                std::getline(input, p);
+                if (id.size() <= 32 && is_preview_field(field) && model.all_fields().contains(field)) {
+                    if (p.empty()) {
+                        preview_media.erase(field);
+                        post(L"{\"type\":\"mediaReady\",\"id\":" + quote(id) + L",\"field\":" + quote(field) +
+                             L",\"ok\":true,\"mediaKind\":\"none\"}");
+                    } else if (const auto* kind = preview_media_kind(field, p)) {
+                        preview_media[field] = Path(p);
+                        post(L"{\"type\":\"mediaReady\",\"id\":" + quote(id) + L",\"field\":" + quote(field) +
+                             L",\"ok\":true,\"mediaKind\":" + quote(kind) + L"}");
+                    } else {
+                        preview_media.erase(field);
+                        post(L"{\"type\":\"mediaReady\",\"id\":" + quote(id) + L",\"field\":" + quote(field) +
+                             L",\"ok\":false,\"mediaKind\":\"none\"}");
+                    }
+                }
+            }
             return;
         }
         if (cmd == L"checkVideo") {
@@ -818,6 +1040,7 @@ FN(
         else if (read_file(model.path) != model.loaded)
             throw std::runtime_error("The file changed on disk. Reload before launching.");
         model = std::move(next), dirty = false;
+        sync_preview_media_from_model();
         if (!launch)
             return state(true, automatic);
         state(), clear_labels(), game = start_game(plan), launch_status(plan, false);
@@ -880,6 +1103,13 @@ FN(void start_webview(), TaskString data; check_wv(SHGetKnownFolderPath(FOLDERID
                                e->get_Request(&req), req->get_Uri(&url.p);
                                ComPtr<IStream> strm;
                                std::wstring hdrs;
+                               const std::wstring preview_pfx = std::wstring(origin) + L"/__preview/";
+                               if (url.p && std::wstring_view(url.p).starts_with(preview_pfx)) {
+                                   ComPtr<ICoreWebView2WebResourceResponse> resp;
+                                   const HRESULT res = serve_preview_media(
+                                       env.Get(), req.Get(), std::wstring_view(url.p).substr(preview_pfx.size()), resp);
+                                   return SUCCEEDED(res) ? e->put_Response(resp.Get()) : res;
+                               }
                                for (const auto& a : assets)
                                    if (url.p && std::wstring(origin) + a.path == url.p) {
                                        const auto rs = FindResourceW(nullptr, MAKEINTRESOURCEW(a.id), RT_RCDATA);

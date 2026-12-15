@@ -209,10 +209,14 @@ async function test() {
         const field = id => page.locator('[id="' + id + '"]');
         assert.equal(await field("outputs.enabled").count(),0);
         assert.equal(await field("outputs.customrouting").count(),0);
+        assert.equal(await page.locator(".monitors").count(),0);
+        assert.equal(await page.locator("#identify").count(),0);
+        assert.equal(await page.locator("#inventory").count(),0);
         assert.equal(await page.locator("#pick-main small").textContent(),"Enabled");
         assert.equal(await page.locator("#pick-left small").textContent(),"Disabled");
         assert.equal(await page.locator("#launch-options").innerText(),"Launch Options");
         await page.locator("#pick-main").click();
+        assert.equal(await page.locator(".monitors").count(),1);
         assert(await field("output.main.monitor").isEnabled());
         await field("output.main.mode").selectOption("borderless");
         await page.waitForFunction(()=>document.getElementById("notice").textContent.startsWith("Saved."));
@@ -332,7 +336,7 @@ async function test() {
                         if(item.scrollWidth>item.clientWidth+1 || item.scrollHeight>item.clientHeight+1)
                             issues.push({locale,layout:"clipped toolbar command",id:item.id});
                     }
-                    for (const role of ["general","patches","characters","keyboard","main","left","right","touch"]) {
+                    for (const role of ["general","appearance","patches","keyboard","characters","main","left","right","touch"]) {
                         (document.getElementById("pick-"+role)||document.getElementById("tab-"+role)).click();
                         for(const tab of sheet.querySelectorAll("#studio-tabs button")){
                             if(tab.offsetWidth && tab.scrollWidth>tab.clientWidth+1)
@@ -366,6 +370,9 @@ async function test() {
         assert(await page.locator("#save-panel").isVisible());
         assert.equal(await field("outputs.enabled").count(),0);
         await page.locator("#language").selectOption("en");
+        await page.locator("#tab-appearance").click();
+        assert(await page.locator("#appearance-preview").isVisible());
+        assert(await page.locator("#scene").isHidden());
         const song=field("backgrounds.songselect"), beforeInvalid=readIni();
         await song.fill("missing");
         await page.waitForFunction(()=>document.getElementById("notice").textContent.includes("existing image"));
@@ -403,6 +410,8 @@ async function test() {
         assert.equal(await field("display.faststartup").count(),0);
         await page.locator("#tab-general").focus();
         await page.keyboard.press("ArrowRight");
+        assert.equal(await page.locator("#tab-appearance").getAttribute("aria-pressed"),"true");
+        await page.keyboard.press("ArrowRight");
         assert.equal(await page.locator("#tab-patches").getAttribute("aria-pressed"),"true");
         assert.equal(await page.locator("#fields input[type=checkbox]").count(),6);
         assert(!await field("outputs.forceresultlive2d").isChecked());
@@ -430,7 +439,9 @@ async function test() {
         assert(!await field("display.autoplay").isChecked());
         await page.locator("#redo").click();
         assert(await field("display.autoplay").isChecked());
-        await page.locator("#tab-general").click();
+        await page.locator("#tab-appearance").click();
+        assert(await page.locator("#appearance-preview").isVisible());
+        assert(await page.locator("#scene").isHidden());
         const background=path.join(root,"src/config_editor/ui/textures/result.png");
         const charts=["Basic","Advanced","Extreme","Master","RookieBasic","RookieAdvanced"];
         const selector=page.locator("#background-difficulty");
@@ -440,14 +451,72 @@ async function test() {
             assert(await input.isVisible());
             assert.equal(await input.inputValue(),"");
             await input.fill(background);
+            await page.waitForFunction(id=>document.getElementById("app-bg-img").src.includes("/__preview/"+id), "backgrounds."+scene);
             const reset=input.locator("..").locator("button").last();
             await reset.click();
             assert.equal(await input.inputValue(),"");
             assert(await reset.isDisabled());
             await input.fill(background);
+            await page.waitForFunction(id=>document.getElementById("app-bg-img").src.includes("/__preview/"+id), "backgrounds."+scene);
         }
         await selector.selectOption("gameplay");
         assert.equal(await field("backgrounds.gameplay").inputValue(),background);
+        assert.equal(await page.locator("#appearance-inst-tabs").count(),0);
+        assert.equal(await page.locator("#shutter-slot").count(),0);
+        assert.equal(await page.locator("#note-instrument").count(),0);
+        await page.locator("#instrument").selectOption("guitar");
+        assert.equal(await page.locator("#appearance-stage").getAttribute("data-inst"),"guitar");
+        assert.equal(await page.locator("#app-notes .app-note").count(),6);
+        assert(await field("shutters.guitarhidden").isVisible());
+        assert(await field("shutters.guitarsudden").isVisible());
+        assert.equal(await page.locator('#notes input[id^="notes.guitar"]').count(),6);
+        assert.equal(await page.locator('[id^="shutters.drum"], [id^="notes.drum"]').count(),0);
+        const sharedDetails=page.locator('#shutters details[data-group="shutter-shared"]');
+        assert.equal(await sharedDetails.locator("input").count(),4);
+        for(const id of ["shutters.guitar","shutters.hidden","shutters.sudden","shutters.board"])
+            assert.equal(await sharedDetails.locator('[id="'+id+'"]').count(),1);
+        assert(!(await sharedDetails.evaluate(d=>d.open)));
+        await sharedDetails.locator("summary").click();
+        assert(await sharedDetails.evaluate(d=>d.open));
+        for(const id of ["shutters.guitar","shutters.hidden","shutters.sudden","shutters.board"])
+            assert(await field(id).isVisible());
+        const shutterInp=field("shutters.guitarhidden");
+        await shutterInp.fill(background);
+        await page.waitForFunction(()=>document.querySelector("#app-hidden img")?.getAttribute("src")?.includes("/__preview/shutters.guitarhidden"));
+        assert(await page.locator("#app-hidden img").isVisible());
+        await page.locator("#show-shutters").uncheck();
+        assert(await page.locator("#app-hidden").isHidden());
+        await page.locator("#show-shutters").check();
+        assert(await page.locator("#app-hidden").isVisible());
+        await page.locator("#shutter-depth").evaluate(el=>{ el.value="35"; el.dispatchEvent(new Event("input")); });
+        assert.equal(await page.locator("#shutter-depth-value").textContent(),"35%");
+        assert.equal(await page.locator("#app-sudden").evaluate(el=>el.style.height),"35%");
+        await shutterInp.locator("..").locator("button").last().click();
+        assert.equal(await shutterInp.inputValue(),"");
+        const noteInp=field("notes.guitarred");
+        await noteInp.fill(background);
+        await page.waitForFunction(()=>document.querySelector('#app-notes [data-note-key="guitarred"] img')?.getAttribute("src")?.includes("/__preview/notes.guitarred"));
+        assert(await page.locator('#app-notes [data-note-key="guitarred"] img').isVisible());
+        await noteInp.locator("..").locator("button").last().click();
+        assert.equal(await page.locator('#app-notes [data-note-key="guitarred"] img').count(),0);
+        await page.locator("#instrument").selectOption("drum");
+        assert.equal(await page.locator("#appearance-stage").getAttribute("data-inst"),"drum");
+        assert.equal(await page.locator("#app-notes .app-note").count(),9);
+        assert(await field("shutters.drumhidden").isVisible());
+        assert(await field("shutters.drumsudden").isVisible());
+        assert.equal(await page.locator('#notes input[id^="notes.drum"]').count(),9);
+        assert.equal(await page.locator('[id^="shutters.guitar"], [id^="notes.guitar"]').count(),0);
+        assert(await sharedDetails.evaluate(d=>d.open));
+        for(const id of ["shutters.drum","shutters.hidden","shutters.sudden","shutters.board"])
+            assert(await field(id).isVisible());
+        const basePh=await field("shutters.drumhidden").getAttribute("placeholder");
+        await field("shutters.board").fill(background);
+        assert.notEqual(await field("shutters.drumhidden").getAttribute("placeholder"),basePh);
+        assert.match(await sharedDetails.locator("summary").textContent(),/•$/);
+        await field("shutters.board").locator("..").locator("button").last().click();
+        assert.equal(await field("shutters.drumhidden").getAttribute("placeholder"),basePh);
+        await sharedDetails.locator("summary").click();
+        assert(!(await sharedDetails.evaluate(d=>d.open)));
         await page.locator("#tab-characters").click();
         assert.equal(await page.locator(".model-card").count(),3);
         assert(await page.locator("#scene").isHidden());
