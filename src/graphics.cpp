@@ -4,8 +4,11 @@
 #include "frame_profile.h"
 #include "live2d_fit.h"
 #include "navigation.h"
+#include "notes.h"
 #include "routing.h"
+#include "shutters.h"
 #include "video_transfer.h"
+#include "webp_image.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -112,8 +115,9 @@ struct InternalCall {
     FN(~InternalCall(), internal_call = prev)
 };
 
-FN(void release_canvas(), backgrounds::reset(); characters::reset(); navigation::reset(); overlay_chain.Reset();
-   native_main_chain.Reset(); canvas_bound = movie_canvas_bound = canvas_is_backbuffer = false;
+FN(void release_canvas(), backgrounds::reset(); characters::reset(); notes::reset(); shutters::reset();
+   navigation::reset(); overlay_chain.Reset(); native_main_chain.Reset();
+   canvas_bound = movie_canvas_bound = canvas_is_backbuffer = false;
    WHEN(canvas, (canvas->Release(), canvas = nullptr)))
 FN(IDirect3DSurface9* physical_backbuffer(), InternalCall bypass; IDirect3DSurface9* surf = nullptr;
    using Fn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, UINT, UINT, D3DBACKBUFFER_TYPE, IDirect3DSurface9**);
@@ -210,8 +214,9 @@ FN(
 static HK(set_texture, (IDirect3DDevice9Ex * o, DWORD stage, IDirect3DBaseTexture9* tex)->HRESULT,
           return orig_vfn<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, DWORD, IDirect3DBaseTexture9*)>(o, 65)(
               o, stage,
-              (o == device && !internal_call && !movie_canvas_bound && !stage && tex) ? backgrounds::substitute(tex)
-                                                                                      : tex));
+              (o == device && !internal_call && !movie_canvas_bound && !stage && tex)
+                  ? notes::substitute(shutters::substitute(backgrounds::substitute(tex)))
+                  : tex));
 static HK(
     stretch_rect,
     (IDirect3DDevice9Ex * o, IDirect3DSurface9* s, const RECT* sr, IDirect3DSurface9* d, const RECT* dr,
@@ -448,8 +453,9 @@ static HK(create_device,
                             set_mapped<RECT, 75, map_rect>, get_mapped<RECT, 76, map_rect>, draw_primitive_up,
                             set_vertex_shader_constant_f};
           for (size_t i = 0; i < std::size(slots); ++i) hook_method(device, 134, slots[i], fns[i]);
-          WHEN(movie_canvas_slot, (hook_method(device, 134, 34, reinterpret_cast<void*>(stretch_rect)),
-                                   hook_method(device, 134, 65, reinterpret_cast<void*>(set_texture))));
+          WHEN(movie_canvas_slot, hook_method(device, 134, 34, reinterpret_cast<void*>(stretch_rect)));
+          WHEN(movie_canvas_slot || (game && (config.notes.enabled() || config.shutters.enabled())),
+               hook_method(device, 134, 65, reinterpret_cast<void*>(set_texture)));
           if (!make_canvas()) return release_canvas(), device->Release(), device = *out = nullptr, D3DERR_NOTAVAILABLE;
           D3DDISPLAYMODE actual{}; routing::on_device_ready();
           WHEN(SUCCEEDED(device->GetDisplayMode(0, &actual)),
@@ -469,21 +475,32 @@ struct Crop {
        width = std::max(1u, std::min(w, h * 16 / 9)); height = std::max(1u, std::min(h, w * 9 / 16));
        x = (w - width) / 2; y = (h - height) / 2)
 };
-FN(void load_image(const wchar_t* file, Frame& f), ComPtr<IWICImagingFactory> fac; ComPtr<IWICBitmapDecoder> dec;
-   ComPtr<IWICBitmapFrameDecode> src; ComPtr<IWICBitmapClipper> clip; ComPtr<IWICBitmapScaler> sc;
-   ComPtr<IWICFormatConverter> conv; UINT w, h;
-   check_hresult(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&fac)));
-   check_hresult(fac->CreateDecoderFromFilename(file, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec));
-   check_hresult(dec->GetFrame(0, &src)); check_hresult(src->GetSize(&w, &h)); const Crop c(w, h);
-   f.width = std::min(c.width, 1920u); f.height = std::min(c.height, 1080u);
-   f.pixels.resize(size_t(f.width) * f.height * 4); WICRect r{int(c.x), int(c.y), int(c.width), int(c.height)};
-   check_hresult(fac->CreateBitmapClipper(&clip)); check_hresult(clip->Initialize(src.Get(), &r));
-   check_hresult(fac->CreateBitmapScaler(&sc));
-   check_hresult(sc->Initialize(clip.Get(), f.width, f.height, WICBitmapInterpolationModeFant));
-   check_hresult(fac->CreateFormatConverter(&conv));
-   check_hresult(conv->Initialize(sc.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0,
-                                  WICBitmapPaletteTypeCustom));
-   check_hresult(conv->CopyPixels(nullptr, f.width * 4, UINT(f.pixels.size()), f.pixels.data())))
+FN(
+    void load_image(const wchar_t* file, Frame& f), ComPtr<IWICImagingFactory> fac; ComPtr<IWICBitmapDecoder> dec;
+    ComPtr<IWICBitmapSource> src; ComPtr<IWICBitmapClipper> clip; ComPtr<IWICBitmapScaler> sc;
+    ComPtr<IWICFormatConverter> conv; UINT w = 0, h = 0;
+    check_hresult(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&fac)));
+    const HRESULT hr = fac->CreateDecoderFromFilename(file, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand,
+                                                      &dec);
+    if (SUCCEEDED(hr)) {
+        ComPtr<IWICBitmapFrameDecode> frm;
+        check_hresult(dec->GetFrame(0, &frm));
+        check_hresult(frm->GetSize(&w, &h));
+        src = frm;
+    } else {
+        const auto bytes = characters::read_file(file, 64 << 20);
+        WHEN(!webp::has_riff_magic(bytes), check_hresult(hr));
+        src = webp::decode_first_frame(fac.Get(), bytes, false, w, h);
+    } const Crop c(w, h);
+    f.width = std::min(c.width, 1920u); f.height = std::min(c.height, 1080u);
+    f.pixels.resize(size_t(f.width) * f.height * 4); WICRect r{int(c.x), int(c.y), int(c.width), int(c.height)};
+    check_hresult(fac->CreateBitmapClipper(&clip)); check_hresult(clip->Initialize(src.Get(), &r));
+    check_hresult(fac->CreateBitmapScaler(&sc));
+    check_hresult(sc->Initialize(clip.Get(), f.width, f.height, WICBitmapInterpolationModeFant));
+    check_hresult(fac->CreateFormatConverter(&conv));
+    check_hresult(conv->Initialize(sc.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0,
+                                   WICBitmapPaletteTypeCustom));
+    check_hresult(conv->CopyPixels(nullptr, f.width * 4, UINT(f.pixels.size()), f.pixels.data())))
 FN(GUID decoder_profile(const GUID& c),
    const GUID* const tbl[]{&MFVideoFormat_H264,    &D3D11_DECODER_PROFILE_H264_VLD_NOFGT,
                            &MFVideoFormat_H264_ES, &D3D11_DECODER_PROFILE_H264_VLD_NOFGT,
@@ -840,6 +857,55 @@ struct PmxModel {
         upload(vertices.Get(), mesh.vertices); upload(indices.Get(), mesh.indices))
 };
 PmxModel pmx_models[std::size(names)];
+struct ImageModel {
+    ComPtr<IDirect3DTexture9> texture;
+    float half_width{}, half_height{};
+    unsigned width{}, height{};
+    bool failed = false;
+    FN(
+        void load(IDirect3DDevice9* d, const fs::path& file),
+        struct Com {
+            HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            FN(~Com(), WHEN(SUCCEEDED(hr), CoUninitialize()))
+        } com;
+        auto data = read_file(file, 64 << 20);
+        WHEN(data.empty() || data.size() > UINT_MAX, throw std::runtime_error("invalid image size"));
+        ComPtr<IWICImagingFactory> fac; ComPtr<IWICBitmapSource> orig; UINT w = 0, h = 0;
+        check_hresult(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&fac)));
+        if (webp::has_riff_magic(data)) { orig = webp::decode_first_frame(fac.Get(), data, false, w, h); } else {
+            ComPtr<IWICStream> stream;
+            ComPtr<IWICBitmapDecoder> dec;
+            ComPtr<IWICBitmapFrameDecode> frm;
+            check_hresult(fac->CreateStream(&stream));
+            check_hresult(stream->InitializeFromMemory(data.data(), UINT(data.size())));
+            check_hresult(fac->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &dec));
+            check_hresult(dec->GetFrame(0, &frm));
+            check_hresult(frm->GetSize(&w, &h));
+            orig = frm;
+        } const UINT ow = w,
+        oh = h;
+        TextureBudget budget; budget.fit(w, h); ComPtr<IWICBitmapSource> src = orig; if (w != ow || h != oh) {
+            ComPtr<IWICBitmapScaler> sc;
+            check_hresult(fac->CreateBitmapScaler(&sc));
+            check_hresult(sc->Initialize(orig.Get(), w, h, WICBitmapInterpolationModeFant));
+            src = sc;
+        } ComPtr<IWICFormatConverter>
+            conv;
+        check_hresult(fac->CreateFormatConverter(&conv));
+        check_hresult(conv->Initialize(src.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0,
+                                       WICBitmapPaletteTypeCustom));
+        const UINT stride = w * 4; std::vector<uint8_t> pixels(size_t(stride) * h);
+        check_hresult(conv->CopyPixels(nullptr, stride, UINT(pixels.size()), pixels.data())); InternalCall bypass;
+        ComPtr<IDirect3DTexture9> sys, gpu;
+        check_hresult(d->CreateTexture(w, h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &sys, nullptr));
+        check_hresult(d->CreateTexture(w, h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &gpu, nullptr));
+        D3DLOCKED_RECT lk{}; check_hresult(sys->LockRect(0, &lk, nullptr, 0)); for (UINT y = 0; y < h; ++y)
+            memcpy(static_cast<uint8_t*>(lk.pBits) + size_t(y) * lk.Pitch, pixels.data() + size_t(y) * stride, stride);
+        check_hresult(sys->UnlockRect(0)); check_hresult(d->UpdateTexture(sys.Get(), gpu.Get()));
+        texture = std::move(gpu); const float ext = float(std::max(w, h)); half_width = float(w) / ext;
+        half_height = float(h) / ext; width = w; height = h)
+};
+ImageModel image_models[std::size(names)];
 ComPtr<IDirect3DSurface9> pmx_depth;
 ComPtr<IDirect3DStateBlock9> pmx_state;
 
@@ -901,6 +967,67 @@ FN(
         }
         off += p.count;
     } return true)
+FN(
+    bool render_image(IDirect3DDevice9* d, const ImageModel& model, const float* m, Placement pl), D3DVIEWPORT9 vp{};
+    D3DSURFACE_DESC desc{}; ComPtr<IDirect3DSurface9> rt;
+    if (!model.texture || FAILED(d->GetViewport(&vp)) || !vp.Width || !vp.Height ||
+        FAILED(d->GetRenderTarget(0, &rt)) || FAILED(rt->GetDesc(&desc)) ||
+        uint64_t(desc.Width) * desc.Height > 4096u * 4096u || desc.MultiSampleType != D3DMULTISAMPLE_NONE) return false;
+    InternalCall bypass;
+    if (FAILED(!pmx_state ? d->CreateStateBlock(D3DSBT_ALL, &pmx_state) : pmx_state->Capture())) return false;
+    struct Guard{FN(~Guard(), WHEN(pmx_state, SUCCEEDED(pmx_state->Apply())))} guard; d->SetVertexShader(nullptr);
+    d->SetPixelShader(nullptr); d->SetFVF(D3DFVF_XYZ | D3DFVF_TEX1);
+    static constexpr DWORD rs[]{D3DRS_ZENABLE,
+                                0,
+                                D3DRS_ZWRITEENABLE,
+                                0,
+                                D3DRS_LIGHTING,
+                                0,
+                                D3DRS_STENCILENABLE,
+                                0,
+                                D3DRS_FOGENABLE,
+                                0,
+                                D3DRS_CULLMODE,
+                                D3DCULL_NONE,
+                                D3DRS_COLORWRITEENABLE,
+                                15,
+                                D3DRS_ALPHATESTENABLE,
+                                0,
+                                D3DRS_ALPHABLENDENABLE,
+                                1,
+                                D3DRS_BLENDOP,
+                                D3DBLENDOP_ADD,
+                                D3DRS_SRCBLEND,
+                                D3DBLEND_SRCALPHA,
+                                D3DRS_DESTBLEND,
+                                D3DBLEND_INVSRCALPHA,
+                                D3DRS_SEPARATEALPHABLENDENABLE,
+                                1,
+                                D3DRS_BLENDOPALPHA,
+                                D3DBLENDOP_ADD,
+                                D3DRS_SRCBLENDALPHA,
+                                D3DBLEND_ONE,
+                                D3DRS_DESTBLENDALPHA,
+                                D3DBLEND_INVSRCALPHA};
+    for (size_t i = 0; i < std::size(rs); i += 2) d->SetRenderState(D3DRENDERSTATETYPE(rs[i]), rs[i + 1]);
+    static constexpr DWORD ss[]{D3DSAMP_MAGFILTER, D3DTEXF_LINEAR, D3DSAMP_MINFILTER, D3DTEXF_LINEAR, D3DSAMP_MIPFILTER,
+                                D3DTEXF_NONE, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP};
+    for (size_t i = 0; i < std::size(ss); i += 2) d->SetSamplerState(0, D3DSAMPLERSTATETYPE(ss[i]), ss[i + 1]);
+    static constexpr DWORD tss[]{D3DTSS_TEXCOORDINDEX, 0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE, D3DTSS_COLOROP,
+                                 D3DTOP_SELECTARG1, D3DTSS_COLORARG1, D3DTA_TEXTURE, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1,
+                                 D3DTSS_ALPHAARG1, D3DTA_TEXTURE};
+    for (size_t i = 0; i < std::size(tss); i += 2)
+        d->SetTextureStageState(0, D3DTEXTURESTAGESTATETYPE(tss[i]), tss[i + 1]);
+    d->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    d->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE); D3DMATRIX id{}, proj{};
+    id._11 = id._22 = id._33 = id._44 = 1; proj = id;
+    const PmxFrame frm(model.half_width, model.half_height, m[0], m[5], m[12], m[13]); proj._11 = frm.sx;
+    proj._22 = frm.sy; proj._41 = frm.x; proj._42 = frm.y; pl.apply(&proj._11); proj._33 = .25f; proj._43 = .5f;
+    d->SetTransform(D3DTS_WORLD, &id); d->SetTransform(D3DTS_VIEW, &id); d->SetTransform(D3DTS_PROJECTION, &proj);
+    d->SetTexture(0, model.texture.Get()); struct QuadVertex { float x, y, z, u, v; };
+    const float hw = model.half_width, hh = model.half_height; const QuadVertex quad[]{
+        {-hw, hh, 0.f, 0.f, 0.f}, {hw, hh, 0.f, 1.f, 0.f}, {-hw, -hh, 0.f, 0.f, 1.f}, {hw, -hh, 0.f, 1.f, 1.f}};
+    return SUCCEEDED(d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(QuadVertex))))
 
 void*(__fastcall* original_load)(void*, unsigned*);
 void*(__fastcall* original_create)(void*, const char*);
@@ -1010,9 +1137,11 @@ HK(
             WHEN(e.model == model, e = {});
         try {
             const auto t = slot < slots ? kind(config.characters[slot]) : Kind::Original;
-            WHEN(t == Kind::Pmx || (t == Kind::Live2D && (auto_fit || config.placement[slot].changed())),
+            WHEN(t == Kind::Pmx || t == Kind::Image ||
+                     (t == Kind::Live2D && (auto_fit || config.placement[slot].changed())),
                  (std::move_backward(models.begin(), models.end() - 1, models.end()), models.front() = {model, slot, t},
-                  WHEN(t == Kind::Pmx, log("Characters: %ls PMX attached", names[slot]))));
+                  WHEN(t == Kind::Pmx, log("Characters: %ls PMX attached", names[slot])),
+                  WHEN(t == Kind::Image, log("Characters: %ls image attached", names[slot]))));
         } catch (...) {
         }
     } return model);
@@ -1043,6 +1172,7 @@ FN(void measure(Instance& inst, const uint8_t* model, const float* view),
                     break;
                 }
         } if (sel.kind == Kind::Pmx && draw_pmx(sel.slot, view)) return 0;
+        if (sel.kind == Kind::Image && draw_image(sel.slot, view)) return 0;
         if (sel.kind == Kind::Live2D && replaced[sel.slot] && (sel.fit.ready || config.placement[sel.slot].changed())) {
             struct {
                 uintptr_t vtable;
@@ -1056,7 +1186,8 @@ FN(bool matches(const target::Site& s),
    return s.address && s.signature.length && !memcmp(at(s.address), s.signature.storage.data(), s.signature.length))
 } // namespace
 
-FN(void reset(), pmx_depth.Reset(); pmx_state.Reset(); for (auto& m : pmx_models) m = {})
+FN(void reset(), pmx_depth.Reset(); pmx_state.Reset(); for (auto& m : pmx_models) m = {};
+   for (auto& m : image_models) m = {})
 FN(
     bool draw_pmx(size_t slot, const float* proj), auto& m = pmx_models[slot]; auto* d = device();
     if (!d || m.failed) return false; try {
@@ -1071,8 +1202,25 @@ FN(
     m.failed = true; pmx_depth.Reset(); pmx_state.Reset();
     log("Characters: %ls PMX load or draw failed, using original", names[slot]); return false)
 FN(
-    void configure(const target::Profile& p, std::vector<DiagnosticHook>& hooks), bool live = false, pmx = false;
-    for (const auto& path : config.characters) live |= kind(path) == Kind::Live2D, pmx |= kind(path) == Kind::Pmx;
+    bool draw_image(size_t slot, const float* proj), auto& m = image_models[slot]; auto* d = device();
+    if (!d || m.failed) return false; try {
+        const bool first = !m.texture;
+        WHEN(first, (log("Characters: %ls preparing image", names[slot]), m.load(d, config.characters[slot])));
+        if (render_image(d, m, proj, config.placement[slot]))
+            return WHEN(first, log("Characters: %ls image rendered (%ux%u, projection %.2f %.2f %.2f %.2f)",
+                                   names[slot], m.width, m.height, proj[0], proj[5], proj[12], proj[13])),
+                   true;
+    } catch (const winrt::hresult_error& e) {
+        log("Characters: %ls image error (%08lx)", names[slot], long(e.code()));
+    } catch (const std::exception& e) { log("Characters: %ls image error (%s)", names[slot], e.what()); } catch (...) {
+    } m = {};
+    m.failed = true; pmx_state.Reset(); log("Characters: %ls image load or draw failed, using original", names[slot]);
+    return false)
+FN(
+    void configure(const target::Profile& p, std::vector<DiagnosticHook>& hooks), bool live = false, pmx = false,
+    img = false;
+    for (const auto& path : config.characters) live |= kind(path) == Kind::Live2D, pmx |= kind(path) == Kind::Pmx,
+    img |= kind(path) == Kind::Image;
     auto hk =
         [&](const target::Site& s, auto* fn, auto** orig) {
             hooks.push_back(bind_hook(s, reinterpret_cast<void*>(fn), reinterpret_cast<void**>(orig)));
@@ -1084,12 +1232,12 @@ FN(
     auto_fit = live && config.live2d_auto_fit && matches(p.drawable_count) && matches(p.drawable_flags) &&
                matches(p.drawable_opacity) && matches(p.drawable_sizes) && matches(p.drawable_xy);
     WHEN(live && config.live2d_auto_fit && !auto_fit, log("Characters: Auto Fit disabled, Cubism signature mismatch"));
-    WHEN(pmx || auto_fit ||
+    WHEN(pmx || img || auto_fit ||
              (live &&
               std::any_of(config.placement.begin(), config.placement.end(), [](auto v) { return v.changed(); })),
          (matches(p.cubism_model) && matches(p.cubism_draw))
              ? (hk(p.cubism_model, create, &original_create), hk(p.cubism_draw, draw, &original_draw))
-             : log("Characters: PMX and character framing disabled, renderer signature mismatch")))
+             : log("Characters: PMX, image, and character framing disabled, renderer signature mismatch")))
 } // namespace characters
 } // namespace gd
 #undef HK

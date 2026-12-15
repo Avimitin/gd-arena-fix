@@ -17,6 +17,24 @@ set(CMAKE_PDB_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/symbols/$<0:>")
 
 find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 include(CTest)
+include(FetchContent)
+
+set(WEBP_BUILD_ANIM_UTILS OFF CACHE BOOL "" FORCE)
+set(WEBP_BUILD_CWEBP OFF CACHE BOOL "" FORCE)
+set(WEBP_BUILD_DWEBP OFF CACHE BOOL "" FORCE)
+set(WEBP_BUILD_GIF2WEBP OFF CACHE BOOL "" FORCE)
+set(WEBP_BUILD_IMG2WEBP OFF CACHE BOOL "" FORCE)
+set(WEBP_BUILD_VWEBP OFF CACHE BOOL "" FORCE)
+set(WEBP_BUILD_WEBPINFO OFF CACHE BOOL "" FORCE)
+set(WEBP_BUILD_LIBWEBPMUX OFF CACHE BOOL "" FORCE)
+set(WEBP_BUILD_WEBPMUX OFF CACHE BOOL "" FORCE)
+set(WEBP_BUILD_EXTRAS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(libwebp
+    URL https://codeload.github.com/webmproject/libwebp/zip/refs/tags/v1.5.0
+    URL_HASH SHA256=7def360f5294e416cf05f1e9bfc12da54ecd6498a9df85d1a61f820e881cfd42
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(libwebp)
 
 add_library(minhook STATIC
     third_party/minhook/src/buffer.c
@@ -29,6 +47,8 @@ target_compile_options(minhook PRIVATE /W3)
 add_library(gd-core OBJECT
     src/platform.cpp
     src/graphics.cpp
+    src/notes.cpp
+    src/shutters.cpp
     src/timing.cpp
     src/routing.cpp
     src/scene_timing.cpp
@@ -38,7 +58,7 @@ add_library(gd-core OBJECT
 target_compile_options(gd-core PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:/W4;/EHsc>")
 # Preserve direct function addresses for the assembly bridges and unwind checks.
 target_link_options(gd-core INTERFACE /INCREMENTAL:NO)
-target_link_libraries(gd-core PUBLIC minhook bcrypt user32 comctl32 gdi32 d3d9 d3d11 dxgi dxguid pdh windowsapp windowscodecs ole32 mfplat mfreadwrite mfuuid)
+target_link_libraries(gd-core PUBLIC minhook webpdemux bcrypt user32 comctl32 gdi32 d3d9 d3d11 dxgi dxguid pdh windowsapp windowscodecs ole32 mfplat mfreadwrite mfuuid)
 
 # spice2x loads the DLL through LoadLibrary; it exports no link-time API.
 add_library(gd-arena-fix MODULE src/entry.cpp src/licenses.rc)
@@ -46,9 +66,9 @@ set_target_properties(gd-arena-fix PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${GD_OUT
     RUNTIME_OUTPUT_DIRECTORY "${GD_OUTPUT_DIR}/modules/$<0:>")
 target_link_libraries(gd-arena-fix PRIVATE gd-core)
 # The resource compiler resolves license paths independently of the build tree.
-target_include_directories(gd-arena-fix PRIVATE "${CMAKE_SOURCE_DIR}")
+target_include_directories(gd-arena-fix PRIVATE "${CMAKE_SOURCE_DIR}" "${libwebp_SOURCE_DIR}")
 set_property(SOURCE src/licenses.rc PROPERTY OBJECT_DEPENDS
-    "${CMAKE_SOURCE_DIR}/LICENSE;${CMAKE_SOURCE_DIR}/third_party/minhook/LICENSE.txt")
+    "${CMAKE_SOURCE_DIR}/LICENSE;${CMAKE_SOURCE_DIR}/third_party/minhook/LICENSE.txt;${libwebp_SOURCE_DIR}/COPYING;${libwebp_SOURCE_DIR}/PATENTS")
 
 add_custom_target(default-ini ALL
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${GD_OUTPUT_DIR}/modules"
@@ -60,7 +80,6 @@ add_library(config-editor-model STATIC src/config_editor/model.cpp)
 target_compile_definitions(config-editor-model PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_compile_options(config-editor-model PRIVATE /W4 /EHsc /utf-8)
 target_link_libraries(config-editor-model PUBLIC user32 shell32 advapi32 d3d9)
-include(FetchContent)
 FetchContent_Declare(webview2
     URL https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg
     URL_HASH SHA256=ef128016dd1e51c59178c827ed5b8aa3322c57afa8675d930f8109505542ad74
@@ -81,8 +100,8 @@ FetchContent_MakeAvailable(purism)
 set(studio_dir "${CMAKE_CURRENT_BINARY_DIR}/studio")
 file(GLOB_RECURSE studio_assets CONFIGURE_DEPENDS src/config_editor/ui/*)
 add_custom_command(OUTPUT "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_editor.py" "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}" "${nvapi_SOURCE_DIR}" "${purism_SOURCE_DIR}"
-    DEPENDS "${purism_SOURCE_DIR}/LICENSE"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_editor.py" "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}" "${nvapi_SOURCE_DIR}" "${purism_SOURCE_DIR}" "${libwebp_SOURCE_DIR}"
+    DEPENDS "${purism_SOURCE_DIR}/LICENSE" "${libwebp_SOURCE_DIR}/COPYING" "${libwebp_SOURCE_DIR}/PATENTS"
     DEPENDS tools/embed_editor.py ${studio_assets} "${webview2_SOURCE_DIR}/LICENSE.txt" "${webview2_SOURCE_DIR}/NOTICE.txt" "${nvapi_SOURCE_DIR}/License.txt"
     VERBATIM)
 add_executable(gd-arena-config WIN32 src/config_editor/editor.cpp src/config_editor/editor.rc "${studio_dir}/studio.rc" "${studio_dir}/studio_assets.inc")
@@ -90,7 +109,7 @@ set_target_properties(gd-arena-config PROPERTIES OUTPUT_NAME gd-arena)
 target_compile_options(gd-arena-config PRIVATE /W4 /EHsc /utf-8)
 target_include_directories(gd-arena-config PRIVATE "${CMAKE_SOURCE_DIR}" "${studio_dir}" "${webview2_SOURCE_DIR}/build/native/include")
 target_link_libraries(gd-arena-config PRIVATE config-editor-model comdlg32 shell32 shlwapi ole32 version advapi32
-    PurismCore windowscodecs windowsapp crypt32 mfplat mfreadwrite mfuuid
+    PurismCore webpdemux windowscodecs windowsapp crypt32 mfplat mfreadwrite mfuuid
     "${webview2_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib")
 target_link_options(gd-arena-config PRIVATE /MANIFEST:NO /INCREMENTAL:NO)
 target_include_directories(gd-arena-config SYSTEM PRIVATE "${nvapi_SOURCE_DIR}")
@@ -111,6 +130,12 @@ if(BUILD_TESTING)
     add_executable(gd-character-test tests/character_test.cpp)
     target_link_libraries(gd-character-test PRIVATE gd-core)
     add_test(NAME character-models COMMAND gd-character-test)
+    add_executable(gd-notes-test tests/notes_test.cpp)
+    target_link_libraries(gd-notes-test PRIVATE gd-core)
+    add_test(NAME custom-notes COMMAND gd-notes-test)
+    add_executable(gd-shutters-test tests/shutters_test.cpp)
+    target_link_libraries(gd-shutters-test PRIVATE gd-core)
+    add_test(NAME custom-shutters COMMAND gd-shutters-test)
     add_executable(gd-background-test tests/background_test.cpp)
     target_link_libraries(gd-background-test PRIVATE gd-core)
     # Timing depends on the physical GPU and driver. Run manually on an idle desktop.

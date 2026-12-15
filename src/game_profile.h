@@ -390,6 +390,11 @@ struct Profile {
     uintptr_t eamuse_phase;
     Site cubism_read, cubism_release, cubism_model, cubism_draw, moc_check, game_alloc, game_string_free,
         drawable_count, drawable_flags, drawable_opacity, drawable_sizes, drawable_xy;
+    Site dm_note_draw, dm_note_icons_draw, dm_note_icon_draw, note_quad_2d, note_quad_3d, sprite_batch_flush,
+        sprite_d3d_flush;
+    uintptr_t gf_note_regions, dm_note_regions, dm_note_remap;
+    Site afp_clip_texture, dm_shutter_init, afp_texture_query, afp_bind_texture, afp_draw_prim, sprite_leaf_draw;
+    uintptr_t gf_shutter_clips, gf_shutter_parents, dm_shutter_clips, gf_legacy_records;
     RoutingProfile routing;
 };
 
@@ -839,6 +844,16 @@ inline constexpr Profile delta(
     S(0x180020D40, "e99bffffffcccccc"), S(0x180135B50, "4883ec284885c975294c8d0d60484600"),
     S(0x180135B90, "4883ec284885c975264c8d0d20484600"), S(0x180135D50, "4883ec284885c975264c8d0d60464600"),
     S(0x180135E90, "4883ec284885c975264c8d0d20454600"), S(0x180135ED0, "4883ec284885c975264c8d0de0444600"),
+    S(0x1803B95D0, "488bc44889580848897010574881ec80010000"),
+    S(0x1803BB200, "488bc455565741564157488d68a14881ec90000000"),
+    S(0x1803BA2C0, "48895c241048896c2418565741564881ec80000000"),
+    S(0x1801E5690, "4885c90f8418010000488bc4574881eca0000000"),
+    S(0x1803BE750, "4885c90f8487030000488bc441564881ecd0000000"),
+    S(0x180434810, "41564883ec4048c7442420feffffff48895c2450"), S(0x180179150, "4883ec38833dada53101007653"),
+    0x1B04C3800, 0x182F747A8, 0x180652130, S(0x18006B740, "48895c24184889742420574881ec30010000"),
+    S(0x180368A30, "48895c241848896c2420564881ec50010000"), S(0x18009EC40, "48895c2408574883ec40488bf9488bca"),
+    S(0x18009D280, "4c8bdc56574154415641574881ec80000000"), S(0x18009E710, "48895c240848896c24104889742418574883ec30"),
+    S(0x1801855E0, "488bc441564883ec7048c740e8feffff"), 0x182F4F498, 0x182F4F2A8, 0x182F535C0, 0x1B04BC760,
     RoutingProfile(234, 0x180584f88, 0x18062a040, 0x180057599, 0x18005759f, 0x180175fc0, 0x180175fc6,
                    S(0x1800575a2, "0f944424444885c07512e82fd81100"),
                    S(0x180175fb2, "488d1587404b00488b0db8e14703ff15c2ef4000"), 0x18147b6e8, 0x1808f9808, 0x1808f553c,
@@ -871,7 +886,8 @@ inline constexpr size_t chart_player_stride = 20, region_count = 0x4800, region_
                         song_phase_time = 4648, song_load_time = 7380, song_end_time = 4660, song_state = 12,
                         song_outer_state = 8, gf_overlay_stride = 112, gf_overlay_storage = 0x500, shutter_fade_age = 4,
                         shutter_alpha = 12, shutter_fade_stride = 12, shutter_size = 7600, shutter_setting = 4184,
-                        shutter_disabled = 157, hud_counter_stride = 272, battle_size = 0xC00,
+                        shutter_disabled = 157, gf_legacy_sudden = 0x1B8, gf_legacy_hidden = 0x1C0,
+                        gf_legacy_stride = 0x108, hud_counter_stride = 272, battle_size = 0xC00,
                         battle_player_stride = 0xD0, battle_score_category_stride = 0x2C, battle_score_initial = 4,
                         battle_score_goal = 8, battle_score_value = 12, battle_score_property0 = 16,
                         battle_score_property1 = 24, battle_score_property2 = 32, battle_score_property_display = 4,
@@ -884,9 +900,9 @@ inline constexpr size_t chart_player_stride = 20, region_count = 0x4800, region_
                         transform_flags = 240, playback_flags = 241, texture = 248, sibling = 192, track_rotation = 88,
                         track_timeline = 16, timeline_end = 6, timeline_scale = 8, texture_ready = 0, sprite_object = 0,
                         sprite_active = 12, sprite_frame = 16, dm_effect_stride = 184, dm_lanes = 9,
-                        guitar_skin = 0x1d53, guitar_skin_stride = 12, guitar_input_stride = 0x14,
-                        guitar_options_stride = 0x237098, guitar_option_bytes = 0x100, guitar_p2_from_layout = 2,
-                        play_layout = 0x89, play_reset = 0x8C, entry_instrument = 0x44D088,
+                        guitar_skin = 0x1d53, guitar_shutter_skin = 0x1d56, guitar_skin_stride = 12,
+                        guitar_input_stride = 0x14, guitar_options_stride = 0x237098, guitar_option_bytes = 0x100,
+                        guitar_p2_from_layout = 2, play_layout = 0x89, play_reset = 0x8C, entry_instrument = 0x44D088,
                         entry_local_count = 0x44D08C, entry_display_cache = 0x551110, entry_fixture_size = 0x556a00,
                         entry_warning_counter = 4, note_fade1 = 4188, note_fade2 = 4190, note_artwork = 0x1D53,
                         note_artwork_stride = 12, track_size = 112, track_positions = 24, track_alpha = 56,

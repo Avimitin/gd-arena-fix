@@ -2,3 +2,5 @@
 // CMake adds the source root to the resource compiler's include paths.
 GD_LICENSE RCDATA "LICENSE"
 MINHOOK_LICENSE RCDATA "third_party\\minhook\\LICENSE.txt"
+LIBWEBP_LICENSE RCDATA "COPYING"
+LIBWEBP_PATENTS RCDATA "PATENTS"

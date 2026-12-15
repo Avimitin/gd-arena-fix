@@ -10,8 +10,10 @@
 #include "navigation.h"
 #include "note_clock.h"
 #include "note_diagnostics.h"
+#include "notes.h"
 #include "routing.h"
 #include "scene_timing.h"
+#include "shutters.h"
 #include "startup.h"
 #include "timing_math.h"
 #include "../third_party/minhook/include/MinHook.h"
@@ -212,7 +214,8 @@ HK(
             WHEN(opt, (s.fade1 = opt[target::layout::note_fade1 + pl], s.fade2 = opt[target::layout::note_fade2 + pl]));
         } else
             ++s.past;
-    } return original_draw(pl, x, y, tail, lane, alpha, hit, mode, skin));
+    } notes::GuitarNoteScope note_scope(pl, lane);
+    return original_draw(pl, x, y, tail, lane, alpha, hit, mode, skin));
 } // namespace note_ns
 
 FN(void note_present_interval(double dt), const auto& f = scene_frame();
@@ -229,7 +232,8 @@ FN(
     WHEN((config.note_smoothing && note_ns::gf_callers_valid && config.refresh > 60) || obs,
          (hk(target::get().note_batch, note_ns::batch, &note_ns::original_batch),
           hk(target::get().note_position, note_ns::position, &note_ns::original_position)));
-    WHEN(obs, hk(target::get().note_draw, note_ns::draw, &note_ns::original_draw)); return h)
+    WHEN(obs || config.notes.guitar_enabled(), hk(target::get().note_draw, note_ns::draw, &note_ns::original_draw));
+    return h)
 FN(std::vector<InlineHook> note_inline_hooks(), std::vector<InlineHook> h;
    WHEN(config.refresh > 60 && (config.note_smoothing || config.diagnostics),
         bind_sites(h, target::get().dm_clock_reads, note_ns::dm_note_clock_read));
@@ -411,7 +415,8 @@ static HK(
     present, ()->int64_t, const double t0 = seconds();
     WHEN(config.backgrounds.enabled() || profile::mode.load(std::memory_order_relaxed) == profile::Mode::Armed,
          backgrounds::update());
-    WHEN(config.fast_login, navigation::update_login()); WHEN(config.keyboard_navigation, navigation::update());
+    WHEN(config.shutters.enabled(), shutters::update()); WHEN(config.fast_login, navigation::update_login());
+    WHEN(config.keyboard_navigation, navigation::update());
     const bool routed = routing::suppress_legacy_compose(),
     ready = routed ? (routing::present_frame().presented != 0) : compose();
     WHEN(config.diagnostics, capture_diagnostic_frame());
@@ -514,7 +519,7 @@ FN(
     WHEN(config.guitar_two_player,
          scenes.push_back(bind_hook(p.guitar_song_menu, reinterpret_cast<void*>(guitar::song_menu),
                                     reinterpret_cast<void**>(&guitar::native_menu))));
-    characters::configure(p, scenes);
+    characters::configure(p, scenes); notes::configure(p, scenes); shutters::configure(p, scenes);
     WHEN(config.fast_startup,
          (config.fast_startup = startup::configure(p, scenes, inline_hooks, scene_patches),
           log(config.fast_startup ? "Fast startup enabled" : "Fast startup unavailable: startup signatures differ")));

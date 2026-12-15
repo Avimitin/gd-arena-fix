@@ -183,7 +183,9 @@ FN(
     add(L"launcher", L"AutoStartGame", L"0"); add(L"launcher", L"ExtraFlags", L"");
     add(L"backgrounds", L"SongSelect", L""); add(L"backgrounds", L"Gameplay", L"");
     for (auto k : gd::backgrounds::difficulty_keys) add(L"backgrounds", k, L"");
-    add(L"backgrounds", L"ScoreResult", L""); add(L"characters", L"AutoFit", L"1");
+    add(L"backgrounds", L"ScoreResult", L""); for (auto k : gd::shutters::keys) add(L"shutters", k, L"");
+    for (auto k : gd::notes::guitar_keys) add(L"notes", k, L"");
+    for (auto k : gd::notes::drum_keys) add(L"notes", k, L""); add(L"characters", L"AutoFit", L"1");
     for (std::wstring s : gd::characters::names) add(L"characters", s.c_str(), L""),
     add(L"characters", (s + L"Scale").c_str(), L"100"), add(L"characters", (s + L"X").c_str(), L"0"),
     add(L"characters", (s + L"Y").c_str(), L"0");
@@ -274,12 +276,20 @@ FN(
     std::vector<Issue> Model::validate(const std::vector<Monitor>& displays) const, std::vector<Issue> res;
     auto issue = [&](const std::wstring& id, const std::wstring& msg,
                      bool err = true) { res.push_back({id, msg, err}); };
-    std::error_code ec;
-    for (const auto& [id, f] : fields) WHEN(id.starts_with(L"backgrounds.") && f.changed() && !get(id).empty() &&
-                                                (gd::backgrounds::kind(get(id)) == gd::backgrounds::Kind::Invalid ||
-                                                 !std::filesystem::is_regular_file(get(id), ec)),
-                                            issue(id, L"Choose an existing background image or video."));
-    for (auto name : gd::characters::names) {
+    std::error_code ec; for (const auto& [id, f] : fields) {
+        WHEN(id.starts_with(L"backgrounds.") && f.changed() && !get(id).empty() &&
+                 (gd::backgrounds::kind(get(id)) == gd::backgrounds::Kind::Invalid ||
+                  !std::filesystem::is_regular_file(get(id), ec)),
+             issue(id, L"Choose an existing background image or video."));
+        WHEN(id.starts_with(L"notes.") && f.changed() && !get(id).empty() &&
+                 (gd::notes::kind(get(id)) == gd::notes::Kind::Invalid ||
+                  !std::filesystem::is_regular_file(get(id), ec)),
+             issue(id, L"Choose an existing note image, WebP or GIF."));
+        WHEN(id.starts_with(L"shutters.") && f.changed() && !get(id).empty() &&
+                 (gd::shutters::kind(get(id)) == gd::shutters::Kind::Invalid ||
+                  !std::filesystem::is_regular_file(get(id), ec)),
+             issue(id, L"Choose an existing board image or video."));
+    } for (auto name : gd::characters::names) {
         const auto id = L"characters." + lower(name);
         long long n = 0;
         for (std::wstring_view sfx : {L"scale", L"x", L"y"}) {
@@ -291,11 +301,11 @@ FN(
         WHEN(fields.at(id).changed() && !get(id).empty() &&
                  (gd::characters::kind(get(id)) == gd::characters::Kind::Invalid ||
                   !std::filesystem::is_regular_file(get(id), ec)),
-             issue(id, L"Choose an existing .model3.json or .pmx file using its full path."));
+             issue(id, L"Choose an existing .model3.json, .pmx or image file using its full path."));
     } auto boolean =
-        [&](const std::wstring& id, bool err = true) {
-            WHEN(get(id) != L"0" && get(id) != L"1", issue(id, id + L": choose on or off.", err));
-        };
+                            [&](const std::wstring& id, bool err = true) {
+                                WHEN(get(id) != L"0" && get(id) != L"1", issue(id, id + L": choose on or off.", err));
+                            };
     auto integer =
         [&](const std::wstring& id, long long lo, long long hi, bool err = true) {
             long long n = 0;

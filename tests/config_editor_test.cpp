@@ -1,5 +1,6 @@
 #include "../src/config_editor/model.h"
 #include "../src/config_editor/auto_start.h"
+#include "../src/model_assets.h"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -322,10 +323,130 @@ int main(int argc, char** argv) {
             reopened.set(L"characters.rio", L"");
             reopened.save();
             check(Model::open(path).get(L"characters.rio").empty(), "restore original model");
+            auto char_png = directory / L"\u7acb\u7ed8 1=2.PNG";
+            auto char_webp = directory / L"cutout.webp";
+            auto char_mp4 = directory / L"cutout.mp4";
+            write(char_png, "PNG");
+            write(char_webp, "RIFF");
+            write(char_mp4, "MP4");
+            reopened.set(L"characters.rio", char_png.wstring());
+            reopened.set(L"characters.gen", char_webp.wstring());
+            check(!errors(reopened), "static image character paths accepted");
+            reopened.save();
+            auto with_images = Model::open(path);
+            check(with_images.get(L"characters.rio") == char_png.wstring() &&
+                      with_images.get(L"characters.gen") == char_webp.wstring() &&
+                      profile(path, L"characters", L"Rio") == char_png.wstring() &&
+                      profile(path, L"characters", L"Gen") == char_webp.wstring(),
+                  "static image character paths round trip");
+            with_images.set(L"characters.rio", (directory / L"missing.png").wstring());
+            check(errors(with_images), "missing static image character rejected");
+            with_images.set(L"characters.rio", L"relative.png");
+            check(errors(with_images), "relative static image character rejected");
+            with_images.set(L"characters.rio", char_mp4.wstring());
+            check(errors(with_images), "video rejected on characters");
             reopened.set(L"characters.gen", (directory / L"missing.pmx").wstring());
             check(errors(reopened), "missing file rejected");
             reopened.set(L"characters.gen", path.wstring());
             check(errors(reopened), "wrong extension rejected");
+        }
+        {
+            auto notes_path = directory / L"notes.ini";
+            auto note_png = directory / L"\u97f3\u7b26 Red 1=2.PNG";
+            auto note_webp = directory / L"open_anim.webp";
+            auto note_gif = directory / L"snare_loop.GIF";
+            auto note_mp4 = directory / L"note_clip.mp4";
+            write(note_png, "PNG");
+            write(note_webp, "RIFF");
+            write(note_gif, "GIF89a");
+            write(note_mp4, "MP4");
+            auto m = Model::open(notes_path);
+            size_t note_count = 0;
+            for (auto k : gd::notes::guitar_keys) {
+                const auto id = L"notes." + lower(k);
+                check(m.all_fields().contains(id) && m.get(id).empty(), "default guitar note field empty");
+                ++note_count;
+            }
+            for (auto k : gd::notes::drum_keys) {
+                const auto id = L"notes." + lower(k);
+                check(m.all_fields().contains(id) && m.get(id).empty(), "default drum note field empty");
+                ++note_count;
+            }
+            check(note_count == 15, "all 15 note lane fields registered");
+            m.set(L"notes.guitarred", note_png.wstring());
+            m.set(L"notes.guitaropen", note_webp.wstring());
+            m.set(L"notes.drumsnare", note_gif.wstring());
+            m.set(L"notes.drumrightcymbal", note_png.wstring());
+            check(!errors(m), "valid note image, WebP and GIF paths accepted");
+            m.save();
+            auto saved = Model::open(notes_path);
+            check(saved.get(L"notes.guitarred") == note_png.wstring() &&
+                      saved.get(L"notes.guitaropen") == note_webp.wstring() &&
+                      saved.get(L"notes.drumsnare") == note_gif.wstring() &&
+                      saved.get(L"notes.drumrightcymbal") == note_png.wstring() &&
+                      saved.get(L"notes.guitargreen").empty(),
+                  "note paths round trip");
+            check(profile(notes_path, L"notes", L"GuitarRed") == note_png.wstring() &&
+                      profile(notes_path, L"notes", L"GuitarOpen") == note_webp.wstring() &&
+                      profile(notes_path, L"notes", L"DrumSnare") == note_gif.wstring() &&
+                      profile(notes_path, L"notes", L"DrumRightCymbal") == note_png.wstring(),
+                  "Win32 INI readback for [notes]");
+            saved.set(L"notes.guitaropen", L"");
+            saved.save();
+            check(Model::open(notes_path).get(L"notes.guitaropen").empty(), "restore original note lane");
+            std::filesystem::remove(note_gif);
+            auto offline = Model::open(notes_path);
+            check(!errors(offline), "unchanged missing note asset does not block unrelated edits");
+            offline.set(L"notes.drumhihat", note_gif.wstring());
+            check(errors(offline), "missing note file rejected");
+            offline.set(L"notes.drumhihat", L"relative_note.png");
+            check(errors(offline), "relative note path rejected");
+            offline.set(L"notes.drumhihat", note_mp4.wstring());
+            check(errors(offline), "video file rejected on notes");
+        }
+        {
+            auto shutters_path = directory / L"shutters.ini";
+            auto board_png = directory / L"\u6321\u677f 1=2.png";
+            auto board_mp4 = directory / L"guitar_hidden.mp4";
+            auto board_webm = directory / L"drum_sudden.webm";
+            write(board_png, "PNG");
+            write(board_mp4, "MP4");
+            write(board_webm, "WEBM");
+            auto m = Model::open(shutters_path);
+            size_t shutter_count = 0;
+            for (auto k : gd::shutters::keys) {
+                const auto id = L"shutters." + lower(k);
+                check(m.all_fields().contains(id) && m.get(id).empty(), "default shutter field empty");
+                ++shutter_count;
+            }
+            check(shutter_count == 9, "all 9 shutter fields registered");
+            m.set(L"shutters.board", board_png.wstring());
+            m.set(L"shutters.guitarhidden", board_mp4.wstring());
+            m.set(L"shutters.drumsudden", board_webm.wstring());
+            check(!errors(m), "valid shutter image and video paths accepted");
+            m.save();
+            auto saved = Model::open(shutters_path);
+            check(saved.get(L"shutters.board") == board_png.wstring() &&
+                      saved.get(L"shutters.guitarhidden") == board_mp4.wstring() &&
+                      saved.get(L"shutters.drumsudden") == board_webm.wstring() &&
+                      saved.get(L"shutters.hidden").empty(),
+                  "shutter paths round trip");
+            check(profile(shutters_path, L"shutters", L"Board") == board_png.wstring() &&
+                      profile(shutters_path, L"shutters", L"GuitarHidden") == board_mp4.wstring() &&
+                      profile(shutters_path, L"shutters", L"DrumSudden") == board_webm.wstring(),
+                  "Win32 INI readback for [shutters]");
+            saved.set(L"shutters.board", L"");
+            saved.save();
+            check(Model::open(shutters_path).get(L"shutters.board").empty(), "restore original shutter board");
+            std::filesystem::remove(board_webm);
+            auto offline = Model::open(shutters_path);
+            check(!errors(offline), "unchanged missing shutter asset does not block unrelated edits");
+            offline.set(L"shutters.drumhidden", board_webm.wstring());
+            check(errors(offline), "missing shutter file rejected");
+            offline.set(L"shutters.drumhidden", L"relative_board.png");
+            check(errors(offline), "relative shutter path rejected");
+            offline.set(L"shutters.drumhidden", shutters_path.wstring());
+            check(errors(offline), "unsupported shutter extension rejected");
         }
         auto path = directory / L"设置 with spaces.ini";
         {

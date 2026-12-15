@@ -40,6 +40,12 @@ inline Config read_config(const wchar_t* path) {
         str(L"backgrounds", L"ScoreResult", r.backgrounds.result);
     for (size_t i = 0; i < backgrounds::difficulty_keys.size(); ++i)
         str(L"backgrounds", backgrounds::difficulty_keys[i], r.backgrounds.overrides[i]);
+    for (size_t i = 0; i < notes::guitar_keys.size(); ++i)
+        str(L"notes", notes::guitar_keys[i], r.notes.guitar[i]);
+    for (size_t i = 0; i < notes::drum_keys.size(); ++i)
+        str(L"notes", notes::drum_keys[i], r.notes.drum[i]);
+    for (size_t i = 0; i < shutters::keys.size(); ++i)
+        str(L"shutters", shutters::keys[i], r.shutters.values[i]);
     for (size_t i = 0; i < r.characters.size(); ++i) {
         str(L"characters", characters::names[i], r.characters[i]);
         auto s = [&](const wchar_t* sfx, int fb, int lo, int hi) {

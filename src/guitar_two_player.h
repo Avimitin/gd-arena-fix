@@ -236,7 +236,8 @@ inline constexpr auto skin_init = +[](InlineContext& c) {
     (void)(st[play_layout + guitar_p2_from_layout] && !st[play_layout] &&
            memory<unsigned>(target::get().cabinet_instrument) == 1 &&
            (log("Guitar P2 skin %u, using ARENA default", unsigned(st[guitar_skin + guitar_skin_stride])),
-            st[guitar_skin + guitar_skin_stride] = 0, 1));
+            st[guitar_skin + guitar_skin_stride] = 0, st[guitar_shutter_skin] = 98,
+            st[guitar_shutter_skin + guitar_skin_stride] = 98, 1));
 };
 inline constexpr auto split_result = [] {
     const auto& p = target::get();

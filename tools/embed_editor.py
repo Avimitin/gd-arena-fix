@@ -2,11 +2,13 @@
 from pathlib import Path
 import sys
 
-root, out, sdk, nvapi, purism = map(Path, sys.argv[1:])
+root, out, sdk, nvapi, purism, libwebp = map(Path, sys.argv[1:])
 ui = root / "src/config_editor/ui"
 assets = {p.relative_to(ui).as_posix(): p for p in ui.rglob("*") if p.is_file()}
 assets["nvapi-license.txt"] = nvapi / "License.txt"
 assets["purism-license.txt"] = purism / "LICENSE"
+assets["libwebp-license.txt"] = libwebp / "COPYING"
+assets["libwebp-patents.txt"] = libwebp / "PATENTS"
 for name in ("LICENSE.txt", "NOTICE.txt"):
     assets["webview2-" + name] = sdk / name
 types = {".js": "text/javascript", ".html": "text/html", ".css": "text/css",

@@ -127,6 +127,16 @@ int wmain(int argc, wchar_t** argv) {
         require(kind(L"C:\\folder\\test.PMX") == Kind::Pmx);
         require(kind(L"D:\\models\\test.MODEL3.JSON") == Kind::Live2D);
         require(kind(L"C:\\test.model3.json.exe") == Kind::Invalid);
+        for (const wchar_t* ext : {L".png", L".PNG", L".jpg", L".JPG", L".jpeg", L".JpEg", L".webp", L".WEBP", L".gif",
+                                   L".GIF", L".bmp", L".BMP", L".tif", L".TIF", L".tiff", L".TiFf"}) {
+            require(kind(std::wstring(L"C:\\characters\\rio") + ext) == Kind::Image);
+            require(kind(std::wstring(L"rio") + ext) == Kind::Invalid);
+            require(kind(std::wstring(L"relative\\rio") + ext) == Kind::Invalid);
+        }
+        for (const wchar_t* bad :
+             {L"C:\\characters\\rio.mp4", L"D:\\characters\\kyoka.webm", L"C:\\characters\\gen.exe",
+              L"C:\\characters\\rio.png.exe", L"C:\\characters\\rio\"bad.png", L"C:\\characters\\rio\nbad.png"})
+            require(kind(bad) == Kind::Invalid);
         TextureBudget budget;
         UINT w = 8192, h = 8192;
         budget.fit(w, h);

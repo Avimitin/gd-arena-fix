@@ -172,6 +172,8 @@ struct Config {
          fast_login = false, fast_startup = false, live2d_auto_fit = true;
     characters::Paths characters;
     backgrounds::Paths backgrounds;
+    notes::Paths notes;
+    shutters::Paths shutters;
     std::array<characters::Placement, std::size(characters::names)> placement{};
     navigation::KeyMap keys;
 };

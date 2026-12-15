@@ -1,6 +1,7 @@
 #include "model.h"
 #include "../live2d_fit.h"
 #include "../model_assets.h"
+#include "../webp_image.h"
 #include <objbase.h>
 #include <WebView2.h>
 #include <codecapi.h>
@@ -90,15 +91,22 @@ struct Texture {
                 pos += (pkt & 128) ? st : 0;
             }
             return;
-        } ComPtr<IWICStream>
-            stream;
-        ComPtr<IWICBitmapDecoder> dec; ComPtr<IWICBitmapFrameDecode> frame; ComPtr<IWICBitmapScaler> scaler;
-        ComPtr<IWICFormatConverter> conv; check_hresult(wic->CreateStream(&stream));
-        check_hresult(stream->InitializeFromMemory(data.data(), DWORD(data.size())));
-        check_hresult(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &dec));
-        check_hresult(dec->GetFrame(0, &frame)); check_hresult(frame->GetSize(&w, &h)); budget.fit(w, h);
+        } ComPtr<IWICBitmapSource>
+            orig;
+        ComPtr<IWICBitmapScaler> scaler; ComPtr<IWICFormatConverter> conv;
+        if (gd::webp::has_riff_magic(data)) { orig = gd::webp::decode_first_frame(wic, data, true, w, h); } else {
+            ComPtr<IWICStream> stream;
+            ComPtr<IWICBitmapDecoder> dec;
+            ComPtr<IWICBitmapFrameDecode> frame;
+            check_hresult(wic->CreateStream(&stream));
+            check_hresult(stream->InitializeFromMemory(data.data(), DWORD(data.size())));
+            check_hresult(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &dec));
+            check_hresult(dec->GetFrame(0, &frame));
+            check_hresult(frame->GetSize(&w, &h));
+            orig = frame;
+        } budget.fit(w, h);
         pixels.resize(w * h * 4); check_hresult(wic->CreateBitmapScaler(&scaler));
-        check_hresult(scaler->Initialize(frame.Get(), w, h, WICBitmapInterpolationModeLinear));
+        check_hresult(scaler->Initialize(orig.Get(), w, h, WICBitmapInterpolationModeLinear));
         check_hresult(wic->CreateFormatConverter(&conv));
         check_hresult(conv->Initialize(scaler.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0,
                                        WICBitmapPaletteTypeCustom));
@@ -215,6 +223,21 @@ FN(
     })
 
 FN(
+    void render_image(Canvas& cv, IWICImagingFactory* wic, const fs::path& path, Camera cam), Texture tex;
+    TextureBudget budget; size_t rem = 64 << 20; tex.load(wic, path, budget, rem);
+    const float ext = float(std::max(tex.w, tex.h)), hw = float(tex.w) / ext, hh = float(tex.h) / ext,
+    uv1 = 1.f - 1e-5f;
+    PmxFrame f(hw, hh, 2 * cam.zoom * (1920.f / 1080), 2 * cam.zoom, cam.x / 540 - 1, 1 - cam.y / 960);
+    auto pt =
+        [&](float vx, float vy, float u, float v) {
+            return Point{(1 + vx * f.sx + f.x) * width / 2, (1 - vy * f.sy - f.y) * height / 2, 0, u, v};
+        };
+    const Point p00 = pt(-hw, hh, 0.f, 0.f), p10 = pt(hw, hh, uv1, 0.f), p01 = pt(-hw, -hh, 0.f, uv1),
+    p11 = pt(hw, -hh, uv1, uv1);
+    cv.triangle(p00, p10, p01, &tex, {1, 1, 1, 1}, {.cullCCW = false});
+    cv.triangle(p01, p10, p11, &tex, {1, 1, 1, 1}, {.cullCCW = false}))
+
+FN(
     void render_live(Canvas& cv, IWICImagingFactory* wic, const fs::path& path, Camera cam, Portrait& res),
     using namespace winrt::Windows::Data::Json;
     auto json = gd::characters::read_file(path, 4 << 20);
@@ -296,6 +319,7 @@ FN(Portrait character_preview(const Path& path, unsigned slot), preview::ensure(
    preview::Canvas cv; Portrait res; const auto k = gd::characters::kind(path.native());
    if (k == gd::characters::Kind::Pmx) preview::render_pmx(cv, wic.Get(), path, preview::cameras[slot]);
    else if (k == gd::characters::Kind::Live2D) preview::render_live(cv, wic.Get(), path, preview::cameras[slot], res);
+   else if (k == gd::characters::Kind::Image) preview::render_image(cv, wic.Get(), path, preview::cameras[slot]);
    else throw std::runtime_error("Unsupported model type"); res.png = cv.png(wic.Get()); return res)
 
 FN(std::wstring video_hint(const std::wstring& file), std::error_code ec;
@@ -697,8 +721,8 @@ FN(
         if (cmd == L"checkVideo") {
             std::wstring p;
             std::getline(input, line), std::getline(input, p);
-            WHEN(line.starts_with(L"backgrounds.") && model.all_fields().contains(line) &&
-                     gd::backgrounds::kind(p) == gd::backgrounds::Kind::Video,
+            WHEN((line.starts_with(L"backgrounds.") || line.starts_with(L"shutters.")) &&
+                     model.all_fields().contains(line) && gd::backgrounds::kind(p) == gd::backgrounds::Kind::Video,
                  (video_requests[line] = std::move(p), start_video_check()));
             return;
         }
@@ -707,21 +731,34 @@ FN(
             d.hwndOwner = window, d.lpstrFile = nm, d.nMaxFile = std::size(nm), d.lpstrFilter = flt;
             return d.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | extra_fl, GetOpenFileNameW(&d) != FALSE;
         };
-        if (cmd == L"chooseCharacter" || cmd == L"chooseBackground") {
+        if (cmd == L"chooseCharacter" || cmd == L"chooseBackground" || cmd == L"chooseShutter" ||
+            cmd == L"chooseNote") {
             std::getline(input, line);
-            const bool bg = cmd == L"chooseBackground";
+            static constexpr wchar_t
+                media_flt[] =
+                    L"Images and "
+                    L"videos\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.mkv;*."
+                    L"webm\0Images\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp\0Videos\0*.mp4;*.m4v;*.mov;*."
+                    L"wmv;*.avi;*.mkv;*.webm\0\0",
+                char_flt[] =
+                    L"Characters (*.model3.json, *.pmx, images)\0*.model3.json;*.pmx;*.png;*.jpg;*.jpeg;*.webp;*.gif;*."
+                    L"bmp;*.tif;*.tiff\0Live2D (*.model3.json)\0*.model3.json\0MMD (*.pmx)\0*.pmx\0Images\0*.png;*.jpg;"
+                    L"*.jpeg;*.webp;*.gif;*.bmp;*.tif;*.tiff\0\0",
+                note_flt[] =
+                    L"Images, WebP and GIF\0*.png;*.webp;*.gif;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff\0Animated (WebP, GIF)\0"
+                    L"*.webp;*.gif\0Static images\0*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff\0\0";
+            struct PickerSpec {
+                const wchar_t *pfx, *typ, *flt;
+            };
+            const PickerSpec sp = cmd == L"chooseBackground" ? PickerSpec{L"backgrounds.", L"background", media_flt}
+                                  : cmd == L"chooseShutter"  ? PickerSpec{L"shutters.", L"shutter", media_flt}
+                                  : cmd == L"chooseNote"     ? PickerSpec{L"notes.", L"note", note_flt}
+                                                             : PickerSpec{L"characters.", L"character", char_flt};
             wchar_t name[32768]{};
-            WHEN(line.starts_with(bg ? L"backgrounds." : L"characters.") && model.all_fields().contains(line) &&
-                     file_dlg(name,
-                              bg ? L"Images and "
-                                   L"videos\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.mp4;*.m4v;*.mov;*."
-                                   L"wmv;*.avi;*.mkv;*.webm\0Images\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*."
-                                   L"webp\0Videos\0*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.mkv;*.webm\0\0"
-                                 : L"Live2D / MMD (*.model3.json, *.pmx)\0*.model3.json;*.pmx\0Live2D "
-                                   L"(*.model3.json)\0*.model3.json\0MMD (*.pmx)\0*.pmx\0\0",
-                              OFN_PATHMUSTEXIST),
-                 post(L"{\"type\":" + quote(bg ? L"background" : L"character") + L",\"field\":" + quote(line) +
-                      L",\"path\":" + quote(name) + L"}"));
+            WHEN(line.starts_with(sp.pfx) && model.all_fields().contains(line) &&
+                     file_dlg(name, sp.flt, OFN_PATHMUSTEXIST),
+                 post(L"{\"type\":" + quote(sp.typ) + L",\"field\":" + quote(line) + L",\"path\":" + quote(name) +
+                      L"}"));
             return;
         }
         if (cmd == L"diagnose" || cmd == L"chooseLog") {

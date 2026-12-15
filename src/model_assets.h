@@ -32,7 +32,15 @@ struct Placement {
             m[i + 1] = m[i + 1] * (scale * .01f) - m[i + 3] * (y * .02f);
     }
 };
-enum class Kind { Original, Live2D, Pmx, Invalid };
+enum class Kind { Original, Live2D, Pmx, Image, Invalid };
+inline constexpr const wchar_t* image_extensions[]{L".jpg", L".jpeg", L".png",  L".bmp",
+                                                   L".gif", L".tif",  L".tiff", L".webp"};
+inline constexpr const wchar_t* video_extensions[]{L".mp4", L".m4v", L".mov", L".wmv", L".avi", L".mkv", L".webm"};
+inline bool has_extension(std::wstring_view path, std::span<const wchar_t* const> exts) {
+    const auto ext = std::filesystem::path(path).extension().wstring();
+    return !ext.empty() &&
+           std::any_of(exts.begin(), exts.end(), [&](const wchar_t* e) { return !_wcsicmp(ext.c_str(), e); });
+}
 inline constexpr auto kind = [](std::wstring_view path) {
     auto ends = [&](std::wstring_view s) {
         return path.size() >= s.size() && !_wcsnicmp(path.data() + path.size() - s.size(), s.data(), s.size());
@@ -41,9 +49,10 @@ inline constexpr auto kind = [](std::wstring_view path) {
            : (path.size() >= 32767 || path.find_first_of(L"\r\n\"") != path.npos ||
               !std::filesystem::path(path).is_absolute())
                ? Kind::Invalid
-           : ends(L".model3.json") ? Kind::Live2D
-           : ends(L".pmx")         ? Kind::Pmx
-                                   : Kind::Invalid;
+           : ends(L".model3.json")                 ? Kind::Live2D
+           : ends(L".pmx")                         ? Kind::Pmx
+           : has_extension(path, image_extensions) ? Kind::Image
+                                                   : Kind::Invalid;
 };
 struct TextureBudget {
     unsigned remaining = 4096 * 4096;
@@ -194,22 +203,80 @@ struct Paths {
     }
 };
 enum class Kind { Invalid, Image, Video };
-inline constexpr auto kind = [](const std::wstring& path) {
+inline constexpr auto kind = [](std::wstring_view path) {
     if (path.empty() || path.size() >= 32767 || path.find_first_of(L"\r\n\"") != path.npos ||
         !std::filesystem::path(path).is_absolute())
         return Kind::Invalid;
-    const auto ext = std::filesystem::path(path).extension().wstring();
-    auto has = [&](auto list) {
-        return std::any_of(list.begin(), list.end(), [&](auto* e) { return !_wcsicmp(ext.c_str(), e); });
-    };
-    return has(std::initializer_list<const wchar_t*>{L".jpg", L".jpeg", L".png", L".bmp", L".gif", L".tif", L".tiff",
-                                                     L".webp"})
-               ? Kind::Image
-           : has(std::initializer_list<const wchar_t*>{L".mp4", L".m4v", L".mov", L".wmv", L".avi", L".mkv", L".webm"})
-               ? Kind::Video
-               : Kind::Invalid;
+    return characters::has_extension(path, characters::image_extensions)   ? Kind::Image
+           : characters::has_extension(path, characters::video_extensions) ? Kind::Video
+                                                                           : Kind::Invalid;
 };
 } // namespace gd::backgrounds
+
+namespace gd::notes {
+inline constexpr std::array guitar_keys{L"GuitarRed",    L"GuitarGreen",  L"GuitarBlue",
+                                        L"GuitarYellow", L"GuitarPurple", L"GuitarOpen"};
+inline constexpr std::array drum_keys{L"DrumLeftCymbal", L"DrumHiHat",    L"DrumLeftPedal",
+                                      L"DrumSnare",      L"DrumHighTom",  L"DrumBassPedal",
+                                      L"DrumLowTom",     L"DrumFloorTom", L"DrumRightCymbal"};
+struct Paths {
+    std::array<std::wstring, guitar_keys.size()> guitar{};
+    std::array<std::wstring, drum_keys.size()> drum{};
+    bool guitar_enabled() const {
+        return std::any_of(guitar.begin(), guitar.end(), [](const auto& p) { return !p.empty(); });
+    }
+    bool drum_enabled() const {
+        return std::any_of(drum.begin(), drum.end(), [](const auto& p) { return !p.empty(); });
+    }
+    bool enabled() const {
+        return guitar_enabled() || drum_enabled();
+    }
+};
+enum class Kind { Original, Image, Invalid };
+inline constexpr auto kind = [](std::wstring_view path) {
+    return path.empty() ? Kind::Original
+           : (path.size() >= 32767 || path.find_first_of(L"\r\n\"") != path.npos ||
+              !std::filesystem::path(path).is_absolute())
+               ? Kind::Invalid
+           : characters::has_extension(path, characters::image_extensions) ? Kind::Image
+                                                                           : Kind::Invalid;
+};
+} // namespace gd::notes
+
+namespace gd::shutters {
+inline constexpr std::array keys{L"Board",        L"Hidden", L"Sudden",     L"Guitar",    L"GuitarHidden",
+                                 L"GuitarSudden", L"Drum",   L"DrumHidden", L"DrumSudden"};
+enum Slot : size_t {
+    SharedBoard,
+    SharedHidden,
+    SharedSudden,
+    GuitarBoard,
+    GuitarHidden,
+    GuitarSudden,
+    DrumBoard,
+    DrumHidden,
+    DrumSudden
+};
+struct Paths {
+    std::array<std::wstring, keys.size()> values{};
+    const std::wstring& resolve(bool drum, bool sudden) const {
+        const auto& specific =
+            values[drum ? (sudden ? DrumSudden : DrumHidden) : (sudden ? GuitarSudden : GuitarHidden)];
+        if (!specific.empty())
+            return specific;
+        const auto& inst = values[drum ? DrumBoard : GuitarBoard];
+        if (!inst.empty())
+            return inst;
+        const auto& dir = values[sudden ? SharedSudden : SharedHidden];
+        return !dir.empty() ? dir : values[SharedBoard];
+    }
+    bool enabled() const {
+        return std::any_of(values.begin(), values.end(), [](const auto& p) { return !p.empty(); });
+    }
+};
+using Kind = backgrounds::Kind;
+inline constexpr auto kind = backgrounds::kind;
+} // namespace gd::shutters
 
 namespace gd::navigation {
 enum Key : unsigned {
