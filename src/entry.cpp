@@ -68,6 +68,10 @@ void initialize() {
                                          ? (log("Keyboard navigation unavailable: native input handler differs"),
                                             config.keyboard_navigation = false)
                                          : (log("Single-monitor keyboard navigation enabled"), true));
+    if (read_setting(L"ExperimentalGuitar2P", 0, ini) == 1 && (!config.keyboard_navigation || !match(p.keypad_poll))) {
+        config.guitar_two_player = false;
+        log("WARNING: Guitar 2P disabled. Keyboard Navigation and the native keypad hook are required.");
+    }
     WHEN(!match(p.font_projection_constants),
          throw std::runtime_error("font projection signature mismatch; native rendering cannot initialize"));
     std::vector<ExtraHook> extra;

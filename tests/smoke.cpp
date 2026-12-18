@@ -19,7 +19,40 @@ static void check(bool condition, const char* text) {
     if (!condition)
         throw std::runtime_error(text);
 }
+static void guitar_dependency_test() {
+    struct EnvGuard {
+        const wchar_t* names[2]{L"GDMOD_ExperimentalGuitar2P", L"GDMOD_KeyboardNavigation"};
+        DWORD required[2]{};
+        std::vector<wchar_t> previous[2];
+        EnvGuard() {
+            for (int i = 0; i < 2; ++i) {
+                required[i] = GetEnvironmentVariableW(names[i], nullptr, 0);
+                previous[i].resize(required[i]);
+                if (required[i]) GetEnvironmentVariableW(names[i], previous[i].data(), required[i]);
+            }
+        }
+        ~EnvGuard() {
+            for (int i = 0; i < 2; ++i)
+                SetEnvironmentVariableW(names[i], required[i] ? previous[i].data() : nullptr);
+        }
+    } env;
+    wchar_t directory[MAX_PATH]{}, path[MAX_PATH]{};
+    check(GetTempPathW(MAX_PATH, directory) > 0, "temporary directory for guitar dependency test");
+    check(GetTempFileNameW(directory, L"gdn", 0, path) != 0, "temporary INI for guitar dependency test");
+    struct FileGuard { const wchar_t* path; ~FileGuard() { DeleteFileW(path); } } file{path};
+    for (int keyboard = 0; keyboard <= 1; ++keyboard)
+        for (int guitar = 0; guitar <= 1; ++guitar) {
+            SetEnvironmentVariableW(L"GDMOD_ExperimentalGuitar2P", guitar ? L"1" : L"0");
+            SetEnvironmentVariableW(L"GDMOD_KeyboardNavigation", keyboard ? L"1" : L"0");
+            const auto config = gd::read_config(path);
+            const bool expected = keyboard && guitar;
+            check(config.keyboard_navigation == (keyboard != 0), "keyboard navigation follows toggle");
+            check(config.guitar_two_player == expected && gd::read_guitar_two_player(path) == expected,
+                  "guitar two-player follows both toggles AND");
+        }
+}
 static void note_config_test() {
+    guitar_dependency_test();
     wchar_t directory[MAX_PATH]{}, path[MAX_PATH]{};
     check(GetTempPathW(MAX_PATH, directory) > 0, "temporary directory for note configuration test");
     check(GetTempFileNameW(directory, L"gdn", 0, path) != 0, "temporary INI for note configuration test");

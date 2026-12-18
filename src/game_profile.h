@@ -368,13 +368,17 @@ struct Profile {
     uintptr_t guitar_register;
     Site guitar_input_tail;
     std::array<Site, 2> guitar_card_readers;
+    Site guitar_card_read;
+    uintptr_t card_poll_hardware, card_start_read, card_read_ctrl_import, card_device_error_import;
     std::array<Site, 4> guitar_style;
     uintptr_t guitar_option_set;
     Site guitar_song_menu, guitar_open_options;
     uintptr_t guitar_options;
     Site guitar_login_dispatch;
     uintptr_t guitar_login_next, guitar_input_fold;
-    Site entry_single_store, guitar_layout_init, guitar_lane_back, guitar_lane_front;
+    Site entry_single_store, guitar_layout_init, guitar_lane_back, guitar_lane_front, guitar_hit_layout,
+        guitar_hit_dispatch, guitar_attack_skin, guitar_combo_skin;
+    uintptr_t guitar_combo_players;
     uintptr_t guitar_layout, guitar_lane_origin, guitar_projection, entry_single_flag, entry_machine, entry_session,
         entry_count_begin, entry_count_end, entry_instrument_source;
     Site startup_texture, startup_probe_path, startup_retry;
@@ -395,6 +399,24 @@ struct Profile {
     uintptr_t gf_note_regions, dm_note_regions, dm_note_remap;
     Site afp_clip_texture, dm_shutter_init, afp_texture_query, afp_bind_texture, afp_draw_prim, sprite_leaf_draw;
     uintptr_t gf_shutter_clips, gf_shutter_parents, dm_shutter_clips, gf_legacy_records;
+    Site guitar_diff_input, song_select_update;
+    uintptr_t p1_cabinet_input, p2_cabinet_input, p1_guitar_presses, p2_guitar_held, p2_guitar_presses,
+        guitar_gesture_p1, guitar_gesture_p2, chart_confirmed;
+    Site sprite_scissor_set, sprite_scissor_clip;
+    uintptr_t hud_root, hud_gauge_state;
+    uintptr_t hit_effect_2d_table, hit_effect_2d_short_age;
+    std::array<Site, 19> guitar_audio_pan_checks;
+    Site guitar_options_p2_slot;
+    uintptr_t options_p2_active, options_preview_silent, options_preview_check;
+    Site entry_message_hook, entry_touch_hit, entry_board_info, entry_plan_commit;
+    uintptr_t entry_plan_skip;
+    Site entry_session_guard;
+    uintptr_t entry_session_allow, entry_board_names, entry_board_titles, entry_board_skills, session_boards,
+        session_board_count;
+    Site entry_abort_check;
+    uintptr_t entry_abort_skip;
+    Site entry_touch_hold;
+    uintptr_t entry_touch_button_counts;
     RoutingProfile routing;
 };
 
@@ -820,11 +842,15 @@ inline constexpr Profile delta(
     aS(SA(0x2899e0, "81791000400000"), SA(0x289c34, "81791000400000"), SA(0x289d09, "81791000400000"),
        SA(0x3713ae, "81791000400000"), SA(0x372d23, "81791000400000")),
     aS(SA(0x1f9b65, "e8e6f4f8ff"), SA(0x22ba8f, "e8bcd5f5ff")), 0x180189050, S(0x1804306B2, "4883c61483fd01"),
-    aS(SA(0x1e6487, "81791000400000"), SA(0x234586, "81791000400000")),
+    aS(SA(0x1e6487, "81791000400000"), SA(0x234586, "81791000400000")), S(0x1802347B6, "e8152ff3ff"), 0x1801676D0,
+    0x180234C20, 0x180585220, 0x180585238,
     aS(SA(0x33d636, "e82547ebff"), SA(0x33d65a, "e80147ebff"), SA(0x33d67a, "e8e146ebff"), SA(0x33d2c6, "e8954aebff")),
     0x1801F1D60, S(0x18033F260, "4053574883ec78"), S(0x1803DA28A, "ba08000000"), 0x1829321A0,
     S(0x180240487, "410fb606488d0440"), 0x1802404DF, 0x180430687, S(0x180241C5E, "880d9f839d2f"),
-    S(0x1802B8A8A, "41c6818c00000000"), S(0x1802888A5, "81791000400000"), S(0x180287DE5, "817a1000400000"), 0x1808F55C9,
+    S(0x1802B8A8A, "41c6818c00000000"), S(0x1802888A5, "81791000400000"), S(0x180287DE5, "817a1000400000"),
+    S(0x180382D6B, "817a1000400000"), S(0x1802747F0, "8be84585ed"), S(0x18038AAD5, "833d9cd0590203"),
+    S(0x18038ACA0, "833dd1ce590203"),
+    0x1808F96E0, 0x1808F55C9,
     0x1803C19F0, 0x1803BD870, 0x1AFC1A003, 0x182927B78, 0x1AF6C3720, 0x180241C2B, 0x180241C8E, 0x195EE8BB8,
     S(0x18017E8A0, "488954241048894c24084154"), S(0x18014D9A5, "488d8c246001000041b8a4010000ff15bf74430085c07f14"),
     S(0x18014D9BD, "b92c010000ffc3"), PT(0x180229B34, "813d0e51492fb4000000", "813d0e51492f00000000"),
@@ -854,6 +880,23 @@ inline constexpr Profile delta(
     S(0x180368A30, "48895c241848896c2420564881ec50010000"), S(0x18009EC40, "48895c2408574883ec40488bf9488bca"),
     S(0x18009D280, "4c8bdc56574154415641574881ec80000000"), S(0x18009E710, "48895c240848896c24104889742418574883ec30"),
     S(0x1801855E0, "488bc441564883ec7048c740e8feffff"), 0x182F4F498, 0x182F4F2A8, 0x182F535C0, 0x1B04BC760,
+    S(0x1803DABA0, "48895c241048897424185741544155"), S(0x1803DBE20, "405341554881ec48010000"), 0x1B04D50CC,
+    0x1B04D50E0, 0x1B04D50F4, 0x1B04D50FC, 0x1B04D5108, 0x1B04702F0, 0x1B0470364, 0x1B04C7830,
+    S(0x1801796E0, "40535556574883ec48"), S(0x180185C30, "4883ec38488b91b00000004c8bc9"), 0x1808F8AD0, 0x1808F8AC0,
+    0x1B04BE480, 0x1B04BEEDC,
+    aS(SA(0x286304, "8b056e186a02"), SA(0x28638d, "8b05e5176a02"), SA(0x285f44, "8b052e1c6a02"),
+       SA(0x285fcd, "8b05a51b6a02"), SA(0x284de4, "8b058e2d6a02"), SA(0x284cb7, "8b05bb2e6a02"),
+       SA(0x285d38, "8b053a1e6a02"), SA(0x285df9, "8b05791d6a02"), SA(0x285c54, "8b051e1f6a02"),
+       SA(0x285658, "8b051a256a02"), SA(0x28567b, "8b05f7246a02"), SA(0x2749f5, "8b057d316b02"),
+       SA(0x274a6c, "8b0506316b02"), SA(0x274dc3, "8b05af2d6b02"), SA(0x274e8e, "8b05e42c6b02"),
+       SA(0x38cfd7, "8b059bab5902"), SA(0x38d0ff, "8b0573aa5902"), SA(0x38d314, "8b055ea85902"),
+       SA(0x1d165b, "8b0517657502")),
+    S(0x1802533BC, "880516c6d72f"), 0x1AFFCF9D8, 0x182823C4E, 0x182823C4F,
+    S(0x1802C7070, "488bc45741544155415641574881eca0010000"), S(0x1802C3F90, "4c8bdc4154415641574883ec50"),
+    S(0x1802C65A0, "48895c2408574883ec30"), S(0x1803C8FAB, "85ff0f84ba090000"), 0x1803C996D,
+    S(0x1802414EE, "80b888d04400010f85a3000000"), 0x18024159E, 0x182F75001, 0x182F75081, 0x182F7516C, 0x1B008EDEC,
+    0x1B008F1E8, S(0x1802405AA, "39b798d04400754e"), 0x180240600,
+    S(0x1802C3C70, "4883ec4848c7442420feffffff"), 0x1806036BC,
     RoutingProfile(234, 0x180584f88, 0x18062a040, 0x180057599, 0x18005759f, 0x180175fc0, 0x180175fc6,
                    S(0x1800575a2, "0f944424444885c07512e82fd81100"),
                    S(0x180175fb2, "488d1587404b00488b0db8e14703ff15c2ef4000"), 0x18147b6e8, 0x1808f9808, 0x1808f553c,
@@ -902,21 +945,23 @@ inline constexpr size_t chart_player_stride = 20, region_count = 0x4800, region_
                         sprite_active = 12, sprite_frame = 16, dm_effect_stride = 184, dm_lanes = 9,
                         guitar_skin = 0x1d53, guitar_shutter_skin = 0x1d56, guitar_skin_stride = 12,
                         guitar_input_stride = 0x14, guitar_options_stride = 0x237098, guitar_option_bytes = 0x100,
-                        guitar_p2_from_layout = 2, play_layout = 0x89, play_reset = 0x8C, entry_instrument = 0x44D088,
-                        entry_local_count = 0x44D08C, entry_display_cache = 0x551110, entry_fixture_size = 0x556a00,
-                        entry_warning_counter = 4, note_fade1 = 4188, note_fade2 = 4190, note_artwork = 0x1D53,
-                        note_artwork_stride = 12, track_size = 112, track_positions = 24, track_alpha = 56,
-                        callback_size = 40, callback_function = 8, parent = 176, child = 184, callback_count = 210,
-                        callbacks = 216, pose_alpha_index = 9, sprite_size = 24, sprite_limit0 = 9, sprite_limit1 = 11,
-                        sprite_step = 20, sprite_bank_size = 1104, sprite_subframe = 8, sprite_cell = 10,
-                        dm_sprite_count = 36, nested_sprite_count = 8, gf_extra_sprite_offset = 24, secondary_state = 8,
-                        secondary_age = 28, secondary_countdown = 36, preview_positions = 0x49C8, hit_long_age = 72,
-                        tally_row_stride = 16, tally_columns = 3, tally_rows = 4, option_held = 1174 * 4,
-                        option_repeat_count = 8, option_key_stride = 20, option_speed_enabled = 4172,
-                        option_speed = 4174, option_speed_previous = 4176, option_speed_age = 4178,
-                        option_speed_from = 4688, option_size = 1184 * 4, controller_table = 0, controller_index = 12,
-                        controller_phase = 16, controller_update_age = 24, controller_draw_age = 28,
-                        controller_size = 32;
+                        guitar_p2_from_layout = 2, play_layout = 0x89, play_reset = 0x8C, card_slot_state = 0x00,
+                        card_slot_kind = 0x1C, card_slot_uid = 32, card_slot_uid_bytes = 8, card_slot_result = 0x30,
+                        card_slot_valid = 0x34, card_slot_edge = 0x7D, entry_instrument = 0x44D088,
+                        entry_local_count = 0x44D08C,
+                        entry_display_cache = 0x551110, entry_fixture_size = 0x556a00, entry_warning_counter = 4,
+                        note_fade1 = 4188, note_fade2 = 4190, note_artwork = 0x1D53, note_artwork_stride = 12,
+                        track_size = 112, track_positions = 24, track_alpha = 56, callback_size = 40,
+                        callback_function = 8, parent = 176, child = 184, callback_count = 210, callbacks = 216,
+                        pose_alpha_index = 9, sprite_size = 24, sprite_limit0 = 9, sprite_limit1 = 11, sprite_step = 20,
+                        sprite_bank_size = 1104, sprite_subframe = 8, sprite_cell = 10, dm_sprite_count = 36,
+                        nested_sprite_count = 8, gf_extra_sprite_offset = 24, secondary_state = 8, secondary_age = 28,
+                        secondary_countdown = 36, preview_positions = 0x49C8, hit_long_age = 72, tally_row_stride = 16,
+                        tally_columns = 3, tally_rows = 4, option_held = 1174 * 4, option_repeat_count = 8,
+                        option_key_stride = 20, option_speed_enabled = 4172, option_speed = 4174,
+                        option_speed_previous = 4176, option_speed_age = 4178, option_speed_from = 4688,
+                        option_size = 1184 * 4, controller_table = 0, controller_index = 12, controller_phase = 16,
+                        controller_update_age = 24, controller_draw_age = 28, controller_size = 32;
 inline constexpr std::array<size_t, 4> song_hold_offsets{32, 36, 44, 48};
 inline constexpr std::array<size_t, 3> result_countdown_offsets{0x22D0, 0x22E0, 0x22D8};
 inline constexpr unsigned afp_ordinal = 15;
@@ -935,7 +980,11 @@ inline constexpr size_t phase = 0x44d084, players = 0x44d08c, caution_age = 0x44
                         session_board = 0x5568f0, player_stride = 0x226820, dispatcher = 72, plan = 184, plan_step = 8,
                         checked_in = 12, paid = 13, plan_age = 28, card_stride = 216, registration_stride = 176,
                         pin_stride = 144, board_stride = 928, board_time = 792, payment_stride = 508,
-                        payment_time = 420, free_age = 424;
+                        payment_time = 420, free_age = 424, session_connected = 0x44d091, pin_digit_count = 20,
+                        plan_cursor = 0x20, plan_option_count = 0x78, plan_option_ids = 0x7c,
+                        session_board_stride = 340, entry_board_text_stride = 64, abort_flag = 0x44d098,
+                        reg_digit_count = 16, card_choice = 16, plan_coin_light = 40, plan_coin_std = 44,
+                        plan_coin_pf10 = 52, plan_coin_pf15 = 56, plan_multiplayer = 200;
 } // namespace login
 namespace navigation {
 inline constexpr size_t instrument_presses = 12, timed_mode = 28, can_restart = 138, premium_progress = 316,

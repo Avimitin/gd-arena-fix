@@ -147,7 +147,7 @@ Changes apply on the next game launch.
   or player board during login. Restart the game to apply the change.
 - **Enable keyboard navigation** adds single-screen keyboard and instrument controls.
   Customize the shortcuts under **Key Bindings**.
-- **Two-player GuitarFreaks** lets P2 join by tapping P2 Start at the title before starting or reading the first card. See [two-player setup](guitar-two-player.md).
+- **Two-player GuitarFreaks** requires **Enable keyboard navigation**. Scan the first card and press Pink + Pick on the guitar for that side. Scan the second card on the same reader to join on the other side. See [two-player setup](guitar-two-player.md).
 - **Keep Live2D on results** keeps the main results character visible when
   the left output is disabled. You can also change this switch in the **Left**
   panel while that output is off. Both controls save `ForceResultLive2D` under

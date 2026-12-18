@@ -32,19 +32,30 @@ else:
         dll = Path(directory) / "renamed.dll"
         shutil.copyfile(sys.argv[1], dll)
         ini = dll.with_suffix(".ini")
-        for value, override, expected in [
-            (None, None, 0),
-            ("0", None, 0),
-            ("2", None, 0),
-            ("1", None, 1),
-            ("1", "0", 0),
-            ("0", "1", 1),
+        for value, keyboard, override, keyboard_override, expected in [
+            (None, None, None, None, 0),
+            ("0", "1", None, None, 0),
+            ("2", "1", None, None, 0),
+            ("1", "2", None, None, 0),
+            ("1", "1", None, None, 1),
+            ("1", "0", None, None, 0),
+            ("1", "1", "0", None, 0),
+            ("1", "1", None, "0", 0),
+            ("0", None, "1", "1", 1),
+            ("0", "0", None, "1", 0),
         ]:
             if value is not None:
-                ini.write_text(f"[display]\nExperimentalGuitar2P={value}\n", encoding="utf-16")
+                ini.write_text(
+                    f"[display]\nExperimentalGuitar2P={value}\nKeyboardNavigation={keyboard}\n",
+                    encoding="utf-16",
+                )
             env = os.environ.copy()
-            key = "GDMOD_ExperimentalGuitar2P"
-            env.pop(key.upper(), None)
+            exp_key = "GDMOD_ExperimentalGuitar2P"
+            kb_key = "GDMOD_KeyboardNavigation"
+            for name in (exp_key, kb_key):
+                env.pop(name.upper(), None)
             if override is not None:
-                env[key] = override
+                env[exp_key] = override
+            if keyboard_override is not None:
+                env[kb_key] = keyboard_override
             subprocess.run([sys.executable, __file__, dll, str(expected)], env=env, check=True)

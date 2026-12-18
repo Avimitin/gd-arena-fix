@@ -5,19 +5,33 @@ Arena Fix has an experimental two-player mode for Delta `M32-007-2025122301`. Ke
 ## Setup
 
 1. In SpiceCfg bind both guitars separately, including **Guitar P2 Start**, the five frets, both picks and the wail controls. Use a Spice2x build with SDK v0 button support. Assign P2 Start its own button.
-2. In Arena Fix open **Patches** and turn on **Two-player GuitarFreaks**. For a single monitor, also turn on **Enable keyboard navigation** in the same tab. Restart the game. The INI equivalents are `ExperimentalGuitar2P=1` and `KeyboardNavigation=1` under `[display]`. For one launch use `GDMOD_ExperimentalGuitar2P=1`.
-3. At the title screen press and release **P2 Start** just before starting the game. The request expires after five seconds and applies to one entry. On newer Spice2x builds a notification confirms it. For solo play start as usual without pressing P2 Start.
+2. In Arena Fix open **Patches** and turn on **Two-player GuitarFreaks** and **Enable keyboard navigation** in the same tab. Both toggles are required for any display. Restart the game. The INI equivalents are `ExperimentalGuitar2P=1` and `KeyboardNavigation=1` under `[display]`. For one launch use `GDMOD_ExperimentalGuitar2P=1` and `GDMOD_KeyboardNavigation=1`. Both `GDMOD_` overrides use the same setting names as the saved switches. Saving the config with **Keyboard Navigation** off leaves that switch off, warns, and disables the two-player hooks and P2 SDK.
+3. Enter the game directly from title (`ExperimentalGuitar2P` admits two-player entry unconditionally on ARENA GuitarFreaks when the split HUD slot is loaded—no 1s **P2 Start** hold toggle is needed).
 
 Turn off the switch and restart to remove the two-player hooks. If you set `GDMOD_ExperimentalGuitar2P`, clear it or set it to `0` because it overrides the saved switch. With the feature off, the DLL skips P2 controller registration, keeps navigation on P1 and leaves the original entry, gameplay and result screens in place. Autoplay and keyboard navigation have separate switches.
 
 ## Playing together
 
-- **Two guests** need two credits at the tested rate. Press P2 Start, then use P1 pink or the touch screen to start.
-- **Two cards** share the ARENA reader. Press P2 Start and present the first card. Present the second card on the same reader once P1's prompt appears. Finish P1's PIN and plan first. On the second prompt use P2's guitar. Each player confirms their own plan. The cabinet's normal countdown applies. [Login controls](keyboard-navigation.md#guitarfreaks) are the same on both guitars. Holding purple on a plan for 1.25 seconds can charge immediately.
-- **Style and lane** are shared at first. Use P2 red and green to move and P2 Start to confirm the highlighted choice. Use this method promptly to choose full GuitarFreaks before the Rookie tutorial starts.
-- **Difficulty and part** are individual. At song selection double-tap yellow to change between Guitar and Bass. Double-tap blue to change difficulty. Use pink plus pick to open the chart grid and confirm each player's choice. Check the highlight and the GO mark. The loading screen shows only one chart. After a failed stage the game can suggest a lower difficulty. Check both choices before confirming again.
-- **Settings** open with a double tap on pink at song selection. Edit one player's settings at a time. Use the guitar that opened the panel and double-tap pink again to finish.
-- **Stage results** use the game's two-player layout when both guitar slots are active. The character stays behind the score panels. Solo play keeps the ARENA result screen.
+- **Side selection**. Scan the first card and press **Purple + Pick** on the guitar that should own it. P1 is left and P2 is right. Scan the other card on the same reader while the first player enters their PIN. The second player gets the remaining side automatically.
+- **Entry**. The game supplies the background, profile textures and matching touch-screen artwork. Each guitar has its own cursor. The shared touch screen may be on a different page, in which case the other player sees a short status or selected option. The native touch keyboard can shuffle its digits. Follow the guitar key indicator and use Red/Green for up/down, Pick Up/Down for left/right and Purple to enter the key. The guitar layout is 123, 456, 789, CLR/0/00. On PC the numpad targets the first waiting PIN with P1 priority, and the four masked marks are independent.
+- **Purchase**. Move with Red/Green and confirm with Purple. The focus border follows the native control positions, including Cancel at the bottom in credit mode. A ready player can wait for the other side.
+- **Two guests**: Press **P1 Pink** (slot 0 first) or **P2 Start** (slot 1 first) as normal, or finish card #1 then press Start on the remaining side for guest.
+- **Style and lane**: Shared via `navigation::update`. Use P2 red/green/Start or P1 controls.
+- **Difficulty and part (`guitar_diff_input` + `song_select_update` hooks)**: Per-player isolation feeds only P1 inputs to slot 0 and only P2 inputs to slot 1, masks `0x63` / cabinet directional bits when holding **Pink**, debounces the first entry frame from the song list, and draws **P1** (orange) and **P2** (purple, inset if sharing a cell) borders and badges over the native 2×4 difficulty grid.
+- **Settings (`DoublePurpleTracker`)**: Double-tapping **Pink** on P1 opens **P1 Settings** on the left (`30..630`, orange border); double-tapping **Pink** on P2 writes `guitar_gesture_p2` (`1` open / `12` close) and opens **P2 Settings** on the right (`1290..1890`, purple border). Non-owner frets, presses, and cabinet bits are muted while open, and P2 held/presses are mirrored to drive the native options widget.
+- **Gameplay HUD & Stereo L/R audio**: `hud_clip_fix()`, `sprite_scissor_clip_hook`, `sprite_scissor_set_hook`, and D3D9 `set_scissor_rect` enable `D3DRS_SCISSORTESTENABLE` cleanly to clip the native guitar `gdg_gauge_gfm` and `gdg_gauge_effgf00` tracks inside each excitement gauge. They keep their original colors, driven by each player's life. Hooking `guitar_audio_pan_checks` splits P1 Guitar/Bass Left (`pan=1`, bus `4`) and P2 Guitar/Bass Right (`pan=127`, bus `5`) when both players are active, while keeping solo play centered.
+- **Skill Meter**: The native Skill Meter remains unavailable with both players active, even when **My Best** is selected.
+- **Stage results**: Uses the game's two-player layout when both guitar slots are active (`split_result`). Solo play keeps the ARENA result screen.
+
+## Hook registration (`src/timing.cpp`)
+
+`guitar::configure(inline_hooks)` registers all `InlineHook` sites (including all 19 `guitar_audio_pan_checks`). Additionally, `src/timing.cpp` should call:
+
+```cpp
+guitar::register_extra_hooks(p, scenes, inline_hooks);
+```
+
+which registers the `DiagnosticHook` entries for `p.guitar_diff_input`, `p.song_select_update`, `p.sprite_scissor_clip`, and `p.sprite_scissor_set` when `config.guitar_two_player` is enabled.
 
 ## Verification
 

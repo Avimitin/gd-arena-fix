@@ -69,7 +69,7 @@ struct Player {
 };
 static_assert(offsetof(Player, queue) == gd::target::layout::judgment_feedback);
 
-void feedback_test(AutoplayMode mode, uint64_t serial) {
+void feedback_test(AutoplayMode mode, uint64_t serial, uint8_t& preview_silent, uint8_t& preview_check) {
     const auto& patch = gd::target::get().autoplay_patches[gd::target::autoplay_feedback_index];
     const bool external = mode == AutoplayMode::External;
     seed_patches(external);
@@ -132,12 +132,29 @@ void feedback_test(AutoplayMode mode, uint64_t serial) {
           "two hits maturing across a long frame must both reach native Wailing");
     frame(dt);
     check(callbacks == 3, "an empty queue repeated a Wailing callback");
+
+    preview_silent = 1;
+    preview_check = 0;
+    player.active = 1;
+    player.queue = 1;
+    frame(0.25);
+    check(callbacks == 3 && !player.active && !player.queue,
+          "silent Settings preview clears feedback queue without invoking Wailing");
+
+    preview_check = 1;
+    player.queue = 1;
+    frame(dt);
+    frame(0.25);
+    check(callbacks == 4 && !player.queue, "Settings Check Mode keeps feedback active");
+    preview_silent = 0;
+    preview_check = 0;
 }
 } // namespace
 
 int main() {
     try {
-        gd::target::selected = &gd::target::delta;
+        auto fixture = gd::target::delta;
+        gd::target::selected = &fixture;
         const auto& profile = gd::target::get();
         const auto& text = profile.build.sections.front();
         const size_t image_size = size_t(text.rva) + text.virtual_size;
@@ -145,6 +162,13 @@ int main() {
             VirtualAlloc(nullptr, image_size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READ));
         check(image != nullptr, "allocate synthetic game text");
         gd::game = static_cast<HMODULE>(image.get());
+        uint8_t preview_silent = 0, preview_check = 0;
+        fixture.options_preview_silent =
+            fixture.preferred_base +
+            (reinterpret_cast<uintptr_t>(&preview_silent) - reinterpret_cast<uintptr_t>(image.get()));
+        fixture.options_preview_check =
+            fixture.preferred_base +
+            (reinterpret_cast<uintptr_t>(&preview_check) - reinterpret_cast<uintptr_t>(image.get()));
         for (const auto& patch : profile.autoplay_patches) {
             const auto rva = patch.address - profile.preferred_base;
             check(rva >= text.rva && rva < image_size && patch.before.length == patch.after.length &&
@@ -152,8 +176,8 @@ int main() {
                   "AUTOPLAY site must fit in the game text section");
         }
         selection_test();
-        feedback_test(AutoplayMode::BuiltIn, 1);
-        feedback_test(AutoplayMode::External, 1000);
+        feedback_test(AutoplayMode::BuiltIn, 1, preview_silent, preview_check);
+        feedback_test(AutoplayMode::External, 1000, preview_silent, preview_check);
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());

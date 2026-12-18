@@ -16,7 +16,8 @@ inline unsigned read_setting(const wchar_t* key, unsigned fb, const wchar_t* pat
     return swprintf_s(env, L"GDMOD_%s", key), GetEnvironmentVariableW(env, val, 80) ? wcstoul(val, nullptr, 10) : r;
 }
 inline bool read_guitar_two_player(const wchar_t* path) {
-    return read_setting(L"ExperimentalGuitar2P", 0, path) == 1;
+    return read_setting(L"ExperimentalGuitar2P", 0, path) == 1 &&
+           read_setting(L"KeyboardNavigation", 0, path) == 1;
 }
 inline Config read_config(const wchar_t* path) {
     Config r;
