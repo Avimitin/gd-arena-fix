@@ -528,7 +528,8 @@ FN(
     WHEN(config.guitar_two_player,
          scenes.push_back(bind_hook(p.guitar_song_menu, reinterpret_cast<void*>(guitar::song_menu),
                                     reinterpret_cast<void**>(&guitar::native_menu))));
-    characters::configure(p, scenes); notes::configure(p, scenes); shutters::configure(p, scenes);
+    characters::configure(p, scenes); notes::configure(p, scenes); notes::register_hit_effect_hooks(p, inline_hooks);
+    shutters::configure(p, scenes);
     WHEN(config.fast_startup,
          (config.fast_startup = startup::configure(p, scenes, inline_hooks, scene_patches),
           log(config.fast_startup ? "Fast startup enabled" : "Fast startup unavailable: startup signatures differ")));

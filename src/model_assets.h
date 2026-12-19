@@ -214,6 +214,7 @@ inline constexpr auto kind = [](std::wstring_view path) {
 } // namespace gd::backgrounds
 
 namespace gd::notes {
+inline constexpr std::array hit_effect_keys{L"GuitarHitEffect", L"DrumHitEffect"};
 inline constexpr std::array guitar_keys{L"GuitarRed",    L"GuitarGreen",  L"GuitarBlue",
                                         L"GuitarYellow", L"GuitarPurple", L"GuitarOpen"};
 inline constexpr std::array drum_keys{L"DrumLeftCymbal", L"DrumHiHat",    L"DrumLeftPedal",

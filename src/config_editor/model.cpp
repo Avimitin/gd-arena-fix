@@ -185,7 +185,9 @@ FN(
     for (auto k : gd::backgrounds::difficulty_keys) add(L"backgrounds", k, L"");
     add(L"backgrounds", L"ScoreResult", L""); for (auto k : gd::shutters::keys) add(L"shutters", k, L"");
     for (auto k : gd::notes::guitar_keys) add(L"notes", k, L"");
-    for (auto k : gd::notes::drum_keys) add(L"notes", k, L""); add(L"characters", L"AutoFit", L"1");
+    for (auto k : gd::notes::drum_keys) add(L"notes", k, L"");
+    for (auto k : gd::notes::hit_effect_keys) add(L"notes", k, L"");
+    add(L"characters", L"AutoFit", L"1");
     for (std::wstring s : gd::characters::names) add(L"characters", s.c_str(), L""),
     add(L"characters", (s + L"Scale").c_str(), L"100"), add(L"characters", (s + L"X").c_str(), L"0"),
     add(L"characters", (s + L"Y").c_str(), L"0");

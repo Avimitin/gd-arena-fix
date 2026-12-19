@@ -7,6 +7,10 @@
 #include <utility>
 #include <vector>
 
+namespace gd {
+struct InlineHook;
+}
+
 namespace gd::notes {
 struct DecodedFrame {
     unsigned duration_ms = 100;
@@ -39,4 +43,27 @@ int dm_lane_for_sprite(int sprite_index) noexcept;
 void configure(const target::Profile& profile, std::vector<DiagnosticHook>& hooks);
 IDirect3DBaseTexture9* substitute(IDirect3DBaseTexture9* original);
 void reset();
+
+void flush_sprite_and_invalidate(const target::Profile& profile) noexcept;
+double hit_effect_elapsed_seconds(int age, bool long_effect, unsigned total_ms) noexcept;
+size_t hit_effect_frame_index(const AnimationTimeline& timeline, int age, bool long_effect) noexcept;
+
+enum class HitLeafResult : uint8_t { Native = 0, Custom = 1, Suppress = 2 };
+struct HitLeafCustom {
+    IDirect3DTexture9* texture = nullptr;
+    unsigned width = 0;
+    unsigned height = 0;
+};
+HitLeafResult inspect_hit_effect_leaf(const uint8_t* node, HitLeafCustom& out) noexcept;
+
+void register_hit_effect_hooks(const target::Profile& profile, std::vector<InlineHook>& hooks);
+
+inline constexpr uint32_t kHitEffectAfpTexBase = 0x7FFF10u;
+inline constexpr uint32_t kHitEffectAfpSuppressTexId = 0x7FFF20u;
+inline constexpr uint32_t kHitEffectAfpTexEnd = 0x7FFF21u;
+int parse_hit_effect_afp_texture(const char* name) noexcept;
+bool hit_effect_afp_ready() noexcept;
+uint32_t hit_effect_afp_tex_id(int parsed_kind) noexcept;
+IDirect3DTexture9* hit_effect_afp_texture(uint32_t tex_id, IDirect3DDevice9* dev, unsigned& width,
+                                          unsigned& height) noexcept;
 } // namespace gd::notes

@@ -373,6 +373,12 @@ int main(int argc, char** argv) {
                 ++note_count;
             }
             check(note_count == 15, "all 15 note lane fields registered");
+            for (auto k : gd::notes::hit_effect_keys) {
+                const auto id = L"notes." + lower(k);
+                check(m.all_fields().contains(id) && m.get(id).empty(), "default hit effect field empty");
+            }
+            m.set(L"notes.guitarhiteffect", note_webp.wstring());
+            m.set(L"notes.drumhiteffect", note_gif.wstring());
             m.set(L"notes.guitarred", note_png.wstring());
             m.set(L"notes.guitaropen", note_webp.wstring());
             m.set(L"notes.drumsnare", note_gif.wstring());
@@ -380,6 +386,9 @@ int main(int argc, char** argv) {
             check(!errors(m), "valid note image, WebP and GIF paths accepted");
             m.save();
             auto saved = Model::open(notes_path);
+            check(saved.get(L"notes.guitarhiteffect") == note_webp.wstring() &&
+                      saved.get(L"notes.drumhiteffect") == note_gif.wstring(),
+                  "instrument hit effects round trip independently");
             check(saved.get(L"notes.guitarred") == note_png.wstring() &&
                       saved.get(L"notes.guitaropen") == note_webp.wstring() &&
                       saved.get(L"notes.drumsnare") == note_gif.wstring() &&
@@ -392,7 +401,11 @@ int main(int argc, char** argv) {
                       profile(notes_path, L"notes", L"DrumRightCymbal") == note_png.wstring(),
                   "Win32 INI readback for [notes]");
             saved.set(L"notes.guitaropen", L"");
+            saved.set(L"notes.guitarhiteffect", L"");
             saved.save();
+            check(profile(notes_path, L"notes", L"GuitarHitEffect").empty() &&
+                      profile(notes_path, L"notes", L"DrumHitEffect") == note_gif.wstring(),
+                  "clearing the guitar effect preserves the drum effect");
             check(Model::open(notes_path).get(L"notes.guitaropen").empty(), "restore original note lane");
             std::filesystem::remove(note_gif);
             auto offline = Model::open(notes_path);

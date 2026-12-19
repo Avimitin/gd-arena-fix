@@ -68,6 +68,21 @@ menus and score graphics. The preview in Characters uses its sample scene.
   playback try a 720p or 1080p H.264 MP4 at 30 fps. The game continues
   processing its own movie while the plugin decodes the replacement.
 
+### Note skins and hit effects
+
+In **Appearance**, select GuitarFreaks or DrumMania and choose **Gameplay**
+to preview changes. **Note skins** sets the artwork for individual lanes.
+**Hit effect** sets the flash at the judgement line for the selected
+instrument. Both guitar players share the GuitarFreaks file.
+
+Choose a static image, animated WebP or GIF. Clear the field to restore
+the game's artwork. Restart the game after saving. For an animated effect,
+the game controls when the flash starts and ends. The patch samples the
+animation according to the current stage of that flash.
+
+The INI keys are `GuitarHitEffect` and `DrumHitEffect` under `[notes]`.
+Each accepts a full file path. Both default to empty.
+
 ### Start Game
 
 Choose **GuitarFreaks** or **DrumMania** in the toolbar. **Launch Options**

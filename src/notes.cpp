@@ -1,11 +1,14 @@
 #include "notes.h"
 #include "characters.h"
+#include "inline_hook.h"
 #include "webp_image.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <mutex>
 #include <objbase.h>
 #include <propidl.h>
 #include <stdexcept>
@@ -309,17 +312,15 @@ struct LaneAsset {
         upload_failed = false;
     }
 
-    IDirect3DTexture9* current_texture(const std::wstring& path, const wchar_t* label) noexcept {
-        auto* dev = characters::device();
-        if (!dev || path.empty())
-            return nullptr;
+    bool ensure_decoded(const std::wstring& path, const wchar_t* label) noexcept {
+        if (path.empty())
+            return false;
         if (loaded_path != path) {
             *this = {};
             loaded_path = path;
         }
-        if (decode_failed || upload_failed)
-            return nullptr;
-
+        if (decode_failed)
+            return false;
         if (!decoded) {
             try {
                 if (kind(path) != Kind::Image)
@@ -332,17 +333,25 @@ struct LaneAsset {
             } catch (const winrt::hresult_error& e) {
                 decode_failed = true;
                 log("Notes: %ls decode error (%08lx), keeping original", label, static_cast<long>(e.code()));
-                return nullptr;
+                return false;
             } catch (const std::exception& e) {
                 decode_failed = true;
                 log("Notes: %ls decode error (%s), keeping original", label, e.what());
-                return nullptr;
+                return false;
             } catch (...) {
                 decode_failed = true;
                 log("Notes: %ls decode failed, keeping original", label);
-                return nullptr;
+                return false;
             }
         }
+        return true;
+    }
+
+    IDirect3DTexture9* texture_at(const std::wstring& path, const wchar_t* label, double elapsed_seconds,
+                                  IDirect3DDevice9* dev_override = nullptr) noexcept {
+        auto* dev = dev_override ? dev_override : characters::device();
+        if (!dev || !ensure_decoded(path, label) || upload_failed)
+            return nullptr;
 
         if (textures.empty()) {
             ComPtr<IDirect3DTexture9> staging;
@@ -383,13 +392,32 @@ struct LaneAsset {
                 textures.size() == 1 ? "" : "s");
         }
 
-        const size_t idx = timeline.frame_at(seconds());
+        const size_t idx = timeline.frame_at(elapsed_seconds);
         return idx < textures.size() ? textures[idx].Get() : textures[0].Get();
+    }
+
+    IDirect3DTexture9* current_texture(const std::wstring& path, const wchar_t* label) noexcept {
+        return texture_at(path, label, seconds());
     }
 };
 
 std::array<LaneAsset, guitar_keys.size()> guitar_assets;
 std::array<LaneAsset, drum_keys.size()> drum_assets;
+LaneAsset guitar_hit_asset;
+LaneAsset drum_hit_asset;
+std::mutex hit_effect_mutex;
+std::atomic<int> active_3d_instrument{0};
+
+enum class HitLeafKind : uint8_t { BurstPrimary = 0, BurstSecondary = 1, Hold = 2 };
+struct HitLeafSlot {
+    uint8_t player = 0;
+    uint8_t lane = 0;
+    uint8_t sub = 0;
+    HitLeafKind kind = HitLeafKind::BurstPrimary;
+};
+FlatMap<const uint8_t*, HitLeafSlot> hit_leaf_cache;
+std::array<const uint8_t*, 6> hit_leaf_stamp{};
+
 bool guitar_ready = false;
 bool drum_ready = false;
 
@@ -487,10 +515,7 @@ void __fastcall hook_note_quad_2d(const NativeRegion* region, float x, float y, 
     if (asset) {
         if (IDirect3DTexture9* tex = asset->current_texture(*path, label)) {
             const auto& p = target::get();
-            auto flush_batch = reinterpret_cast<int64_t(__fastcall*)()>(at(p.sprite_batch_flush.address));
-            auto flush_d3d = reinterpret_cast<void(__fastcall*)()>(at(p.sprite_d3d_flush.address));
-            flush_batch();
-            flush_d3d();
+            flush_sprite_and_invalidate(p);
 
             NativeRegion custom = *region;
             const auto [qw, qh] =
@@ -513,13 +538,74 @@ void __fastcall hook_note_quad_2d(const NativeRegion* region, float x, float y, 
             active_target_tex = nullptr;
             active_replacement_tex = tex;
             original_note_quad_2d(&custom, x, y, sx, sy, r, g, b, a);
-            flush_batch();
-            flush_d3d();
+            flush_sprite_and_invalidate(p);
             return;
         }
     }
 
     original_note_quad_2d(region, x, y, sx, sy, r, g, b, a);
+}
+
+bool is_guitar_cabinet() noexcept {
+    if (!target::selected || !gd::game)
+        return false;
+    const auto& p = target::get();
+    return p.cabinet_instrument && memory<uint32_t>(p.cabinet_instrument) == 1;
+}
+
+bool hit_effect_spec_for_instrument(bool is_guitar, LaneAsset*& out_asset, const std::wstring*& out_path,
+                                    const wchar_t*& out_label) noexcept {
+    if (is_guitar) {
+        if (!config.guitar_hit_effect_enabled())
+            return false;
+        out_asset = &guitar_hit_asset;
+        out_path = &config.guitar_hit_effect;
+        out_label = hit_effect_keys[0];
+        return true;
+    }
+    if (!config.drum_hit_effect_enabled())
+        return false;
+    out_asset = &drum_hit_asset;
+    out_path = &config.drum_hit_effect;
+    out_label = hit_effect_keys[1];
+    return true;
+}
+
+void on_hit_effect_3d_gf(InlineContext& c) noexcept {
+    if (c.rcx)
+        active_3d_instrument.store(1, std::memory_order_relaxed);
+}
+
+void on_hit_effect_3d_dm(InlineContext& c) noexcept {
+    if (c.rcx)
+        active_3d_instrument.store(2, std::memory_order_relaxed);
+}
+
+void refresh_hit_leaf_cache(const uint8_t* const* tbl, size_t lanes) noexcept {
+    const std::array<const uint8_t*, 6> stamp{tbl[0], tbl[39], tbl[183], tbl[360], tbl[399], tbl[543]};
+    if (stamp == hit_leaf_stamp)
+        return;
+    hit_leaf_stamp = stamp;
+    hit_leaf_cache.clear();
+    if (!tbl[0] && !tbl[360])
+        return;
+    for (uint8_t player = 0; player < 2; ++player) {
+        const size_t base = size_t(player) * 360;
+        if (!tbl[base])
+            continue;
+        for (uint8_t lane = 0; lane < lanes; ++lane) {
+            for (size_t f = 0; f < 8; ++f) {
+                if (const auto* n0 = tbl[base + 39 + size_t(lane) * 16 + f])
+                    hit_leaf_cache.emplace(n0, HitLeafSlot{player, lane, 0, HitLeafKind::BurstPrimary});
+                if (const auto* n1 = tbl[base + 47 + size_t(lane) * 16 + f])
+                    hit_leaf_cache.emplace(n1, HitLeafSlot{player, lane, 0, HitLeafKind::BurstSecondary});
+                for (uint8_t sub = 0; sub < 2; ++sub) {
+                    if (const auto* n2 = tbl[base + 183 + size_t(lane) * 16 + size_t(sub) * 8 + f])
+                        hit_leaf_cache.emplace(n2, HitLeafSlot{player, lane, sub, HitLeafKind::Hold});
+                }
+            }
+        }
+    }
 }
 } // namespace
 
@@ -683,5 +769,179 @@ void reset() {
         a.release_gpu();
     for (auto& a : drum_assets)
         a.release_gpu();
+    std::lock_guard lk(hit_effect_mutex);
+    guitar_hit_asset.release_gpu();
+    drum_hit_asset.release_gpu();
+    active_3d_instrument.store(0, std::memory_order_relaxed);
+    hit_leaf_cache.clear();
+    hit_leaf_stamp.fill(nullptr);
+}
+
+void flush_sprite_and_invalidate(const target::Profile& p) noexcept {
+    auto flush_batch = reinterpret_cast<int64_t(__fastcall*)()>(at(p.sprite_batch_flush.address));
+    auto flush_d3d = reinterpret_cast<void(__fastcall*)(int64_t, int64_t, int)>(at(p.sprite_d3d_flush.address));
+    flush_batch();
+    flush_d3d(0, 0, 0);
+    if (p.sprite_cached_tex_id)
+        memory<uint64_t>(p.sprite_cached_tex_id) = 0;
+    if (p.note_batch_tex_id)
+        memory<uint32_t>(p.note_batch_tex_id) = 0xFFFFFFFFu;
+}
+
+double hit_effect_elapsed_seconds(int age, bool long_effect, unsigned total_ms) noexcept {
+    if (total_ms == 0)
+        return 0.0;
+    const int max_step = long_effect ? 11 : 7;
+    const int step = std::clamp(age > 0 ? age - 1 : 0, 0, max_step);
+    const double denom = long_effect ? 12.0 : 8.0;
+    return (static_cast<double>(step) / denom) * (static_cast<double>(total_ms) / 1000.0);
+}
+
+size_t hit_effect_frame_index(const AnimationTimeline& timeline, int age, bool long_effect) noexcept {
+    return timeline.frame_at(hit_effect_elapsed_seconds(age, long_effect, timeline.total_ms));
+}
+
+HitLeafResult inspect_hit_effect_leaf(const uint8_t* node, HitLeafCustom& out) noexcept {
+    out = {};
+    if (!node || !config.hit_effects_enabled() || !target::selected || !gd::game)
+        return HitLeafResult::Native;
+    const auto& p = target::get();
+    if (!p.hit_effect_2d_table || !p.hit_effect_2d_short_age || !p.hit_effect_2d_long_age)
+        return HitLeafResult::Native;
+
+    const bool is_guitar = is_guitar_cabinet();
+    LaneAsset* asset = nullptr;
+    const std::wstring* path = nullptr;
+    const wchar_t* label = nullptr;
+    if (!hit_effect_spec_for_instrument(is_guitar, asset, path, label))
+        return HitLeafResult::Native;
+
+    const auto* tbl = static_cast<const uint8_t* const*>(at(p.hit_effect_2d_table));
+    if (!tbl || (!tbl[0] && !tbl[360]))
+        return HitLeafResult::Native;
+
+    std::lock_guard lk(hit_effect_mutex);
+    refresh_hit_leaf_cache(tbl, is_guitar ? 5u : 9u);
+    const HitLeafSlot* slot = hit_leaf_cache.find_ptr(node);
+    if (!slot)
+        return HitLeafResult::Native;
+    if (!asset->ensure_decoded(*path, label))
+        return HitLeafResult::Native;
+    if (slot->kind == HitLeafKind::BurstSecondary)
+        return HitLeafResult::Suppress;
+
+    constexpr size_t kPlayerStrideBytes = 2880;
+    int age = 1;
+    bool long_effect = false;
+    if (slot->kind == HitLeafKind::BurstPrimary) {
+        const auto* base =
+            static_cast<const uint8_t*>(at(p.hit_effect_2d_short_age)) + size_t(slot->player) * kPlayerStrideBytes;
+        age = *reinterpret_cast<const int*>(base + size_t(slot->lane) * sizeof(int));
+    } else {
+        const auto* base =
+            static_cast<const uint8_t*>(at(p.hit_effect_2d_long_age)) + size_t(slot->player) * kPlayerStrideBytes;
+        if (slot->sub == 1) {
+            const int active0 = *reinterpret_cast<const int*>(base + size_t(slot->lane) * 2 * sizeof(int));
+            const int age0 = *reinterpret_cast<const int*>(base + size_t(slot->lane) * 2 * sizeof(int) +
+                                                           target::layout::hit_long_age);
+            if (active0 != 0 && age0 <= 12)
+                return HitLeafResult::Suppress;
+        }
+        age = *reinterpret_cast<const int*>(base + (size_t(slot->lane) * 2 + slot->sub) * sizeof(int) +
+                                            target::layout::hit_long_age);
+        long_effect = true;
+    }
+
+    const double elapsed = hit_effect_elapsed_seconds(age, long_effect, asset->timeline.total_ms);
+    IDirect3DTexture9* tex = asset->texture_at(*path, label, elapsed);
+    if (!tex)
+        return HitLeafResult::Native;
+    out.texture = tex;
+    out.width = asset->anim.width;
+    out.height = asset->anim.height;
+    return HitLeafResult::Custom;
+}
+
+void register_hit_effect_hooks(const target::Profile& p, std::vector<InlineHook>& hooks) {
+    if (!config.hit_effects_enabled())
+        return;
+    if (config.guitar_hit_effect_enabled()) {
+        if (matches(p.hit_effect_3d_gf_update))
+            hooks.push_back({&p.hit_effect_3d_gf_update, on_hit_effect_3d_gf});
+        else
+            log("Notes: GuitarFreaks 3D hit-effect hook disabled, signature mismatch");
+    }
+    if (config.drum_hit_effect_enabled()) {
+        if (matches(p.hit_effect_3d_dm_update))
+            hooks.push_back({&p.hit_effect_3d_dm_update, on_hit_effect_3d_dm});
+        else
+            log("Notes: DrumMania 3D hit-effect hook disabled, signature mismatch");
+    }
+}
+
+int parse_hit_effect_afp_texture(const char* name) noexcept {
+    if (!name)
+        return -1;
+    if (std::strncmp(name, "GDG_ATK", 7) != 0 && std::strncmp(name, "DGM_ATK", 7) != 0)
+        return -1;
+    auto dig = [](char c) noexcept { return c >= '0' && c <= '9'; };
+    if (!dig(name[7]) || !dig(name[8]) || !dig(name[9]) || name[10] != '_' || !dig(name[11]) || !dig(name[12]) ||
+        name[13] != '_' || !dig(name[14]) || !dig(name[15]) || name[16] != '\0')
+        return -1;
+    const int part = (name[11] - '0') * 10 + (name[12] - '0');
+    const int frame = (name[14] - '0') * 10 + (name[15] - '0');
+    if (part == 0 && frame >= 0 && frame < 8)
+        return frame;
+    if (part == 2 && frame >= 0 && frame < 8)
+        return 8 + frame;
+    if (part == 1 || (part >= 3 && part <= 6))
+        return 16;
+    return -1;
+}
+
+bool hit_effect_afp_ready() noexcept {
+    if (!config.hit_effects_enabled() || !target::selected || !gd::game)
+        return false;
+    const int inst = active_3d_instrument.load(std::memory_order_relaxed);
+    const bool is_guitar = inst ? (inst == 1) : is_guitar_cabinet();
+    LaneAsset* asset = nullptr;
+    const std::wstring* path = nullptr;
+    const wchar_t* label = nullptr;
+    if (!hit_effect_spec_for_instrument(is_guitar, asset, path, label))
+        return false;
+    std::lock_guard lk(hit_effect_mutex);
+    return asset->ensure_decoded(*path, label);
+}
+
+uint32_t hit_effect_afp_tex_id(int parsed_kind) noexcept {
+    if (parsed_kind >= 0 && parsed_kind < 16)
+        return kHitEffectAfpTexBase + static_cast<uint32_t>(parsed_kind);
+    return kHitEffectAfpSuppressTexId;
+}
+
+IDirect3DTexture9* hit_effect_afp_texture(uint32_t tex_id, IDirect3DDevice9* dev, unsigned& width,
+                                          unsigned& height) noexcept {
+    width = 0;
+    height = 0;
+    if (tex_id < kHitEffectAfpTexBase || tex_id >= kHitEffectAfpSuppressTexId || !dev)
+        return nullptr;
+    const int inst = active_3d_instrument.load(std::memory_order_relaxed);
+    const bool is_guitar = inst ? (inst == 1) : is_guitar_cabinet();
+    LaneAsset* asset = nullptr;
+    const std::wstring* path = nullptr;
+    const wchar_t* label = nullptr;
+    if (!hit_effect_spec_for_instrument(is_guitar, asset, path, label))
+        return nullptr;
+    std::lock_guard lk(hit_effect_mutex);
+    if (!asset->ensure_decoded(*path, label))
+        return nullptr;
+    const int frame = static_cast<int>((tex_id - kHitEffectAfpTexBase) & 7u);
+    const double elapsed = hit_effect_elapsed_seconds(frame + 1, false, asset->timeline.total_ms);
+    IDirect3DTexture9* tex = asset->texture_at(*path, label, elapsed, dev);
+    if (tex) {
+        width = asset->anim.width;
+        height = asset->anim.height;
+    }
+    return tex;
 }
 } // namespace gd::notes

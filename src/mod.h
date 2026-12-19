@@ -173,9 +173,19 @@ struct Config {
     characters::Paths characters;
     backgrounds::Paths backgrounds;
     notes::Paths notes;
+    std::wstring guitar_hit_effect, drum_hit_effect;
     shutters::Paths shutters;
     std::array<characters::Placement, std::size(characters::names)> placement{};
     navigation::KeyMap keys;
+    bool guitar_hit_effect_enabled() const {
+        return !guitar_hit_effect.empty();
+    }
+    bool drum_hit_effect_enabled() const {
+        return !drum_hit_effect.empty();
+    }
+    bool hit_effects_enabled() const {
+        return guitar_hit_effect_enabled() || drum_hit_effect_enabled();
+    }
 };
 extern Config config;
 extern HMODULE self, game;

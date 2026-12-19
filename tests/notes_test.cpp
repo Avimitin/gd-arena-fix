@@ -1,9 +1,11 @@
+#include "../src/config.h"
 #include "../src/notes.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <objbase.h>
 #include <stdexcept>
@@ -627,6 +629,97 @@ void test_malformed_inputs_and_runtime_guards() {
     reset();
     REQUIRE(substitute(nullptr) == nullptr);
 }
+
+void test_hit_effect_config_age_and_reset() {
+    // 1. [notes] GuitarHitEffect & DrumHitEffect parsing via gd::read_config
+    const auto dir = std::filesystem::temp_directory_path() / "gd_hit_effect_test";
+    std::filesystem::create_directories(dir);
+    const auto ini_path = dir / "hit_effect_test.ini";
+    const auto gf_webp = dir / L"\u7279\u6548 gf_hit.webp";
+    const auto dm_webp = dir / "dm_hit.webp";
+    {
+        const WebpFrameSpec specs[2]{
+            {0, 0, 2, 2, 80, false, true, {255, 0, 0, 255}},
+            {0, 0, 2, 2, 120, false, true, {0, 255, 0, 255}},
+        };
+        const auto webp = build_animated_webp(2, 2, specs);
+        std::ofstream f(gf_webp, std::ios::binary);
+        f.write(reinterpret_cast<const char*>(webp.data()), static_cast<std::streamsize>(webp.size()));
+    }
+    {
+        std::ofstream ini(ini_path, std::ios::binary | std::ios::trunc);
+        const uint8_t bom[2]{0xFF, 0xFE};
+        ini.write(reinterpret_cast<const char*>(bom), 2);
+    }
+    REQUIRE(WritePrivateProfileStringW(L"notes", L"GuitarHitEffect", gf_webp.c_str(), ini_path.c_str()) != 0);
+    REQUIRE(WritePrivateProfileStringW(L"notes", L"DrumHitEffect", dm_webp.c_str(), ini_path.c_str()) != 0);
+
+    const gd::Config parsed = gd::read_config(ini_path.c_str());
+    REQUIRE(parsed.guitar_hit_effect == gf_webp.wstring());
+    REQUIRE(parsed.drum_hit_effect == dm_webp.wstring());
+    REQUIRE(parsed.guitar_hit_effect_enabled());
+    REQUIRE(parsed.drum_hit_effect_enabled());
+    REQUIRE(parsed.hit_effects_enabled());
+
+    // 2. Animation frame selection keyed to effect age (short_age & long_age)
+    {
+        AnimationTimeline static_tl;
+        std::vector<DecodedFrame> one_frame(1);
+        one_frame[0].duration_ms = 100;
+        static_tl.build(one_frame);
+        for (int age = 0; age <= 12; ++age) {
+            REQUIRE(hit_effect_frame_index(static_tl, age, false) == 0);
+            REQUIRE(hit_effect_frame_index(static_tl, age, true) == 0);
+        }
+
+        AnimationTimeline anim_tl;
+        std::vector<DecodedFrame> eight_frames(8);
+        for (auto& fr : eight_frames)
+            fr.duration_ms = 100;
+        anim_tl.build(eight_frames);
+        REQUIRE(anim_tl.total_ms == 800);
+
+        // Short burst age: 1..8 maps cleanly across frames 0..7
+        REQUIRE(hit_effect_frame_index(anim_tl, 0, false) == 0);
+        for (int age = 1; age <= 8; ++age)
+            REQUIRE(hit_effect_frame_index(anim_tl, age, false) == static_cast<size_t>(age - 1));
+        REQUIRE(hit_effect_frame_index(anim_tl, 99, false) == 7);
+
+        // Long hold age: 1..12 advances monotonically from start to end frame
+        REQUIRE(hit_effect_frame_index(anim_tl, 1, true) == 0);
+        REQUIRE(hit_effect_frame_index(anim_tl, 6, true) == 3);
+        REQUIRE(hit_effect_frame_index(anim_tl, 12, true) == 7);
+        REQUIRE(hit_effect_frame_index(anim_tl, 20, true) == 7);
+    }
+
+    // 3. 3D AFP texture name parsing & runtime/reset guards
+    REQUIRE(parse_hit_effect_afp_texture("GDG_ATK100_00_00") == 0);
+    REQUIRE(parse_hit_effect_afp_texture("GDG_ATK100_00_07") == 7);
+    REQUIRE(parse_hit_effect_afp_texture("GDG_ATK100_02_03") == 11);
+    REQUIRE(parse_hit_effect_afp_texture("GDG_ATK100_01_02") == 16);
+    REQUIRE(parse_hit_effect_afp_texture("GDG_ATK100_03_00") == 16);
+    REQUIRE(parse_hit_effect_afp_texture("DGM_ATK098_06_00") == 16);
+    REQUIRE(parse_hit_effect_afp_texture("DGM_SHUTTER098_00") == -1);
+    REQUIRE(parse_hit_effect_afp_texture(nullptr) == -1);
+    REQUIRE(hit_effect_afp_tex_id(0) == kHitEffectAfpTexBase);
+    REQUIRE(hit_effect_afp_tex_id(11) == kHitEffectAfpTexBase + 11u);
+    REQUIRE(hit_effect_afp_tex_id(16) == kHitEffectAfpSuppressTexId);
+
+    gd::config = parsed;
+    HitLeafCustom leaf_out{};
+    REQUIRE(inspect_hit_effect_leaf(nullptr, leaf_out) == HitLeafResult::Native);
+    REQUIRE(!hit_effect_afp_ready());
+    unsigned w = 1, h = 1;
+    REQUIRE(hit_effect_afp_texture(kHitEffectAfpTexBase, nullptr, w, h) == nullptr);
+    REQUIRE(w == 0 && h == 0);
+
+    reset();
+    gd::config = {};
+    REQUIRE(!gd::config.hit_effects_enabled());
+
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
 } // namespace
 
 int wmain() {
@@ -639,6 +732,7 @@ int wmain() {
         test_animated_gif_decode();
         test_webp_decode();
         test_malformed_inputs_and_runtime_guards();
+        test_hit_effect_config_age_and_reset();
     } catch (const winrt::hresult_error& e) {
         std::printf("HRESULT error: %08lx\n", static_cast<long>(e.code()));
         return 1;

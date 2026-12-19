@@ -2,6 +2,7 @@
 #include "backgrounds.h"
 #include "characters.h"
 #include "frame_profile.h"
+#include "notes.h"
 #include "video_transfer.h"
 #include "webp_image.h"
 #include <algorithm>
@@ -507,14 +508,29 @@ HK(
         memcpy(out, &id, sizeof(id));
         memcpy(out + 4, vals, sizeof(vals));
         return 1;
+    }
+    const int hit_kind = notes::parse_hit_effect_afp_texture(name);
+    if (hit_kind >= 0 && notes::hit_effect_afp_ready()) {
+        if (!out || !original_afp_texture_query(out, name))
+            return 0;
+        const uint32_t id = notes::hit_effect_afp_tex_id(hit_kind);
+        memcpy(out, &id, sizeof(id));
+        return 1;
     } return original_afp_texture_query(out, name));
 
 HK(
     afp_bind_texture, (uint8_t* ctx, uint32_t tex_id, uintptr_t shader_info)->int64_t,
-    if (ctx && tex_id >= synthetic_tex_base && tex_id < synthetic_tex_base + SlotCount) {
+    const bool is_shutter = ctx && tex_id >= synthetic_tex_base && tex_id < synthetic_tex_base + SlotCount;
+    const bool is_hit = ctx && tex_id >= notes::kHitEffectAfpTexBase && tex_id < notes::kHitEffectAfpTexEnd;
+    if (is_shutter || is_hit) {
         const auto res = original_afp_bind_texture(ctx, 0, shader_info);
+        if (is_hit && tex_id == notes::kHitEffectAfpSuppressTexId)
+            return res;
         auto* dev = *reinterpret_cast<IDirect3DDevice9* const*>(ctx + 98304);
-        if (auto* tex = stream_texture(tex_id - synthetic_tex_base, dev); dev && tex) {
+        unsigned unused_w = 0, unused_h = 0;
+        IDirect3DTexture9* tex = is_shutter ? stream_texture(tex_id - synthetic_tex_base, dev)
+                                            : notes::hit_effect_afp_texture(tex_id, dev, unused_w, unused_h);
+        if (dev && tex) {
             dev->SetTexture(0, tex);
             dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
             dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
@@ -526,14 +542,23 @@ HK(
 
 HK(
     afp_draw_prim, (const float* verts, int vert_count, int* draw_cmd, uintptr_t shader_info)->int64_t,
-    if (verts && vert_count >= 4 && vert_count <= 4096 && draw_cmd && uint32_t(draw_cmd[2]) >= synthetic_tex_base &&
-        uint32_t(draw_cmd[2]) < synthetic_tex_base + SlotCount) {
-        const size_t slot = uint32_t(draw_cmd[2]) - synthetic_tex_base;
+    if (draw_cmd && uint32_t(draw_cmd[2]) == notes::kHitEffectAfpSuppressTexId) return 0;
+    const bool is_shutter = verts && vert_count >= 4 && vert_count <= 4096 && draw_cmd &&
+                            uint32_t(draw_cmd[2]) >= synthetic_tex_base &&
+                            uint32_t(draw_cmd[2]) < synthetic_tex_base + SlotCount;
+    const bool is_hit = verts && vert_count >= 4 && vert_count <= 4096 && draw_cmd &&
+                        uint32_t(draw_cmd[2]) >= notes::kHitEffectAfpTexBase &&
+                        uint32_t(draw_cmd[2]) < notes::kHitEffectAfpSuppressTexId;
+    if (is_shutter || is_hit) {
+        const uint32_t tex_id = uint32_t(draw_cmd[2]);
         const uint8_t fmt = uint8_t(draw_cmd[1]);
         const size_t stride = ((fmt & 8) ? 2u : 0u) + ((fmt & 0x10) ? 2u : 0u) + ((fmt & 4) ? 1u : 0u) +
                               ((fmt & 2) ? 3u : ((fmt & 1) ? 2u : 0u));
         unsigned src_w = 0, src_h = 0;
-        stream_dimensions(slot, src_w, src_h);
+        if (is_shutter)
+            stream_dimensions(tex_id - synthetic_tex_base, src_w, src_h);
+        else
+            (void)notes::hit_effect_afp_texture(tex_id, characters::device(), src_w, src_h);
         if ((fmt & 8) && stride >= 4 && src_w && src_h) {
             static thread_local std::vector<float> scratch;
             const size_t count = size_t(vert_count);
@@ -545,11 +570,12 @@ HK(
                 v_min = std::min(v_min, v), v_max = std::max(v_max, v);
             }
             float dst_w = 0.f, dst_h = 0.f;
+            float x_min = 0.f, x_max = 0.f, y_min = 0.f, y_max = 0.f;
+            const size_t pos_off = (fmt & 3) ? (stride - ((fmt & 2) ? 3u : 2u)) : 0u;
             if (fmt & 3) {
-                const size_t pos_off = stride - ((fmt & 2) ? 3u : 2u);
                 const float u0 = scratch[0], v0 = scratch[1];
                 const float x0 = scratch[pos_off], y0 = scratch[pos_off + 1];
-                float x_min = x0, x_max = x0, y_min = y0, y_max = y0;
+                x_min = x0, x_max = x0, y_min = y0, y_max = y0;
                 for (size_t i = 1; i < count; ++i) {
                     const float u = scratch[i * stride], v = scratch[i * stride + 1];
                     const float x = scratch[i * stride + pos_off], y = scratch[i * stride + pos_off + 1];
@@ -566,10 +592,20 @@ HK(
                     dst_w = x_max - x_min, dst_h = y_max - y_min;
             }
             if (!(dst_w > 1.f) || !(dst_h > 1.f) || !std::isfinite(dst_w) || !std::isfinite(dst_h)) {
-                dst_w = slot < 2 ? 360.f : 780.f;
-                dst_h = 1080.f;
+                dst_w = is_shutter ? ((tex_id - synthetic_tex_base) < 2 ? 360.f : 780.f) : 256.f;
+                dst_h = is_shutter ? 1080.f : 256.f;
             }
-            const auto uv = cover_uv(src_w, src_h, dst_w, dst_h);
+            const auto uv = is_shutter ? cover_uv(src_w, src_h, dst_w, dst_h) : UvRect{0.f, 0.f, 1.f, 1.f};
+            if (is_hit && (fmt & 3) && src_w != src_h && (x_max - x_min) > 1.f && (y_max - y_min) > 1.f) {
+                const float qw = x_max - x_min, qh = y_max - y_min;
+                const float cx = 0.5f * (x_min + x_max), cy = 0.5f * (y_min + y_max);
+                const float scale = std::min(qw / float(src_w), qh / float(src_h));
+                const float sx = (float(src_w) * scale) / qw, sy = (float(src_h) * scale) / qh;
+                for (size_t i = 0; i < count; ++i) {
+                    scratch[i * stride + pos_off] = cx + (scratch[i * stride + pos_off] - cx) * sx;
+                    scratch[i * stride + pos_off + 1] = cy + (scratch[i * stride + pos_off + 1] - cy) * sy;
+                }
+            }
             const float du = u_max - u_min, dv = v_max - v_min;
             for (size_t i = 0; i < count; ++i) {
                 float& u = scratch[i * stride];
@@ -583,73 +619,105 @@ HK(
         }
     } return original_afp_draw_prim(verts, vert_count, draw_cmd, shader_info));
 
+void* draw_leaf_custom_tex(uint8_t* node, const target::Profile& p, IDirect3DDevice9* dev, IDirect3DTexture9* tex,
+                           unsigned src_w, unsigned src_h, bool cover) {
+    notes::flush_sprite_and_invalidate(p);
+
+    static constexpr size_t uv_offs[4]{0x50, 0x68, 0x80, 0x98};
+    static constexpr size_t pos_offs[4]{0x40, 0x58, 0x70, 0x88};
+    float saved_uv[8]{};
+    float saved_pos[8]{};
+    for (size_t i = 0; i < 4; ++i) {
+        memcpy(&saved_uv[i * 2], node + uv_offs[i], 2 * sizeof(float));
+        memcpy(&saved_pos[i * 2], node + pos_offs[i], 2 * sizeof(float));
+    }
+
+    float u_min = saved_uv[0], u_max = saved_uv[0], v_min = saved_uv[1], v_max = saved_uv[1];
+    float x_min = saved_pos[0], x_max = saved_pos[0], y_min = saved_pos[1], y_max = saved_pos[1];
+    for (size_t i = 1; i < 4; ++i) {
+        u_min = std::min(u_min, saved_uv[i * 2]), u_max = std::max(u_max, saved_uv[i * 2]);
+        v_min = std::min(v_min, saved_uv[i * 2 + 1]), v_max = std::max(v_max, saved_uv[i * 2 + 1]);
+        x_min = std::min(x_min, saved_pos[i * 2]), x_max = std::max(x_max, saved_pos[i * 2]);
+        y_min = std::min(y_min, saved_pos[i * 2 + 1]), y_max = std::max(y_max, saved_pos[i * 2 + 1]);
+    }
+    const float sx = *reinterpret_cast<const float*>(node + 0x0C);
+    const float sy = *reinterpret_cast<const float*>(node + 0x10);
+    float dst_w = std::abs((x_max - x_min) * sx), dst_h = std::abs((y_max - y_min) * sy);
+    if (!(dst_w > 1.f) || !(dst_h > 1.f) || !std::isfinite(dst_w) || !std::isfinite(dst_h))
+        dst_w = cover ? 360.f : 128.f, dst_h = cover ? 720.f : 128.f;
+
+    const auto uv = (cover && src_w && src_h) ? cover_uv(src_w, src_h, dst_w, dst_h) : UvRect{0.f, 0.f, 1.f, 1.f};
+    if (!cover && src_w && src_h && (x_max - x_min) > 1.f && (y_max - y_min) > 1.f) {
+        const float cx = 0.5f * (x_min + x_max), cy = 0.5f * (y_min + y_max);
+        const float scale = std::min(dst_w / float(src_w), dst_h / float(src_h));
+        const float fit_sx = (float(src_w) * scale) / dst_w, fit_sy = (float(src_h) * scale) / dst_h;
+        for (size_t i = 0; i < 4; ++i) {
+            const float fitted[2]{cx + (saved_pos[i * 2] - cx) * fit_sx, cy + (saved_pos[i * 2 + 1] - cy) * fit_sy};
+            memcpy(node + pos_offs[i], fitted, sizeof(fitted));
+        }
+    }
+
+    const float du = u_max - u_min, dv = v_max - v_min;
+    for (size_t i = 0; i < 4; ++i) {
+        const float tu = du > 1e-5f ? (saved_uv[i * 2] - u_min) / du : ((i & 1) ? 1.f : 0.f);
+        const float tv = dv > 1e-5f ? (saved_uv[i * 2 + 1] - v_min) / dv : ((i >= 2) ? 1.f : 0.f);
+        const float mapped[2]{uv.u0 + tu * (uv.u1 - uv.u0), uv.v0 + tv * (uv.v1 - uv.v0)};
+        memcpy(node + uv_offs[i], mapped, sizeof(mapped));
+    }
+
+    struct RestoreScope {
+        uint8_t* target;
+        const float* orig_uv;
+        const float* orig_pos;
+        ~RestoreScope() noexcept {
+            active_legacy_tex = nullptr;
+            for (size_t i = 0; i < 4; ++i) {
+                memcpy(target + uv_offs[i], &orig_uv[i * 2], 2 * sizeof(float));
+                memcpy(target + pos_offs[i], &orig_pos[i * 2], 2 * sizeof(float));
+            }
+        }
+    } restore{node, saved_uv, saved_pos};
+
+    active_legacy_tex = tex;
+    dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+    dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+    dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+    dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+    auto* res = original_sprite_leaf_draw(node);
+    notes::flush_sprite_and_invalidate(p);
+    return res;
+}
+
 HK(
     sprite_leaf_draw, (uint8_t* node)->void*, namespace L = target::layout; const auto& p = target::get();
-    if (node && (node[240] & 8) != 0 && p.gf_legacy_records) {
-        auto* s0 = *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_sudden));
-        auto* h0 = *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_hidden));
-        auto* s1 = *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_sudden + L::gf_legacy_stride));
-        auto* h1 = *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_hidden + L::gf_legacy_stride));
-        if (node == s0 || node == h0 || node == s1 || node == h1) {
-            const size_t slot = (node == s0 || node == s1) ? GF_Sudden : GF_Hidden;
-            auto* dev = characters::device();
-            if (auto* tex = stream_texture(slot, dev); dev && tex) {
-                auto flush_batch = reinterpret_cast<int64_t(__fastcall*)()>(at(p.sprite_batch_flush.address));
-                auto flush_d3d = reinterpret_cast<void(__fastcall*)()>(at(p.sprite_d3d_flush.address));
-                flush_batch();
-                flush_d3d();
-
-                static constexpr size_t uv_offs[4]{0x50, 0x68, 0x80, 0x98};
-                float saved_uv[8]{};
-                for (size_t i = 0; i < 4; ++i)
-                    memcpy(&saved_uv[i * 2], node + uv_offs[i], 2 * sizeof(float));
-
-                float u_min = saved_uv[0], u_max = saved_uv[0], v_min = saved_uv[1], v_max = saved_uv[1];
-                for (size_t i = 1; i < 4; ++i) {
-                    u_min = std::min(u_min, saved_uv[i * 2]), u_max = std::max(u_max, saved_uv[i * 2]);
-                    v_min = std::min(v_min, saved_uv[i * 2 + 1]), v_max = std::max(v_max, saved_uv[i * 2 + 1]);
+    if (node && (node[240] & 8) != 0) {
+        if (config.shutters.enabled() && config.guitar_two_player && p.gf_legacy_records) {
+            auto* s0 = *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_sudden));
+            auto* h0 = *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_hidden));
+            auto* s1 = *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_sudden + L::gf_legacy_stride));
+            auto* h1 = *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_hidden + L::gf_legacy_stride));
+            if (node == s0 || node == h0 || node == s1 || node == h1) {
+                const size_t slot = (node == s0 || node == s1) ? GF_Sudden : GF_Hidden;
+                auto* dev = characters::device();
+                if (auto* tex = stream_texture(slot, dev); dev && tex) {
+                    unsigned src_w = 0, src_h = 0;
+                    stream_dimensions(slot, src_w, src_h);
+                    return draw_leaf_custom_tex(node, p, dev, tex, src_w, src_h, true);
                 }
-                const float x0 = *reinterpret_cast<const float*>(node + 0x40);
-                const float y0 = *reinterpret_cast<const float*>(node + 0x44);
-                const float x1 = *reinterpret_cast<const float*>(node + 0x58);
-                const float y2 = *reinterpret_cast<const float*>(node + 0x74);
-                const float sx = *reinterpret_cast<const float*>(node + 0x0C);
-                const float sy = *reinterpret_cast<const float*>(node + 0x10);
-                float dst_w = std::abs((x1 - x0) * sx), dst_h = std::abs((y2 - y0) * sy);
-                if (!(dst_w > 1.f) || !(dst_h > 1.f) || !std::isfinite(dst_w) || !std::isfinite(dst_h))
-                    dst_w = 360.f, dst_h = 720.f;
-
-                unsigned src_w = 0, src_h = 0;
-                stream_dimensions(slot, src_w, src_h);
-                const auto uv = (src_w && src_h) ? cover_uv(src_w, src_h, dst_w, dst_h) : UvRect{0.f, 0.f, 1.f, 1.f};
-                const float du = u_max - u_min, dv = v_max - v_min;
-                for (size_t i = 0; i < 4; ++i) {
-                    const float tu = du > 1e-5f ? (saved_uv[i * 2] - u_min) / du : ((i & 1) ? 1.f : 0.f);
-                    const float tv = dv > 1e-5f ? (saved_uv[i * 2 + 1] - v_min) / dv : ((i >= 2) ? 1.f : 0.f);
-                    const float mapped[2]{uv.u0 + tu * (uv.u1 - uv.u0), uv.v0 + tv * (uv.v1 - uv.v0)};
-                    memcpy(node + uv_offs[i], mapped, sizeof(mapped));
-                }
-
-                struct RestoreScope {
-                    uint8_t* target;
-                    const float* orig_uv;
-                    ~RestoreScope() noexcept {
-                        active_legacy_tex = nullptr;
-                        for (size_t i = 0; i < 4; ++i)
-                            memcpy(target + uv_offs[i], &orig_uv[i * 2], 2 * sizeof(float));
-                    }
-                } restore{node, saved_uv};
-
-                active_legacy_tex = tex;
-                dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
-                dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
-                dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-                dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-                auto* res = original_sprite_leaf_draw(node);
-                flush_batch();
-                flush_d3d();
-                return res;
             }
+        }
+        notes::HitLeafCustom custom;
+        const auto act = notes::inspect_hit_effect_leaf(node, custom);
+        if (act == notes::HitLeafResult::Suppress) {
+            const uint8_t prev = node[240];
+            node[240] = uint8_t(prev & ~uint8_t(8));
+            auto* res = original_sprite_leaf_draw(node);
+            node[240] = prev;
+            return res;
+        }
+        if (act == notes::HitLeafResult::Custom) {
+            if (auto* dev = characters::device(); dev && custom.texture)
+                return draw_leaf_custom_tex(node, p, dev, custom.texture, custom.width, custom.height, false);
         }
     } return original_sprite_leaf_draw(node));
 
@@ -658,27 +726,39 @@ FN(bool matches(const target::Site& s),
 } // namespace
 
 void configure(const target::Profile& p, std::vector<DiagnosticHook>& hooks) {
-    if (!config.shutters.enabled())
+    const bool want_shutters = config.shutters.enabled();
+    const bool want_hits = config.hit_effects_enabled();
+    if (!want_shutters && !want_hits)
         return;
     auto hk = [&](const target::Site& s, auto* fn, auto** orig) {
         hooks.push_back(bind_hook(s, reinterpret_cast<void*>(fn), reinterpret_cast<void**>(orig)));
     };
-    if (matches(p.afp_clip_texture) && matches(p.dm_shutter_init) && matches(p.afp_texture_query) &&
-        matches(p.afp_bind_texture) && matches(p.afp_draw_prim) && p.gf_shutter_clips && p.gf_shutter_parents &&
-        p.dm_shutter_clips) {
-        hk(p.afp_clip_texture, afp_clip_texture, &original_afp_clip_texture);
-        hk(p.dm_shutter_init, dm_shutter_init, &original_dm_shutter_init);
-        hk(p.afp_texture_query, afp_texture_query, &original_afp_texture_query);
-        hk(p.afp_bind_texture, afp_bind_texture, &original_afp_bind_texture);
-        hk(p.afp_draw_prim, afp_draw_prim, &original_afp_draw_prim);
-    } else
-        log("Shutters: AFP shutter hooks disabled, signature mismatch");
-    if (config.guitar_two_player) {
-        if (matches(p.sprite_leaf_draw) && matches(p.sprite_batch_flush) && matches(p.sprite_d3d_flush) &&
-            p.gf_legacy_records)
+    const bool afp_ok = matches(p.afp_texture_query) && matches(p.afp_bind_texture) && matches(p.afp_draw_prim);
+    if (want_shutters) {
+        if (afp_ok && matches(p.afp_clip_texture) && matches(p.dm_shutter_init) && p.gf_shutter_clips &&
+            p.gf_shutter_parents && p.dm_shutter_clips) {
+            hk(p.afp_clip_texture, afp_clip_texture, &original_afp_clip_texture);
+            hk(p.dm_shutter_init, dm_shutter_init, &original_dm_shutter_init);
+            hk(p.afp_texture_query, afp_texture_query, &original_afp_texture_query);
+            hk(p.afp_bind_texture, afp_bind_texture, &original_afp_bind_texture);
+            hk(p.afp_draw_prim, afp_draw_prim, &original_afp_draw_prim);
+        } else
+            log("Shutters: AFP shutter hooks disabled, signature mismatch");
+    } else if (want_hits) {
+        if (afp_ok) {
+            hk(p.afp_texture_query, afp_texture_query, &original_afp_texture_query);
+            hk(p.afp_bind_texture, afp_bind_texture, &original_afp_bind_texture);
+            hk(p.afp_draw_prim, afp_draw_prim, &original_afp_draw_prim);
+        } else
+            log("Notes: AFP hit-effect hooks disabled, signature mismatch");
+    }
+    const bool want_legacy_shutters = want_shutters && config.guitar_two_player && p.gf_legacy_records;
+    const bool want_2d_hits = want_hits && p.hit_effect_2d_table;
+    if (want_legacy_shutters || want_2d_hits) {
+        if (matches(p.sprite_leaf_draw) && matches(p.sprite_batch_flush) && matches(p.sprite_d3d_flush))
             hk(p.sprite_leaf_draw, sprite_leaf_draw, &original_sprite_leaf_draw);
         else
-            log("Shutters: 2P GuitarFreaks legacy shutter hook disabled, signature mismatch");
+            log("Shutters/Notes: sprite_leaf_draw hook disabled, signature mismatch");
     }
 }
 

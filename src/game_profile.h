@@ -412,7 +412,10 @@ struct Profile {
     Site guitar_diff_input, song_select_update;
     uintptr_t p1_cabinet_input, p2_cabinet_input, p1_guitar_presses, p2_guitar_held, p2_guitar_presses,
         guitar_gesture_p1, guitar_gesture_p2, chart_confirmed;
-    uintptr_t hit_effect_2d_table, hit_effect_2d_short_age;
+    uintptr_t sprite_cached_tex_id, note_batch_tex_id, hit_effect_2d_table, hit_effect_2d_short_age,
+        hit_effect_2d_long_age;
+    Site hit_effect_3d_gf_update, hit_effect_3d_dm_update;
+    uintptr_t hit_effect_3d_gf_data, hit_effect_3d_dm_data;
     std::array<Site, 19> guitar_audio_pan_checks;
     Site guitar_options_p2_slot;
     uintptr_t options_p2_active, options_preview_silent, options_preview_check;
@@ -891,8 +894,9 @@ inline constexpr Profile delta(
     S(0x18009D280, "4c8bdc56574154415641574881ec80000000"), S(0x18009E710, "48895c240848896c24104889742418574883ec30"),
     S(0x1801855E0, "488bc441564883ec7048c740e8feffff"), 0x182F4F498, 0x182F4F2A8, 0x182F535C0, 0x1B04BC760,
     S(0x1803DABA0, "48895c241048897424185741544155"), S(0x1803DBE20, "405341554881ec48010000"), 0x1B04D50CC,
-    0x1B04D50E0, 0x1B04D50F4, 0x1B04D50FC, 0x1B04D5108, 0x1B04702F0, 0x1B0470364, 0x1B04C7830,
-    0x1B04BE480, 0x1B04BEEDC,
+    0x1B04D50E0, 0x1B04D50F4, 0x1B04D50FC, 0x1B04D5108, 0x1B04702F0, 0x1B0470364, 0x1B04C7830, 0x18147B51C, 0x1B52F614C,
+    0x1B04BE480, 0x1B04BEEDC, 0x1B04BEF24, S(0x180400110, "488bc4554154415541564157"),
+    S(0x1804055E0, "488bc4554154415541564157"), 0x182F4F570, 0x182F53760,
     aS(SA(0x286304, "8b056e186a02"), SA(0x28638d, "8b05e5176a02"), SA(0x285f44, "8b052e1c6a02"),
        SA(0x285fcd, "8b05a51b6a02"), SA(0x284de4, "8b058e2d6a02"), SA(0x284cb7, "8b05bb2e6a02"),
        SA(0x285d38, "8b053a1e6a02"), SA(0x285df9, "8b05791d6a02"), SA(0x285c54, "8b051e1f6a02"),

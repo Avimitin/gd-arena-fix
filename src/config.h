@@ -45,6 +45,8 @@ inline Config read_config(const wchar_t* path) {
         str(L"notes", notes::guitar_keys[i], r.notes.guitar[i]);
     for (size_t i = 0; i < notes::drum_keys.size(); ++i)
         str(L"notes", notes::drum_keys[i], r.notes.drum[i]);
+    str(L"notes", notes::hit_effect_keys[0], r.guitar_hit_effect);
+    str(L"notes", notes::hit_effect_keys[1], r.drum_hit_effect);
     for (size_t i = 0; i < shutters::keys.size(); ++i)
         str(L"shutters", shutters::keys[i], r.shutters.values[i]);
     for (size_t i = 0; i < r.characters.size(); ++i) {
