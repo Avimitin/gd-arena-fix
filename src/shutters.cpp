@@ -508,8 +508,7 @@ HK(
         memcpy(out, &id, sizeof(id));
         memcpy(out + 4, vals, sizeof(vals));
         return 1;
-    }
-    const int hit_kind = notes::parse_hit_effect_afp_texture(name);
+    } const int hit_kind = notes::parse_hit_effect_afp_texture(name);
     if (hit_kind >= 0 && notes::hit_effect_afp_ready()) {
         if (!out || !original_afp_texture_query(out, name))
             return 0;
@@ -694,8 +693,10 @@ HK(
         if (config.shutters.enabled() && config.guitar_two_player && p.gf_legacy_records) {
             auto* s0 = *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_sudden));
             auto* h0 = *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_hidden));
-            auto* s1 = *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_sudden + L::gf_legacy_stride));
-            auto* h1 = *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_hidden + L::gf_legacy_stride));
+            auto* s1 =
+                *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_sudden + L::gf_legacy_stride));
+            auto* h1 =
+                *static_cast<uint8_t* const*>(at(p.gf_legacy_records + L::gf_legacy_hidden + L::gf_legacy_stride));
             if (node == s0 || node == h0 || node == s1 || node == h1) {
                 const size_t slot = (node == s0 || node == s1) ? GF_Sudden : GF_Hidden;
                 auto* dev = characters::device();

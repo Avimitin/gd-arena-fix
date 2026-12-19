@@ -230,9 +230,15 @@ struct LoginCoordinator {
     bool p1_start_latched = false;
     bool p2_start_latched = false;
 
-    void reset() noexcept { *this = {}; }
-    int second_owner() const noexcept { return first_owner == 0 ? 1 : (first_owner == 1 ? 0 : -1); }
-    static bool is_pink_pick(unsigned held) noexcept { return (held & 0x10u) != 0 && (held & 0x60u) != 0; }
+    void reset() noexcept {
+        *this = {};
+    }
+    int second_owner() const noexcept {
+        return first_owner == 0 ? 1 : (first_owner == 1 ? 0 : -1);
+    }
+    static bool is_pink_pick(unsigned held) noexcept {
+        return (held & 0x10u) != 0 && (held & 0x60u) != 0;
+    }
     bool is_duplicate_uid(const uint8_t* uid) const noexcept {
         return first_had_card && uid && std::memcmp(uid, first_uid.data(), first_uid.size()) == 0;
     }
@@ -307,7 +313,9 @@ struct LoginCoordinator {
         need_arm_handoff = false;
         return true;
     }
-    bool controller_muted(int /*side*/) const noexcept { return phase == LoginPhase::ClaimingSide; }
+    bool controller_muted(int /*side*/) const noexcept {
+        return phase == LoginPhase::ClaimingSide;
+    }
     bool allow_solo_start(int side, uint8_t step0, uint8_t step1) const noexcept {
         if (phase != LoginPhase::Active || first_owner < 0 || side != first_owner)
             return false;
@@ -315,8 +323,12 @@ struct LoginCoordinator {
         const uint8_t sec_stp = second_owner() == 1 ? step1 : step0;
         return first_stp >= 15 && sec_stp <= 1;
     }
-    bool p2_active_controls() const noexcept { return false; }
-    bool should_skip_slot(int /*slot*/) const noexcept { return phase == LoginPhase::ClaimingSide; }
+    bool p2_active_controls() const noexcept {
+        return false;
+    }
+    bool should_skip_slot(int /*slot*/) const noexcept {
+        return phase == LoginPhase::ClaimingSide;
+    }
     bool should_hold_entry_abort() noexcept {
         if (phase == LoginPhase::ClaimingSide)
             return true;
@@ -457,7 +469,9 @@ struct DiffInputState {
     int prev_touch_state = 0;
     bool debounce_frame = false;
 
-    void reset() noexcept { *this = {}; }
+    void reset() noexcept {
+        *this = {};
+    }
     void begin_frame(int input_mode, int touch_state) noexcept {
         const bool entered = (input_mode == 3 && prev_mode != 3) ||
                              (input_mode == 3 && prev_touch_state > 0 && touch_state != prev_touch_state);
@@ -465,7 +479,9 @@ struct DiffInputState {
         prev_mode = input_mode;
         prev_touch_state = touch_state;
     }
-    void end_frame(int input_mode_after) noexcept { prev_mode = input_mode_after; }
+    void end_frame(int input_mode_after) noexcept {
+        prev_mode = input_mode_after;
+    }
 };
 inline DiffInputState diff_state;
 
@@ -473,8 +489,8 @@ struct DiffInputFilterResult {
     uint32_t cab1, cab2, gtr1, gtr2;
 };
 inline constexpr DiffInputFilterResult filter_diff_inputs(int player_idx, bool debounce, uint32_t cab1, uint32_t cab2,
-                                                            uint32_t p1_held, uint32_t gtr1, uint32_t p2_held,
-                                                            uint32_t gtr2) noexcept {
+                                                          uint32_t p1_held, uint32_t gtr1, uint32_t p2_held,
+                                                          uint32_t gtr2) noexcept {
     if (debounce)
         return {0u, 0u, 0u, 0u};
     if (player_idx == 0)
@@ -495,8 +511,7 @@ inline constexpr DiffCellPair compute_diff_cell_rects(const RECT& cell, bool sam
 
 inline constexpr bool should_force_dual_audio(bool two_player, uint32_t cab_inst, uint32_t mch, bool admitted_2p,
                                               bool both_active, bool in_preview, bool is_init_site) noexcept {
-    return two_player && cab_inst == 1 && mch == 3 &&
-           (is_init_site || (admitted_2p && both_active && !in_preview));
+    return two_player && cab_inst == 1 && mch == 3 && (is_init_site || (admitted_2p && both_active && !in_preview));
 }
 
 inline bool hud_ready = false, admitted = false, second_options = false, options_open = false;
@@ -693,9 +708,9 @@ inline constexpr auto input_tail = +[](InlineContext& c) {
                             plan_rows(ids, *reinterpret_cast<const int*>(plan_ui + LL::plan_option_count), indices);
                         if (opt_count > 0) {
                             if (nav_fire) {
-                                const int dy =
-                                    !!((dir_src & (0x02u | 0x40u))) - !!((dir_src & (0x01u | 0x20u)));
-                                entry_ui.plan_cursor[slot] = step_plan_cursor(entry_ui.plan_cursor[slot], dy, opt_count);
+                                const int dy = !!((dir_src & (0x02u | 0x40u))) - !!((dir_src & (0x01u | 0x20u)));
+                                entry_ui.plan_cursor[slot] =
+                                    step_plan_cursor(entry_ui.plan_cursor[slot], dy, opt_count);
                                 entry_ui.plan_commit_pending[slot] = -1;
                             }
                             entry_ui.plan_cursor[slot] = std::clamp(entry_ui.plan_cursor[slot], 0, opt_count - 1);
@@ -758,14 +773,16 @@ inline constexpr auto input_tail = +[](InlineContext& c) {
     if (admitted && options_open) {
         auto& p1_h = memory<unsigned>(p.p1_instrument_input);
         unsigned zero_presses = 0, zero_cab_held = 0, zero_cab_pr = 0;
-        auto& p1_pr = p.p1_guitar_presses
-                          ? memory<unsigned>(p.p1_guitar_presses)
-                          : (p.p1_instrument_input ? memory<unsigned>(p.p1_instrument_input +
-                                                                      target::layout::navigation::instrument_presses)
-                                                   : zero_presses);
+        auto& p1_pr =
+            p.p1_guitar_presses
+                ? memory<unsigned>(p.p1_guitar_presses)
+                : (p.p1_instrument_input
+                       ? memory<unsigned>(p.p1_instrument_input + target::layout::navigation::instrument_presses)
+                       : zero_presses);
         auto& p1_ch = p.p1_cabinet_input ? memory<unsigned>(p.p1_cabinet_input - 12) : zero_cab_held;
         auto& p1_cp = p.p1_cabinet_input ? memory<unsigned>(p.p1_cabinet_input) : zero_cab_pr;
-        const auto iso = resolve_options_inputs(options_open, second_options, p1_h, p1_pr, p1_ch, p1_cp, mask, p2_presses);
+        const auto iso =
+            resolve_options_inputs(options_open, second_options, p1_h, p1_pr, p1_ch, p1_cp, mask, p2_presses);
         p1_h = iso.p1_held;
         p1_pr = iso.p1_presses;
         if (p.p1_cabinet_input) {
@@ -779,9 +796,8 @@ inline constexpr auto input_tail = +[](InlineContext& c) {
             memory<uint8_t>(p.guitar_gesture_p2) = 0;
     }
 
-    const bool p2_tilt_active =
-        admitted && !title && player.ready && (!on_entry || !login.controller_muted(1)) &&
-        (!options_open || second_options);
+    const bool p2_tilt_active = admitted && !title && player.ready && (!on_entry || !login.controller_muted(1)) &&
+                                (!options_open || second_options);
     const auto t = p2_tilt_active ? player.tilt(axes.load()) : std::array<int, 3>{-3023, 0, 0};
     for (unsigned i = 0; i < 3; ++i)
         memory<int>(p.guitar_p2_tilt + i * 4) = t[i];
@@ -971,13 +987,16 @@ inline constexpr auto login_dispatch = +[](InlineContext& c) {
     const uint8_t stp1 = *(base0 + target::layout::login::player_stride);
     const int s0_state = p.card_slots ? memory<int>(p.card_slots) : 0;
     const int s1_state = p.card_slots ? memory<int>(p.card_slots + p.card_slot_stride) : 0;
-    const uint8_t* s0_uid = p.card_slots ? static_cast<const uint8_t*>(at(p.card_slots + target::layout::card_slot_uid)) : nullptr;
-    const uint8_t* s1_uid = p.card_slots ? static_cast<const uint8_t*>(at(p.card_slots + p.card_slot_stride + target::layout::card_slot_uid)) : nullptr;
+    const uint8_t* s0_uid =
+        p.card_slots ? static_cast<const uint8_t*>(at(p.card_slots + target::layout::card_slot_uid)) : nullptr;
+    const uint8_t* s1_uid =
+        p.card_slots
+            ? static_cast<const uint8_t*>(at(p.card_slots + p.card_slot_stride + target::layout::card_slot_uid))
+            : nullptr;
     const auto act = login.sync_steps(stp0, stp1, s0_state, s1_state, s0_uid, s1_uid);
     apply_dispatch_action(act, p);
     if (act.started_second) {
-        log("Guitar P%d active; P%d shared reader 0 handoff armed", login.first_owner + 1,
-            login.second_owner() + 1);
+        log("Guitar P%d active; P%d shared reader 0 handoff armed", login.first_owner + 1, login.second_owner() + 1);
     } else if (act.timed_out_first) {
         log("Guitar first player login ended/timed out; returning to WaitingFirst");
     }
@@ -1202,8 +1221,8 @@ inline intptr_t __fastcall song_select_update_hook() {
     diff_state.begin_frame(mode, touch_st);
     const intptr_t res = native_song_select_update();
     const auto* owner_after = p.selection_owner ? memory<const uint8_t*>(p.selection_owner) : nullptr;
-    diff_state.end_frame(owner_after ? *reinterpret_cast<const int*>(owner_after + target::layout::selection::input_mode)
-                                     : 0);
+    diff_state.end_frame(
+        owner_after ? *reinterpret_cast<const int*>(owner_after + target::layout::selection::input_mode) : 0);
     return res;
 }
 
@@ -1278,17 +1297,16 @@ inline constexpr auto audio_pan_check = +[](InlineContext& c) {
     const auto& p = target::get();
     const uint32_t cab_inst = memory<uint32_t>(p.cabinet_instrument);
     const uint32_t mch = memory<uint32_t>(p.entry_machine);
-    const size_t idx =
-        c.index() ? (c.index() - 1) : resolve_site(c, p.guitar_audio_pan_checks);
+    const size_t idx = c.index() ? (c.index() - 1) : resolve_site(c, p.guitar_audio_pan_checks);
     const bool is_init = (idx + 1 == p.guitar_audio_pan_checks.size());
-    bool both_active =
-        p.player_active && memory<uint8_t>(p.player_active) && memory<uint8_t>(p.player_active + 1);
+    bool both_active = p.player_active && memory<uint8_t>(p.player_active) && memory<uint8_t>(p.player_active + 1);
     if (!both_active && p.selection_owner) {
         const auto* owner = memory<const uint8_t*>(p.selection_owner);
         if (owner)
             both_active = *reinterpret_cast<const unsigned*>(owner + target::layout::selection::p2_active) != 0;
     }
-    const bool in_preview = options_open || (p.options_preview_silent && memory<uint8_t>(p.options_preview_silent) != 0);
+    const bool in_preview =
+        options_open || (p.options_preview_silent && memory<uint8_t>(p.options_preview_silent) != 0);
     c.rax = should_force_dual_audio(config.guitar_two_player, cab_inst, mch, admitted, both_active, in_preview, is_init)
                 ? 0u
                 : uint64_t(mch);
@@ -1299,8 +1317,7 @@ inline constexpr auto entry_plan_commit_hook = +[](InlineContext& c) {
     const int slot = int(c.r13);
     if (admitted && login.phase == LoginPhase::Active && (slot == 0 || slot == 1) && c.rbx) {
         if (entry_ui.plan_commit_pending[slot] >= 0) {
-            *reinterpret_cast<int*>(c.rbx + target::layout::login::plan_cursor) =
-                entry_ui.plan_commit_pending[slot];
+            *reinterpret_cast<int*>(c.rbx + target::layout::login::plan_cursor) = entry_ui.plan_commit_pending[slot];
             entry_ui.plan_commit_pending[slot] = -1;
             c.rdi = 1;
         }
@@ -1318,8 +1335,7 @@ inline constexpr auto entry_session_guard_hook = +[](InlineContext& c) {
     const uint8_t inst = *reinterpret_cast<const uint8_t*>(c.rax + target::layout::entry_instrument);
     const bool dm_linked =
         (*reinterpret_cast<const uint8_t*>(c.rax + target::layout::login::session_connected) != 0) ||
-        (p.session_peer.address &&
-         reinterpret_cast<unsigned char(__fastcall*)()>(at(p.session_peer.address))() != 0);
+        (p.session_peer.address && reinterpret_cast<unsigned char(__fastcall*)()>(at(p.session_peer.address))() != 0);
     if (inst != 1 || should_allow_three_player_session(config.guitar_two_player, admitted, dm_linked))
         c.ip = reinterpret_cast<uintptr_t>(at(p.entry_session_allow));
 };

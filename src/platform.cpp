@@ -630,11 +630,8 @@ HK(file_retry, (InlineContext & c), const auto* path = reinterpret_cast<const ch
                        {path, strnlen(path, 256)});
    c.step32(uint32_t(c.rbx = uint32_t(c.rbx) + 1u)));
 int64_t(__fastcall* original_jacket_prewarm)(const char*);
-HK(jacket_prewarm, (const char*)->int64_t,
-   static std::atomic<bool> logged{false};
-   if (!logged.exchange(true))
-       log("Fast startup: skipping jacket IFS pre-warm");
-   return 0);
+HK(jacket_prewarm, (const char*)->int64_t, static std::atomic<bool> logged{false};
+   if (!logged.exchange(true)) log("Fast startup: skipping jacket IFS pre-warm"); return 0);
 } // namespace
 
 FN(
@@ -694,11 +691,8 @@ FN(
         ? (hk(p.startup_fonts, init_fonts, &original_fonts), inline_hooks.push_back({&p.glyph_measure, outline}),
            inline_hooks.push_back({&p.glyph_draw, outline}))
         : log("Fast startup: glyph cache disabled (signature mismatch)");
-    if (ms(p.startup_jacket_prewarm))
-        hk(p.startup_jacket_prewarm, jacket_prewarm, &original_jacket_prewarm);
-    else
-        log("Fast startup: jacket pre-warm signature mismatch; retaining native pre-warm");
-    return true)
+    if (ms(p.startup_jacket_prewarm)) hk(p.startup_jacket_prewarm, jacket_prewarm, &original_jacket_prewarm);
+    else log("Fast startup: jacket pre-warm signature mismatch; retaining native pre-warm"); return true)
 } // namespace startup
 
 namespace navigation {
@@ -776,52 +770,49 @@ FN(Instrument cabinet_instrument(), return field<Instrument>(at(target::get().ca
                : Prompt{}) FN(bool focused(), DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid);
                               return pid == GetCurrentProcessId() && !(GetAsyncKeyState(VK_MENU) & 0x8000) &&
                                      !(GetAsyncKeyState(VK_CONTROL) & 0x8000))
-    HK(poll_keypad, (unsigned player)->int,
-       const int nat = original_keypad(player);
-       if (const int gkey = guitar::entry_ui.pop_keypad(player); gkey >= 0)
-           return gkey;
-       const auto& p = target::get();
-       if (config.guitar_two_player && guitar::admitted && guitar::login.phase == guitar::LoginPhase::Active) {
-           const auto* owner = p.entry_owner ? field<const uint8_t*>(at(p.entry_owner)) : nullptr;
-           auto slot_disp = [&](unsigned s) -> uint8_t {
-               return (owner && s < 2)
-                          ? owner[size_t(s) * target::layout::login::player_stride + target::layout::login::dispatcher]
-                          : 0;
-           };
-           auto slot_in_pin = [&](unsigned s) {
-               if (!owner || s >= 2)
-                   return false;
-               const auto disp = slot_disp(s);
-               const int pin_st =
-                   p.pin_step ? field<int>(at(p.pin_step + size_t(s) * target::layout::login::pin_stride)) : 0;
-               const int reg_st =
-                   p.registration_step
-                       ? field<int>(at(p.registration_step + size_t(s) * target::layout::login::registration_stride))
-                       : 0;
-               return (disp == 8 && pin_st == 1) || (disp == 7 && (reg_st == 1 || reg_st == 3));
-           };
-           const bool p0 = slot_in_pin(0), p1 = slot_in_pin(1);
-           if (!p0 && !p1)
-               return split_numpad = {}, nat;
-           const unsigned target_player = p0 ? 0u : 1u;
-           if (player != target_player)
-               return nat;
-           if (!focused())
-               return split_numpad = {}, nat;
-           unsigned held = 0;
-           for (unsigned d = 0; d < 10; ++d)
-               held |= (GetAsyncKeyState(VK_NUMPAD0 + d) & 0x8000) ? (1u << d) : 0u;
-           const int pg = (slot_disp(target_player) == 7) ? 6 : 8;
-           return split_numpad.poll(pg + 16 * int(target_player), held, nat);
-       }
-       if (player != unsigned(guitar::p2_controls())) return nat;
-       const auto pg = field<int>(at(p.entry_panel));
-       if ((pg != 6 && pg != 8) || !field<uint8_t>(at(p.entry_touch_enabled)) || !field<uint8_t>(at(p.entry_gate)) ||
-           !focused()) return numpad = {},
-       nat;
-       unsigned held = 0;
-       for (unsigned d = 0; d < 10; ++d) held |= (GetAsyncKeyState(VK_NUMPAD0 + d) & 0x8000) ? (1u << d) : 0u;
-       return numpad.poll(pg, held, nat));
+    HK(
+        poll_keypad, (unsigned player)->int, const int nat = original_keypad(player);
+        if (const int gkey = guitar::entry_ui.pop_keypad(player); gkey >= 0) return gkey; const auto& p = target::get();
+        if (config.guitar_two_player && guitar::admitted && guitar::login.phase == guitar::LoginPhase::Active) {
+            const auto* owner = p.entry_owner ? field<const uint8_t*>(at(p.entry_owner)) : nullptr;
+            auto slot_disp = [&](unsigned s) -> uint8_t {
+                return (owner && s < 2)
+                           ? owner[size_t(s) * target::layout::login::player_stride + target::layout::login::dispatcher]
+                           : 0;
+            };
+            auto slot_in_pin = [&](unsigned s) {
+                if (!owner || s >= 2)
+                    return false;
+                const auto disp = slot_disp(s);
+                const int pin_st =
+                    p.pin_step ? field<int>(at(p.pin_step + size_t(s) * target::layout::login::pin_stride)) : 0;
+                const int reg_st =
+                    p.registration_step
+                        ? field<int>(at(p.registration_step + size_t(s) * target::layout::login::registration_stride))
+                        : 0;
+                return (disp == 8 && pin_st == 1) || (disp == 7 && (reg_st == 1 || reg_st == 3));
+            };
+            const bool p0 = slot_in_pin(0), p1 = slot_in_pin(1);
+            if (!p0 && !p1)
+                return split_numpad = {}, nat;
+            const unsigned target_player = p0 ? 0u : 1u;
+            if (player != target_player)
+                return nat;
+            if (!focused())
+                return split_numpad = {}, nat;
+            unsigned held = 0;
+            for (unsigned d = 0; d < 10; ++d)
+                held |= (GetAsyncKeyState(VK_NUMPAD0 + d) & 0x8000) ? (1u << d) : 0u;
+            const int pg = (slot_disp(target_player) == 7) ? 6 : 8;
+            return split_numpad.poll(pg + 16 * int(target_player), held, nat);
+        } if (player != unsigned(guitar::p2_controls())) return nat;
+        const auto pg = field<int>(at(p.entry_panel));
+        if ((pg != 6 && pg != 8) || !field<uint8_t>(at(p.entry_touch_enabled)) || !field<uint8_t>(at(p.entry_gate)) ||
+            !focused()) return numpad = {},
+        nat;
+        unsigned held = 0;
+        for (unsigned d = 0; d < 10; ++d) held |= (GetAsyncKeyState(VK_NUMPAD0 + d) & 0x8000) ? (1u << d) : 0u;
+        return numpad.poll(pg, held, nat));
 struct Main {
     IDirect3DDevice9* device;
     IDirect3DSurface9* image;
@@ -842,28 +833,26 @@ struct Main {
     FN(void progress(RECT r, double ratio) const, fill(r, D3DCOLOR_XRGB(28, 19, 61));
        r.right = r.left + LONG((r.right - r.left) * std::clamp(ratio, 0., 1.)); fill(r, D3DCOLOR_XRGB(255, 211, 0)))
 };
-FN(void fill_rect_buf(uint32_t* bits, int w, int h, RECT r, uint32_t rgb),
-   const int x0 = std::max(0, int(r.left)), y0 = std::max(0, int(r.top));
-   const int x1 = std::min(w, int(r.right)), y1 = std::min(h, int(r.bottom));
-   if (x0 >= x1 || y0 >= y1) return;
+FN(void fill_rect_buf(uint32_t* bits, int w, int h, RECT r, uint32_t rgb), const int x0 = std::max(0, int(r.left)),
+   y0 = std::max(0, int(r.top));
+   const int x1 = std::min(w, int(r.right)), y1 = std::min(h, int(r.bottom)); if (x0 >= x1 || y0 >= y1) return;
    const uint32_t px = 0xFF000000u | (rgb & 0xFFFFFFu);
-   for (int y = y0; y < y1; ++y)
-       std::fill_n(bits + size_t(y) * size_t(w) + x0, size_t(x1 - x0), px))
-FN(void fill_vgrad_buf(uint32_t* bits, int w, int h, RECT r, uint32_t top_rgb, uint32_t bot_rgb),
-   const int x0 = std::max(0, int(r.left)), y0 = std::max(0, int(r.top));
-   const int x1 = std::min(w, int(r.right)), y1 = std::min(h, int(r.bottom));
-   if (x0 >= x1 || y0 >= y1) return;
-   const int denom = std::max(1, int(r.bottom - r.top) - 1);
-   const int tr = int((top_rgb >> 16) & 255), tg = int((top_rgb >> 8) & 255), tb = int(top_rgb & 255);
-   const int br = int((bot_rgb >> 16) & 255), bg = int((bot_rgb >> 8) & 255), bb = int(bot_rgb & 255);
-   for (int y = y0; y < y1; ++y) {
-       const int num = std::clamp(y - int(r.top), 0, denom);
-       const uint32_t rr = uint32_t(tr + ((br - tr) * num) / denom);
-       const uint32_t gg = uint32_t(tg + ((bg - tg) * num) / denom);
-       const uint32_t bb_ = uint32_t(tb + ((bb - tb) * num) / denom);
-       const uint32_t px = 0xFF000000u | (rr << 16) | (gg << 8) | bb_;
-       std::fill_n(bits + size_t(y) * size_t(w) + x0, size_t(x1 - x0), px);
-   })
+   for (int y = y0; y < y1; ++y) std::fill_n(bits + size_t(y) * size_t(w) + x0, size_t(x1 - x0), px))
+FN(
+    void fill_vgrad_buf(uint32_t* bits, int w, int h, RECT r, uint32_t top_rgb, uint32_t bot_rgb),
+    const int x0 = std::max(0, int(r.left)), y0 = std::max(0, int(r.top));
+    const int x1 = std::min(w, int(r.right)), y1 = std::min(h, int(r.bottom)); if (x0 >= x1 || y0 >= y1) return;
+    const int denom = std::max(1, int(r.bottom - r.top) - 1);
+    const int tr = int((top_rgb >> 16) & 255), tg = int((top_rgb >> 8) & 255), tb = int(top_rgb & 255);
+    const int br = int((bot_rgb >> 16) & 255), bg = int((bot_rgb >> 8) & 255), bb = int(bot_rgb & 255);
+    for (int y = y0; y < y1; ++y) {
+        const int num = std::clamp(y - int(r.top), 0, denom);
+        const uint32_t rr = uint32_t(tr + ((br - tr) * num) / denom);
+        const uint32_t gg = uint32_t(tg + ((bg - tg) * num) / denom);
+        const uint32_t bb_ = uint32_t(tb + ((bb - tb) * num) / denom);
+        const uint32_t px = 0xFF000000u | (rr << 16) | (gg << 8) | bb_;
+        std::fill_n(bits + size_t(y) * size_t(w) + x0, size_t(x1 - x0), px);
+    })
 FN(void stroke_rect_buf(uint32_t* bits, int w, int h, RECT r, int t, uint32_t rgb),
    fill_rect_buf(bits, w, h, {r.left, r.top, r.right, r.top + t}, rgb);
    fill_rect_buf(bits, w, h, {r.left, r.bottom - t, r.right, r.bottom}, rgb);
@@ -880,24 +869,18 @@ struct FontGuard {
             DeleteObject(f);
     }
 };
-FN(void draw_outlined_text(HDC hdc, HFONT font, RECT rc, const wchar_t* text, COLORREF fill, COLORREF stroke, UINT flags),
-   if (!font || !text) return;
-   SetBkMode(hdc, TRANSPARENT);
-   HGDIOBJ old_font = SelectObject(hdc, font);
-   SetTextColor(hdc, stroke);
-   RECT sh = rc;
-   OffsetRect(&sh, 3, 3);
-   DrawTextW(hdc, text, -1, &sh, flags);
-   for (int dy : {-2, 0, 2})
-       for (int dx : {-2, 0, 2})
-           if (dx || dy) {
-               RECT out = rc;
-               OffsetRect(&out, dx, dy);
-               DrawTextW(hdc, text, -1, &out, flags);
-           }
-   SetTextColor(hdc, fill);
-   DrawTextW(hdc, text, -1, &rc, flags);
-   SelectObject(hdc, old_font))
+FN(
+    void draw_outlined_text(HDC hdc, HFONT font, RECT rc, const wchar_t* text, COLORREF fill, COLORREF stroke,
+                            UINT flags),
+    if (!font || !text) return;
+    SetBkMode(hdc, TRANSPARENT); HGDIOBJ old_font = SelectObject(hdc, font); SetTextColor(hdc, stroke); RECT sh = rc;
+    OffsetRect(&sh, 3, 3); DrawTextW(hdc, text, -1, &sh, flags);
+    for (int dy : {-2, 0, 2}) for (int dx : {-2, 0, 2}) if (dx || dy) {
+        RECT out = rc;
+        OffsetRect(&out, dx, dy);
+        DrawTextW(hdc, text, -1, &out, flags);
+    } SetTextColor(hdc, fill);
+    DrawTextW(hdc, text, -1, &rc, flags); SelectObject(hdc, old_font))
 struct UiCache {
     IDirect3DDevice9* owner_device = nullptr;
     D3DFORMAT owner_format = D3DFMT_UNKNOWN;
@@ -913,8 +896,7 @@ struct UiCache {
 
     template <class PaintFn>
     IDirect3DSurface9* get_or_create(const Main& main, const char* key, int w, int h, PaintFn&& paint) {
-        if (!main.device || w <= 0 || h <= 0 ||
-            (main.format != D3DFMT_X8R8G8B8 && main.format != D3DFMT_A8R8G8B8))
+        if (!main.device || w <= 0 || h <= 0 || (main.format != D3DFMT_X8R8G8B8 && main.format != D3DFMT_A8R8G8B8))
             return nullptr;
         if (owner_device != main.device || owner_format != main.format)
             clear(), owner_device = main.device, owner_format = main.format;
@@ -950,10 +932,9 @@ struct UiCache {
 
         Microsoft::WRL::ComPtr<IDirect3DSurface9> sys, rt;
         D3DLOCKED_RECT lr{};
-        const bool copied =
-            SUCCEEDED(main.device->CreateOffscreenPlainSurface(UINT(w), UINT(h), main.format, D3DPOOL_SYSTEMMEM, &sys,
-                                                               nullptr)) &&
-            SUCCEEDED(sys->LockRect(&lr, nullptr, 0));
+        const bool copied = SUCCEEDED(main.device->CreateOffscreenPlainSurface(UINT(w), UINT(h), main.format,
+                                                                               D3DPOOL_SYSTEMMEM, &sys, nullptr)) &&
+                            SUCCEEDED(sys->LockRect(&lr, nullptr, 0));
         if (copied) {
             for (int y = 0; y < h; ++y)
                 memcpy(static_cast<uint8_t*>(lr.pBits) + size_t(y) * size_t(lr.Pitch), bits + size_t(y) * size_t(w),
@@ -1037,10 +1018,9 @@ struct UiCache {
 
         Microsoft::WRL::ComPtr<IDirect3DTexture9> sys, tex;
         D3DLOCKED_RECT lr{};
-        const bool copied =
-            SUCCEEDED(main.device->CreateTexture(UINT(w), UINT(h), 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &sys,
-                                                 nullptr)) &&
-            SUCCEEDED(sys->LockRect(0, &lr, nullptr, 0));
+        const bool copied = SUCCEEDED(main.device->CreateTexture(UINT(w), UINT(h), 1, 0, D3DFMT_A8R8G8B8,
+                                                                 D3DPOOL_SYSTEMMEM, &sys, nullptr)) &&
+                            SUCCEEDED(sys->LockRect(0, &lr, nullptr, 0));
         if (copied) {
             for (int y = 0; y < h; ++y)
                 memcpy(static_cast<uint8_t*>(lr.pBits) + size_t(y) * size_t(lr.Pitch),
@@ -1048,8 +1028,8 @@ struct UiCache {
             sys->UnlockRect(0);
         }
         if (!copied ||
-            FAILED(main.device->CreateTexture(UINT(w), UINT(h), 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &tex,
-                                              nullptr)) ||
+            FAILED(
+                main.device->CreateTexture(UINT(w), UINT(h), 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &tex, nullptr)) ||
             FAILED(main.device->UpdateTexture(sys.Get(), tex.Get())))
             return nullptr;
         return textures.emplace(key, tex).first->second.Get();
@@ -1140,8 +1120,12 @@ struct D3D9OverlayPass {
             if (sb)
                 sb->Apply();
         }
-        float sx(float x) const noexcept { return x * (float(width) / 1920.0f) - 0.5f; }
-        float sy(float y) const noexcept { return y * (float(height) / 1080.0f) - 0.5f; }
+        float sx(float x) const noexcept {
+            return x * (float(width) / 1920.0f) - 0.5f;
+        }
+        float sy(float y) const noexcept {
+            return y * (float(height) / 1080.0f) - 0.5f;
+        }
 
         void draw_quad(Pt p0, Pt p1, Pt p2, Pt p3, D3DCOLOR c_top, D3DCOLOR c_bot,
                        IDirect3DTexture9* tex = nullptr) const {
@@ -1183,25 +1167,19 @@ struct D3D9OverlayPass {
 };
 D3D9OverlayPass overlay_pass;
 
-FN(
-    IDirect3DTexture9* lookup_native_texture(const char* name),
-    using namespace target::layout;
-    const auto& p = target::get();
-    if (!name || !p.texture_names || !p.texture_lookup || !p.texture_regions || !p.texture_handles)
-        return nullptr;
-    auto* nms = field<void*>(at(p.texture_names));
-    if (!nms)
-        return nullptr;
-    auto* rec = reinterpret_cast<const uint8_t**(__fastcall*)(void*, const char*)>(at(p.texture_lookup))(nms, name);
-    const auto id = (rec && *rec) ? *reinterpret_cast<const uint64_t*>(*rec + region_index) : 0;
-    const auto* reg =
-        id ? static_cast<const uint16_t*>(at(p.texture_regions + id % region_count * region_stride)) : nullptr;
-    const auto* h = (reg && *reg && *reg != 0xffff)
-                        ? field<const uint8_t*>(at(p.texture_handles + *reg * sizeof(void*)))
+FN(IDirect3DTexture9* lookup_native_texture(const char* name), using namespace target::layout;
+   const auto& p = target::get();
+   if (!name || !p.texture_names || !p.texture_lookup || !p.texture_regions || !p.texture_handles) return nullptr;
+   auto* nms = field<void*>(at(p.texture_names)); if (!nms) return nullptr;
+   auto* rec = reinterpret_cast<const uint8_t**(__fastcall*)(void*, const char*)>(at(p.texture_lookup))(nms, name);
+   const auto id = (rec && *rec) ? *reinterpret_cast<const uint64_t*>(*rec + region_index) : 0;
+   const auto* reg = id ? static_cast<const uint16_t*>(at(p.texture_regions + id % region_count * region_stride))
                         : nullptr;
-    const auto* own = h ? *reinterpret_cast<const uint8_t* const*>(h + texture_owner) : nullptr;
-    auto* base_tex = own ? *reinterpret_cast<IDirect3DBaseTexture9* const*>(own + texture_object) : nullptr;
-    return (base_tex && base_tex->GetType() == D3DRTYPE_TEXTURE) ? static_cast<IDirect3DTexture9*>(base_tex) : nullptr)
+   const auto* h = (reg && *reg && *reg != 0xffff) ? field<const uint8_t*>(at(p.texture_handles + *reg * sizeof(void*)))
+                                                   : nullptr;
+   const auto* own = h ? *reinterpret_cast<const uint8_t* const*>(h + texture_owner) : nullptr;
+   auto* base_tex = own ? *reinterpret_cast<IDirect3DBaseTexture9* const*>(own + texture_object) : nullptr;
+   return (base_tex && base_tex->GetType() == D3DRTYPE_TEXTURE) ? static_cast<IDirect3DTexture9*>(base_tex) : nullptr)
 
 Microsoft::WRL::ComPtr<IDirect3DSurface9> pin_buttons;
 FN(
@@ -1332,10 +1310,10 @@ FN(
         const bool full = scr != Screen::Volume;
         const bool split_settings = (scr == Screen::Settings && config.guitar_two_player && guitar::admitted);
         const bool p2_side = split_settings && guitar::p2_controls(true);
-        const RECT src = full ? RECT{0, 0, 800, 1280} : RECT{0, 800, 540, 1280},
-                   dst = !full                         ? RECT{40, 555, 580, 1035}
-                         : (split_settings && !p2_side) ? RECT{30, 65, 630, 1025}
-                                                        : RECT{1290, 65, 1890, 1025};
+        const RECT src = full ? RECT{0, 0, 800, 1280} : RECT{0, 800, 540, 1280}, dst = !full ? RECT{40, 555, 580, 1035}
+                                                                                       : (split_settings && !p2_side)
+                                                                                           ? RECT{30, 65, 630, 1025}
+                                                                                           : RECT{1290, 65, 1890, 1025};
         if (!main.copy(touch, src, dst))
             return false;
         if (split_settings) {
@@ -1384,34 +1362,33 @@ FN(ExtraHook keypad_hook(), return {at(target::get().keypad_poll.address), reint
                                     reinterpret_cast<void**>(&original_keypad)})
 FN(void update_login(), const auto& p = target::get(); auto* owner = field<uint8_t*>(at(p.entry_owner));
    WHEN(owner, fast_login::update(owner, p, at)))
-FN(void update(), const bool focus = focused();
-   unsigned keys = focus ? config.keys.sample([](int k) { return (GetAsyncKeyState(k) & 0x8000) != 0; }) : ~0u;
-   const auto next = detect();
-   WHEN(!focus || next.screen != Screen::Card, numpad = {});
-   const auto* ctrls = at(target::get().p1_instrument_input + (guitar::p2_controls(next.screen == Screen::Settings)
-                                                                   ? target::layout::guitar_input_stride
-                                                                   : 0));
-   const CabinetInput inp{cabinet_instrument(), field<unsigned>(ctrls), field<unsigned>(ctrls, LN::instrument_presses)};
-   const unsigned h = guitar::player.previous;
-   WHEN(focus && inp.instrument == Instrument::Guitar && config.guitar_two_player && guitar::admitted &&
-            (next.screen == Screen::Style || next.screen == Screen::Lane || next.screen == Screen::Tutorial),
-        keys |=
-        (h & CabinetInput::red ? Left : 0u) | (h & CabinetInput::green ? Right : 0u) | (h & 0x80 ? Accept : 0u));
-   WHEN(inp.instrument == Instrument::Guitar && next.screen == Screen::Settings &&
-            nav.prompt.screen != Screen::Settings,
-        next_sample = seconds() + .4);
-   const auto* tmr = at(target::get().premium_timer);
-   const bool prem = next.screen == Screen::Songs && field<uint8_t>(tmr) && field<uint8_t>(tmr, LN::action_active) &&
-                     field<int>(tmr, LN::action_state) == 3 && field<int>(tmr, LN::premium_progress) < 60;
-   const bool entry_overlay_handles = guitar::login_overlay_visible();
-   WHEN(!focus || !entry_overlay_handles, split_numpad = {});
-   if (entry_overlay_handles) {
-       numpad = {};
-       WHEN(nav.pressed, routing::send_native_pointer({routing::InputEvent::Up, nav.point}));
-       nav = {};
-       return;
-   }
-   routing::send_native_pointer(nav.step(next, keys, focus, seconds(), prem, volume_available, inp)))
+FN(
+    void update(), const bool focus = focused();
+    unsigned keys = focus ? config.keys.sample([](int k) { return (GetAsyncKeyState(k) & 0x8000) != 0; }) : ~0u;
+    const auto next = detect(); WHEN(!focus || next.screen != Screen::Card, numpad = {});
+    const auto* ctrls = at(target::get().p1_instrument_input + (guitar::p2_controls(next.screen == Screen::Settings)
+                                                                    ? target::layout::guitar_input_stride
+                                                                    : 0));
+    const CabinetInput inp{cabinet_instrument(), field<unsigned>(ctrls),
+                           field<unsigned>(ctrls, LN::instrument_presses)};
+    const unsigned h = guitar::player.previous;
+    WHEN(focus && inp.instrument == Instrument::Guitar && config.guitar_two_player && guitar::admitted &&
+             (next.screen == Screen::Style || next.screen == Screen::Lane || next.screen == Screen::Tutorial),
+         keys |=
+         (h & CabinetInput::red ? Left : 0u) | (h & CabinetInput::green ? Right : 0u) | (h & 0x80 ? Accept : 0u));
+    WHEN(inp.instrument == Instrument::Guitar && next.screen == Screen::Settings &&
+             nav.prompt.screen != Screen::Settings,
+         next_sample = seconds() + .4);
+    const auto* tmr = at(target::get().premium_timer);
+    const bool prem = next.screen == Screen::Songs && field<uint8_t>(tmr) && field<uint8_t>(tmr, LN::action_active) &&
+                      field<int>(tmr, LN::action_state) == 3 && field<int>(tmr, LN::premium_progress) < 60;
+    const bool entry_overlay_handles = guitar::login_overlay_visible();
+    WHEN(!focus || !entry_overlay_handles, split_numpad = {}); if (entry_overlay_handles) {
+        numpad = {};
+        WHEN(nav.pressed, routing::send_native_pointer({routing::InputEvent::Up, nav.point}));
+        nav = {};
+        return;
+    } routing::send_native_pointer(nav.step(next, keys, focus, seconds(), prem, volume_available, inp)))
 // Copy only the native art for this slot. The shared touch screen may already
 // belong to the other player. Never copy its PIN boxes or typed digits.
 void draw_entry_indicators(const Main& main) {
@@ -1421,10 +1398,11 @@ void draw_entry_indicators(const Main& main) {
     const bool claim = guitar::login.phase == guitar::LoginPhase::ClaimingSide;
     if (!claim && !owner)
         return;
-    const bool dm = !claim && (owner[LL::session_connected] ||
-        (p.session_board_count && field<int>(at(p.session_board_count)) >= 3) ||
-        (p.session_boards && field<uint8_t>(at(p.session_boards + 2 * LL::session_board_stride))) ||
-        (p.session_peer.address && reinterpret_cast<unsigned char(__fastcall*)()>(at(p.session_peer.address))()));
+    const bool dm =
+        !claim &&
+        (owner[LL::session_connected] || (p.session_board_count && field<int>(at(p.session_board_count)) >= 3) ||
+         (p.session_boards && field<uint8_t>(at(p.session_boards + 2 * LL::session_board_stride))) ||
+         (p.session_peer.address && reinterpret_cast<unsigned char(__fastcall*)()>(at(p.session_peer.address))()));
     struct Side {
         int cx = 0;
         const wchar_t* status = nullptr;
@@ -1445,8 +1423,8 @@ void draw_entry_indicators(const Main& main) {
     }
     capture_pin_keys(main, touch, page);
     constexpr D3DCOLOR accents[]{D3DCOLOR_XRGB(255, 155, 32), D3DCOLOR_XRGB(185, 95, 255)};
-    constexpr const wchar_t* plans[]{L"STANDARD", L"LIGHT (PASELI)", L"STANDARD", L"PREMIUM FREE 10m",
-                                    L"PREMIUM FREE 15m", L"LIGHT (1 CREDIT)", L"CANCEL"};
+    constexpr const wchar_t* plans[]{L"STANDARD",         L"LIGHT (PASELI)",   L"STANDARD", L"PREMIUM FREE 10m",
+                                     L"PREMIUM FREE 15m", L"LIGHT (1 CREDIT)", L"CANCEL"};
     constexpr const wchar_t* keys[]{L"1", L"2", L"3", L"4", L"5", L"6", L"7", L"8", L"9", L"CLR", L"0", L"00"};
     wchar_t pin_hint[2][64]{};
     bool pin_owner_available = true;
@@ -1465,7 +1443,8 @@ void draw_entry_indicators(const Main& main) {
         }
         if (d >= 15) {
             side.ready = true;
-            side.status = owner[LL::player_stride * (1 - slot) + LL::dispatcher] >= 15 ? L"READY" : L"WAITING FOR PARTNER";
+            side.status =
+                owner[LL::player_stride * (1 - slot) + LL::dispatcher] >= 15 ? L"READY" : L"WAITING FOR PARTNER";
             if (owner[LL::player_stride * (1 - slot) + LL::dispatcher] <= 1)
                 side.hint = L"START TO PLAY SOLO";
             continue;
@@ -1479,7 +1458,7 @@ void draw_entry_indicators(const Main& main) {
         const int pay = p.entry_step_p1 ? field<int>(at(p.entry_step_p1 + slot * LL::payment_stride)) : 0;
         const auto* plan = pl + LL::plan;
         const int expected = guitar::native_entry_page(d, card_st, reg_st, pin_st, pay,
-                                                      *reinterpret_cast<const int*>(plan + LL::plan_step));
+                                                       *reinterpret_cast<const int*>(plan + LL::plan_step));
         // StretchRect must precede the overlay's BeginScene. Preserve the source aspect.
         auto show = [&](RECT src, int width, RECT focus = {}) {
             if (!touch || expected < 0 || expected != page)
@@ -1496,7 +1475,8 @@ void draw_entry_indicators(const Main& main) {
         if (expected == 0) {
             const auto* ids = reinterpret_cast<const int*>(plan + LL::plan_option_ids);
             int indices[6];
-            const int count = guitar::plan_rows(ids, *reinterpret_cast<const int*>(plan + LL::plan_option_count), indices);
+            const int count =
+                guitar::plan_rows(ids, *reinterpret_cast<const int*>(plan + LL::plan_option_count), indices);
             if (count == 0) {
                 side.status = L"INSERT COINS";
                 continue;
@@ -1507,16 +1487,16 @@ void draw_entry_indicators(const Main& main) {
             if (!show({48, 144, 752, 1178}, 504, control_bounds({Screen::Plan}, {400, y})))
                 side.status = id >= 0 && id <= 6 ? plans[id] : L"SELECT PLAY MODE";
             const auto coin = [&](size_t offset) { return *reinterpret_cast<const int*>(plan + offset); };
-            const bool enabled = guitar::plan_option_enabled(id, plan[LL::checked_in] != 0,
-                plan[LL::plan_multiplayer] != 0, coin(LL::plan_coin_light), coin(LL::plan_coin_std),
-                coin(LL::plan_coin_pf10), coin(LL::plan_coin_pf15));
+            const bool enabled = guitar::plan_option_enabled(
+                id, plan[LL::checked_in] != 0, plan[LL::plan_multiplayer] != 0, coin(LL::plan_coin_light),
+                coin(LL::plan_coin_std), coin(LL::plan_coin_pf10), coin(LL::plan_coin_pf15));
             side.hint = enabled ? L"RED / GREEN  |  PURPLE TO SELECT" : L"UNAVAILABLE  |  RED / GREEN TO MOVE";
         } else if (expected == 6 || expected == 8) {
             const int cell = std::clamp(guitar::entry_ui.pin_cursor[slot], 0, 11);
             side.copied = draw_pin_keys(main, cx, cell, accents[slot]);
             side.status = expected == 8 ? L"ENTER PIN" : reg_st == 3 ? L"CONFIRM PIN" : L"SET PIN";
-            const int digits = expected == 8 ? field<int>(at(pin + LL::pin_digit_count))
-                                             : field<int>(at(reg + LL::reg_digit_count));
+            const int digits =
+                expected == 8 ? field<int>(at(pin + LL::pin_digit_count)) : field<int>(at(reg + LL::reg_digit_count));
             constexpr const wchar_t* masks[]{L"_ _ _ _", L"* _ _ _", L"* * _ _", L"* * * _", L"* * * *"};
             side.mask = masks[std::clamp(digits, 0, 4)];
             swprintf_s(pin_hint[slot], L"%lsKEY %ls + PURPLE", pin_owner_available ? L"NUMPAD OR " : L"", keys[cell]);
@@ -1559,7 +1539,7 @@ void draw_entry_indicators(const Main& main) {
                 return;
             const auto key = "entry_" + std::to_string(slot) + "_" + std::to_string(size) + "_" +
                              std::to_string(std::hash<std::wstring_view>{}(text));
-            if (auto* tex = ui_cache.get_or_create_tex(main, key.c_str(), 560, 48, [&](HDC dc, int w, int h) {
+            if (auto *tex = ui_cache.get_or_create_tex(main, key.c_str(), 560, 48, [&](HDC dc, int w, int h) {
                     FontGuard font(make_ui_font(size, FW_HEAVY));
                     draw_outlined_text(dc, font.f, {2, 0, w - 2, h}, text, color, RGB(10, 8, 22),
                                        DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -1578,27 +1558,30 @@ void draw_entry_indicators(const Main& main) {
                         const auto key = "board_" + std::to_string(slot) + "_" + std::to_string(info.skill) + "_" +
                                          std::to_string(std::hash<std::string_view>{}(info.title) ^
                                                         (std::hash<std::string_view>{}(info.name) << 1));
-                        if (auto* header = ui_cache.get_or_create_tex(main, key.c_str(), 356, 48, [&](HDC dc, int, int) {
-                                auto wide = [](const char* text) {
-                                    std::wstring out(64, L'\0');
-                                    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, out.data(), 64);
-                                    if (n <= 0)
-                                        n = MultiByteToWideChar(932, 0, text, -1, out.data(), 64);
-                                    out.resize(n > 0 ? size_t(n - 1) : 0);
-                                    return out;
-                                };
-                                const auto title = wide(info.title), name = wide(info.name);
-                                const auto field = [&](const wchar_t* text, RECT r, int size, DWORD align) {
-                                    FontGuard font(make_ui_font(size, FW_HEAVY));
-                                    draw_outlined_text(dc, font.f, r, text, RGB(255, 255, 255), RGB(10, 8, 22),
-                                                       align | DT_END_ELLIPSIS | DT_NOPREFIX | DT_VCENTER | DT_SINGLELINE);
-                                };
-                                field(title.c_str(), {11, 6, 262, 23}, 14, DT_LEFT);
-                                field(name.c_str(), {11, 21, 262, 46}, 21, DT_LEFT);
-                                wchar_t skill[32];
-                                swprintf_s(skill, L"%.2f", info.skill / 100.0);
-                                field(skill, {274, 21, 347, 46}, 19, DT_RIGHT);
-                            }))
+                        if (auto *header =
+                                ui_cache.get_or_create_tex(main, key.c_str(), 356, 48, [&](HDC dc, int, int) {
+                                    auto wide = [](const char* text) {
+                                        std::wstring out(64, L'\0');
+                                        int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, out.data(),
+                                                                    64);
+                                        if (n <= 0)
+                                            n = MultiByteToWideChar(932, 0, text, -1, out.data(), 64);
+                                        out.resize(n > 0 ? size_t(n - 1) : 0);
+                                        return out;
+                                    };
+                                    const auto title = wide(info.title), name = wide(info.name);
+                                    const auto field = [&](const wchar_t* text, RECT r, int size, DWORD align) {
+                                        FontGuard font(make_ui_font(size, FW_HEAVY));
+                                        draw_outlined_text(dc, font.f, r, text, RGB(255, 255, 255), RGB(10, 8, 22),
+                                                           align | DT_END_ELLIPSIS | DT_NOPREFIX | DT_VCENTER |
+                                                               DT_SINGLELINE);
+                                    };
+                                    field(title.c_str(), {11, 6, 262, 23}, 14, DT_LEFT);
+                                    field(name.c_str(), {11, 21, 262, 46}, 21, DT_LEFT);
+                                    wchar_t skill[32];
+                                    swprintf_s(skill, L"%.2f", info.skill / 100.0);
+                                    field(skill, {274, 21, 347, 46}, 19, DT_RIGHT);
+                                }))
                             scope.draw_tex_rect(cx - w / 2, 530 - h / 2, w, 48.f * w / 356, header);
                     }
                 }
@@ -1658,22 +1641,15 @@ struct ChartTile {
 };
 ChartTile chart_tile;
 FN(
-    void draw_diff_grid(const Main& main),
-    const auto snap = guitar::query_diff_grid();
-    if (!snap.visible)
-        return;
+    void draw_diff_grid(const Main& main), const auto snap = guitar::query_diff_grid(); if (!snap.visible) return;
     const bool same = snap.p1_part == snap.p2_part && snap.p1_diff == snap.p2_diff;
     const RECT p1_cell = snap.cells[snap.p1_part][snap.p1_diff];
     const RECT p2_cell = snap.cells[snap.p2_part][snap.p2_diff];
-    const auto rects = guitar::compute_diff_cell_rects(p1_cell, same);
-    const RECT r1 = same ? rects.p1 : p1_cell;
+    const auto rects = guitar::compute_diff_cell_rects(p1_cell, same); const RECT r1 = same ? rects.p1 : p1_cell;
     const RECT r2 = same ? rects.p2 : p2_cell;
     const D3DCOLOR orange = D3DCOLOR_XRGB(255, 145, 0), purple = D3DCOLOR_XRGB(185, 95, 255),
-                   halo = D3DCOLOR_XRGB(10, 8, 22), white = D3DCOLOR_XRGB(255, 255, 255);
-    RECT r1_outer = r1;
-    InflateRect(&r1_outer, 2, 2);
-    main.border(r1_outer, 2, halo);
-    main.border(r1, 6, orange);
+    halo = D3DCOLOR_XRGB(10, 8, 22), white = D3DCOLOR_XRGB(255, 255, 255);
+    RECT r1_outer = r1; InflateRect(&r1_outer, 2, 2); main.border(r1_outer, 2, halo); main.border(r1, 6, orange);
     if (!same) {
         RECT r1_inner = r1;
         InflateRect(&r1_inner, -6, -6);
@@ -1681,44 +1657,38 @@ FN(
         RECT r2_outer = r2;
         InflateRect(&r2_outer, 2, 2);
         main.border(r2_outer, 2, halo);
-    }
-    main.border(r2, 6, purple);
-    RECT r2_inner = r2;
-    InflateRect(&r2_inner, -6, -6);
-    main.border(r2_inner, 2, white);
+    } main.border(r2, 6, purple);
+    RECT r2_inner = r2; InflateRect(&r2_inner, -6, -6); main.border(r2_inner, 2, white);
     constexpr int badge_h = 30, badge_gap = 8, badge_inset = 6;
-    auto draw_diff_badge = [&](const char* key, const wchar_t* label, int bw, bool is_p2, int x, int y) {
-        if (auto* surf = ui_cache.get_or_create(main, key, bw, badge_h, [&](HDC hdc, uint32_t* bits, int w, int h) {
-                const uint32_t top = is_p2 ? 0xC06EFFu : 0xFF9E1Bu;
-                const uint32_t bot = is_p2 ? 0x7E2BE2u : 0xE06000u;
-                fill_vgrad_buf(bits, w, h, {0, 0, w, h}, top, bot);
-                stroke_rect_buf(bits, w, h, {0, 0, w, h}, 2, 0x0A0816u);
-                fill_rect_buf(bits, w, h, {2, 2, w - 2, 4}, 0xFFFFFFu);
-                FontGuard font(make_ui_font(20, FW_HEAVY));
-                draw_outlined_text(hdc, font.f, {0, 0, w, h}, label, RGB(255, 255, 255), RGB(10, 8, 22),
-                                   DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            }))
-            main.copy(surf, {0, 0, bw, badge_h}, {x, y, x + bw, y + badge_h});
-    };
+    auto draw_diff_badge =
+        [&](const char* key, const wchar_t* label, int bw, bool is_p2, int x, int y) {
+            if (auto *surf = ui_cache.get_or_create(main, key, bw, badge_h, [&](HDC hdc, uint32_t* bits, int w, int h) {
+                    const uint32_t top = is_p2 ? 0xC06EFFu : 0xFF9E1Bu;
+                    const uint32_t bot = is_p2 ? 0x7E2BE2u : 0xE06000u;
+                    fill_vgrad_buf(bits, w, h, {0, 0, w, h}, top, bot);
+                    stroke_rect_buf(bits, w, h, {0, 0, w, h}, 2, 0x0A0816u);
+                    fill_rect_buf(bits, w, h, {2, 2, w - 2, 4}, 0xFFFFFFu);
+                    FontGuard font(make_ui_font(20, FW_HEAVY));
+                    draw_outlined_text(hdc, font.f, {0, 0, w, h}, label, RGB(255, 255, 255), RGB(10, 8, 22),
+                                       DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                }))
+                main.copy(surf, {0, 0, bw, badge_h}, {x, y, x + bw, y + badge_h});
+        };
     const LONG guitar_left = snap.cells[0][snap.p1_diff].left;
-    const LONG bass_right = snap.cells[1][snap.p2_diff].right;
-    const int w1 = snap.p1_confirmed ? 72 : 44;
+    const LONG bass_right = snap.cells[1][snap.p2_diff].right; const int w1 = snap.p1_confirmed ? 72 : 44;
     const int w2 = snap.p2_confirmed ? 72 : 44;
-    const int x1 = snap.p1_part == 0 ? std::max(4, int(guitar_left) - w1 - badge_gap)
-                                     : int(bass_right) + badge_gap;
-    const int x2 = snap.p2_part == 0 ? std::max(4, int(guitar_left) - w2 - badge_gap)
-                                     : int(bass_right) + badge_gap;
-    draw_diff_badge(snap.p1_confirmed ? "diff_p1_ok" : "diff_p1", snap.p1_confirmed ? L"P1 OK" : L"P1", w1, false,
-                    x1, int(std::max(4L, p1_cell.top + badge_inset)));
-    draw_diff_badge(snap.p2_confirmed ? "diff_p2_ok" : "diff_p2", snap.p2_confirmed ? L"P2 OK" : L"P2", w2, true,
-                    x2, int(std::max(4L, p2_cell.bottom - badge_h - badge_inset))))
+    const int x1 = snap.p1_part == 0 ? std::max(4, int(guitar_left) - w1 - badge_gap) : int(bass_right) + badge_gap;
+    const int x2 = snap.p2_part == 0 ? std::max(4, int(guitar_left) - w2 - badge_gap) : int(bass_right) + badge_gap;
+    draw_diff_badge(snap.p1_confirmed ? "diff_p1_ok" : "diff_p1", snap.p1_confirmed ? L"P1 OK" : L"P1", w1, false, x1,
+                    int(std::max(4L, p1_cell.top + badge_inset)));
+    draw_diff_badge(snap.p2_confirmed ? "diff_p2_ok" : "diff_p2", snap.p2_confirmed ? L"P2 OK" : L"P2", w2, true, x2,
+                    int(std::max(4L, p2_cell.bottom - badge_h - badge_inset))))
 FN(
     void draw(IDirect3DDevice9* device, IDirect3DSurface9* dst), const auto scr = nav.prompt.screen;
     nav.popup.drawn = false; D3DSURFACE_DESC desc{};
     if (config.guitar_two_player && SUCCEEDED(dst->GetDesc(&desc)))
         chart_tile.update({device, dst, int(desc.Width), int(desc.Height), desc.Format});
-    const bool draw_diff = guitar::diff_grid_visible();
-    const bool draw_login = guitar::login_overlay_visible();
+    const bool draw_diff = guitar::diff_grid_visible(); const bool draw_login = guitar::login_overlay_visible();
     if (!draw_login) pin_source_page = -1;
     if ((scr == Screen::Hidden && !draw_diff && !draw_login) || scr == Screen::Start ||
         (scr == Screen::Playing && nav.hold == Navigator::Hold::None) ||
@@ -1735,8 +1705,8 @@ FN(
                           nav.exiting ? .5 + field<int>(at(target::get().premium_timer), LN::premium_progress) / 120.
                                       : .5 * nav.progress);
     } else if (scr != Screen::Hidden && !draw_login) {
-        const bool need_arrows = scr == Screen::Settings && cabinet_instrument() == Instrument::Guitar &&
-                                 !arrows && seconds() >= next_sample;
+        const bool need_arrows = scr == Screen::Settings && cabinet_instrument() == Instrument::Guitar && !arrows &&
+                                 seconds() >= next_sample;
         if (need_arrows) {
             next_sample = seconds() + .5;
             capture_arrows(main);
@@ -1746,11 +1716,8 @@ FN(
             main.copy(arrows.Get(), {0, 0, 68, 68}, {187, 936, 221, 970});
             main.copy(arrows.Get(), {68, 0, 136, 68}, {232, 936, 266, 970});
         }
-    }
-    if (draw_login)
-        draw_entry_indicators(main);
-    if (draw_diff)
-        draw_diff_grid(main))
+    } if (draw_login) draw_entry_indicators(main);
+    if (draw_diff) draw_diff_grid(main))
 FN(void reset(), chart_tile = {}; arrows.Reset(); pin_buttons.Reset(); pin_source_page = -1; ui_cache.clear();
    overlay_pass.reset(); numpad = {}; split_numpad = {};
    WHEN(nav.pressed, routing::send_native_pointer({routing::InputEvent::Up, nav.point})); nav = {})

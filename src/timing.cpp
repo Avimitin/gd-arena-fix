@@ -336,24 +336,25 @@ FN(std::vector<DiagnosticHook> selection_diagnostic_hooks(),
 namespace {
 constexpr size_t test_queue = 7, save_shifted_queue = 13;
 FN(bool match_bytes(uintptr_t va, const auto& b), return !memcmp(at(va), b.storage.data(), b.length))
-HK(autoplay_feedback, (InlineContext & c), const auto& p = target::get();
-   const auto blk = reinterpret_cast<uintptr_t>(at(p.autoplay_patches[target::autoplay_feedback_index].address));
-   auto& mask = *reinterpret_cast<uint32_t*>(c.r14 + target::layout::judgment_feedback);
-   const auto& frm = scene_frame(); static thread_local FlatMap<uintptr_t, AutoplayClock> clocks;
-   const bool silent_preview = p.options_preview_silent && p.options_preview_check &&
-                               *static_cast<const uint8_t*>(at(p.options_preview_silent)) != 0 &&
-                               *static_cast<const uint8_t*>(at(p.options_preview_check)) == 0;
-   if (silent_preview) {
-       mask = 0;
-       *reinterpret_cast<uint8_t*>(c.r14 + target::layout::judgment_feedback_active) = 0;
-       return clocks.erase(c.r14), c.rax = 0, (void)(c.ip = blk + test_queue);
-   }
-   if (!frm.active || !mask) return clocks.erase(c.r14), c.rax = mask, (void)(c.ip = blk + test_queue);
-   const unsigned due = clocks[c.r14].advance(mask, frm.serial, frm.elapsed);
-   WHEN(due > 1, *reinterpret_cast<uint8_t*>(c.r14 + target::layout::judgment_feedback_active) = mask != 0);
-   for (unsigned i = 1; i < due;
-        ++i) reinterpret_cast<void(__fastcall*)(uint32_t)>(at(p.autoplay_wail))(uint32_t(c.rbx));
-   c.rax = mask | (due ? 1U << 15 : 0U); c.ip = blk + save_shifted_queue);
+HK(
+    autoplay_feedback, (InlineContext & c), const auto& p = target::get();
+    const auto blk = reinterpret_cast<uintptr_t>(at(p.autoplay_patches[target::autoplay_feedback_index].address));
+    auto& mask = *reinterpret_cast<uint32_t*>(c.r14 + target::layout::judgment_feedback);
+    const auto& frm = scene_frame(); static thread_local FlatMap<uintptr_t, AutoplayClock> clocks;
+    const bool silent_preview = p.options_preview_silent && p.options_preview_check &&
+                                *static_cast<const uint8_t*>(at(p.options_preview_silent)) != 0 &&
+                                *static_cast<const uint8_t*>(at(p.options_preview_check)) == 0;
+    if (silent_preview) {
+        mask = 0;
+        *reinterpret_cast<uint8_t*>(c.r14 + target::layout::judgment_feedback_active) = 0;
+        return clocks.erase(c.r14), c.rax = 0, (void)(c.ip = blk + test_queue);
+    } if (!frm.active || !mask) return clocks.erase(c.r14),
+    c.rax = mask, (void)(c.ip = blk + test_queue);
+    const unsigned due = clocks[c.r14].advance(mask, frm.serial, frm.elapsed);
+    WHEN(due > 1, *reinterpret_cast<uint8_t*>(c.r14 + target::layout::judgment_feedback_active) = mask != 0);
+    for (unsigned i = 1; i < due;
+         ++i) reinterpret_cast<void(__fastcall*)(uint32_t)>(at(p.autoplay_wail))(uint32_t(c.rbx));
+    c.rax = mask | (due ? 1U << 15 : 0U); c.ip = blk + save_shifted_queue);
 } // namespace
 
 FN(
@@ -523,8 +524,7 @@ FN(
     auto scene_patches = timing ? scene_timing_patches() : std::vector<const target::Patch*>{};
     const auto autoplay = detect_autoplay(config.autoplay);
     auto inline_hooks = timing ? scene_inline_hooks(autoplay != AutoplayMode::Off) : std::vector<InlineHook>{};
-    guitar::configure(inline_hooks);
-    guitar::register_extra_hooks(p, scenes, inline_hooks);
+    guitar::configure(inline_hooks); guitar::register_extra_hooks(p, scenes, inline_hooks);
     WHEN(config.guitar_two_player,
          scenes.push_back(bind_hook(p.guitar_song_menu, reinterpret_cast<void*>(guitar::song_menu),
                                     reinterpret_cast<void**>(&guitar::native_menu))));

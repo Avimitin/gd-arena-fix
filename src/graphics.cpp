@@ -186,13 +186,12 @@ FN(IDirect3DSurface9* present_routed_overlay(IDirect3DDevice9Ex* nat, IDirect3DS
        FAILED(nat->GetScissorRect(&sc))) return nullptr;
    DWORD scissor_en = FALSE; nat->GetRenderState(D3DRS_SCISSORTESTENABLE, &scissor_en);
    const bool sw = prev.Get() != bb.Get(); if (sw && FAILED(nat->SetRenderTarget(0, bb.Get()))) return nullptr;
-   WHEN(scissor_en, nat->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE));
-   D3DDEVICE_CREATION_PARAMETERS cp{}; nat->GetCreationParameters(&cp); const OverlayPointer ptr{
+   WHEN(scissor_en, nat->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE)); D3DDEVICE_CREATION_PARAMETERS cp{};
+   nat->GetCreationParameters(&cp); const OverlayPointer ptr{
        cp.hFocusWindow, out, routing::content_rect(w, h, config.width, config.height, stretch), w, h};
    active_overlay_pointer = &ptr; overlay_pass = native_main_chain.Get();
    overlay_chain->Present(nullptr, nullptr, nullptr, nullptr, D3DPRESENT_DONOTWAIT); active_overlay_pointer = nullptr;
-   overlay_pass = nullptr;
-   WHEN(scissor_en, nat->SetRenderState(D3DRS_SCISSORTESTENABLE, scissor_en));
+   overlay_pass = nullptr; WHEN(scissor_en, nat->SetRenderState(D3DRS_SCISSORTESTENABLE, scissor_en));
    WHEN(sw, (nat->SetRenderTarget(0, prev.Get()), nat->SetViewport(&vp), nat->SetScissorRect(&sc))); return bb.Detach())
 FN(
     bool save_surface_bmp(IDirect3DDevice9Ex* owner, IDirect3DSurface9* surf, const wchar_t* path), D3DSURFACE_DESC d{};
@@ -260,14 +259,11 @@ FN(static HRESULT STDMETHODCALLTYPE get_mapped(IDirect3DDevice9Ex* o, T* v),
    WHEN(SUCCEEDED(hr) && v && !internal_call && o == device && canvas_bound,
         Map(*v, logical_width, logical_height, config.width, config.height));
    return hr)
-static HK(
-    set_scissor_rect, (IDirect3DDevice9Ex * o, const RECT* v)->HRESULT,
-    auto orig = orig_vfn<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, const RECT*)>(o, 75);
-    if (!v || internal_call || o != device)
-        return orig(o, v);
-    RECT adj = *v;
-    WHEN(canvas_bound, map_rect(adj, config.width, config.height, logical_width, logical_height));
-    return orig(o, &adj));
+static HK(set_scissor_rect, (IDirect3DDevice9Ex * o, const RECT* v)->HRESULT,
+          auto orig = orig_vfn<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, const RECT*)>(o, 75);
+          if (!v || internal_call || o != device) return orig(o, v); RECT adj = *v;
+          WHEN(canvas_bound, map_rect(adj, config.width, config.height, logical_width, logical_height));
+          return orig(o, &adj));
 static HK(
     clear, (IDirect3DDevice9Ex * o, DWORD cnt, const D3DRECT* rects, DWORD fl, DWORD col, float z, DWORD st)->HRESULT,
     auto orig = orig_vfn<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, DWORD, const D3DRECT*, DWORD, DWORD, float,
@@ -458,11 +454,10 @@ static HK(create_device,
           movie_canvas_slot = game && config.backgrounds.enabled()
                                   ? static_cast<IDirect3DSurface9* const*>(at(target::get().movie_canvas))
                                   : nullptr;
-          const size_t slots[]{14, 18, 16, 132, 37, 43, 47, 48, 75, 76, 83, 94};
-          void* const fns[]{get_chain, get_buffer, reset, reset_ex, set_render_target, clear,
-                            set_mapped<D3DVIEWPORT9, 47, map_viewport>, get_mapped<D3DVIEWPORT9, 48, map_viewport>,
-                            set_scissor_rect, get_mapped<RECT, 76, map_rect>, draw_primitive_up,
-                            set_vertex_shader_constant_f};
+          const size_t slots[]{14, 18, 16, 132, 37, 43, 47, 48, 75, 76, 83, 94}; void* const fns[]{
+              get_chain, get_buffer, reset, reset_ex, set_render_target, clear,
+              set_mapped<D3DVIEWPORT9, 47, map_viewport>, get_mapped<D3DVIEWPORT9, 48, map_viewport>, set_scissor_rect,
+              get_mapped<RECT, 76, map_rect>, draw_primitive_up, set_vertex_shader_constant_f};
           for (size_t i = 0; i < std::size(slots); ++i) hook_method(device, 134, slots[i], fns[i]);
           WHEN(movie_canvas_slot, hook_method(device, 134, 34, reinterpret_cast<void*>(stretch_rect)));
           WHEN(movie_canvas_slot || (game && (config.notes.enabled() || config.shutters.enabled())),

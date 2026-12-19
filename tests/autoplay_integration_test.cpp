@@ -163,12 +163,10 @@ int main() {
         check(image != nullptr, "allocate synthetic game text");
         gd::game = static_cast<HMODULE>(image.get());
         uint8_t preview_silent = 0, preview_check = 0;
-        fixture.options_preview_silent =
-            fixture.preferred_base +
-            (reinterpret_cast<uintptr_t>(&preview_silent) - reinterpret_cast<uintptr_t>(image.get()));
-        fixture.options_preview_check =
-            fixture.preferred_base +
-            (reinterpret_cast<uintptr_t>(&preview_check) - reinterpret_cast<uintptr_t>(image.get()));
+        fixture.options_preview_silent = fixture.preferred_base + (reinterpret_cast<uintptr_t>(&preview_silent) -
+                                                                   reinterpret_cast<uintptr_t>(image.get()));
+        fixture.options_preview_check = fixture.preferred_base + (reinterpret_cast<uintptr_t>(&preview_check) -
+                                                                  reinterpret_cast<uintptr_t>(image.get()));
         for (const auto& patch : profile.autoplay_patches) {
             const auto rva = patch.address - profile.preferred_base;
             check(rva >= text.rva && rva < image_size && patch.before.length == patch.after.length &&

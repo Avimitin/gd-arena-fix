@@ -287,9 +287,9 @@ inline void exercise() {
               "ClaimingSide holds card, suppresses readers, and blocks native slot dispatch");
         check(lc.on_claim_inputs(0x10u, 0u) == -1 && lc.phase == LoginPhase::ClaimingSide,
               "Pink alone without Pick does not claim side");
-        check(lc.on_claim_inputs(0u, 0x10u | 0x20u) == 1 && lc.phase == LoginPhase::Active &&
-                  lc.first_owner == 1 && !lc.p2_active_controls() && !lc.controller_muted(1) &&
-                  !lc.controller_muted(0) && !lc.should_skip_slot(0) && !lc.should_skip_slot(1),
+        check(lc.on_claim_inputs(0u, 0x10u | 0x20u) == 1 && lc.phase == LoginPhase::Active && lc.first_owner == 1 &&
+                  !lc.p2_active_controls() && !lc.controller_muted(1) && !lc.controller_muted(0) &&
+                  !lc.should_skip_slot(0) && !lc.should_skip_slot(1),
               "P2 Pink+Pick claims Right slot 1 and enters concurrent Active phase for both slots");
         std::array<uint8_t, 8> out_uid{};
         int out_kind = 0;
@@ -299,9 +299,8 @@ inline void exercise() {
                   !lc.reader_suppressed_for(0),
               "latched card delivers strictly to claimed slot 1 and immediately arms reader 0 handoff for slot 0");
         auto act = lc.sync_steps(1, 8, 1, 5, nullptr, uid1.data());
-        check(lc.phase == LoginPhase::Active && lc.second_owner() == 0 && lc.reader0_handoff &&
-                  act.started_second && act.wake_slot == 0 && act.enable_reader0 == 1 &&
-                  !lc.controller_muted(0) && !lc.controller_muted(1),
+        check(lc.phase == LoginPhase::Active && lc.second_owner() == 0 && lc.reader0_handoff && act.started_second &&
+                  act.wake_slot == 0 && act.enable_reader0 == 1 && !lc.controller_muted(0) && !lc.controller_muted(1),
               "while P2 is in PIN (step 8), P1 handoff is active concurrently");
         check(!lc.on_second_card_polled(uid1.data()) && lc.reader0_handoff,
               "re-tapping Card #1 while first_owner is in PIN is deduplicated and keeps handoff active");
@@ -323,14 +322,12 @@ inline void exercise() {
               "still-held Start from Title does not misfire on ClaimingSide");
         check(lc2.on_claim_inputs(0u, 0u, false, false) == -1 && lc2.phase == LoginPhase::ClaimingSide,
               "releasing Start clears edge latch");
-        check(lc2.on_claim_inputs(0u, 0u, true, false) == 0 && lc2.phase == LoginPhase::Active &&
-                  lc2.first_owner == 0,
+        check(lc2.on_claim_inputs(0u, 0u, true, false) == 0 && lc2.phase == LoginPhase::Active && lc2.first_owner == 0,
               "fresh P1 Start press claims Left slot 0 and enters Active");
 
         LoginCoordinator lc3;
         lc3.latch_first_card(uid2.data(), 1);
-        check(lc3.on_claim_inputs(0u, 0u, false, true) == 1 && lc3.phase == LoginPhase::Active &&
-                  lc3.first_owner == 1,
+        check(lc3.on_claim_inputs(0u, 0u, false, true) == 1 && lc3.phase == LoginPhase::Active && lc3.first_owner == 1,
               "fresh P2 Start press claims Right slot 1 and enters Active");
 
         LoginCoordinator lc4;
@@ -358,8 +355,8 @@ inline void exercise() {
         check(step_pin_cursor(0, -1, -1) == 0 && step_pin_cursor(0, 1, 0) == 1 && step_pin_cursor(1, 0, 1) == 4 &&
                   step_pin_cursor(11, 1, 1) == 11 && step_pin_cursor(9, 2, 0) == 11,
               "step_pin_cursor clamps cleanly on 3x4 grid");
-        check(step_plan_cursor(0, -1, 4) == 0 && step_plan_cursor(0, 1, 4) == 1 &&
-                  step_plan_cursor(3, 1, 4) == 3 && step_plan_cursor(2, 1, 0) == 0,
+        check(step_plan_cursor(0, -1, 4) == 0 && step_plan_cursor(0, 1, 4) == 1 && step_plan_cursor(3, 1, 4) == 3 &&
+                  step_plan_cursor(2, 1, 0) == 0,
               "step_plan_cursor clamps cleanly to option count");
         check(native_entry_page(3, 10, 0, 0, 0, 0) == 4 && native_entry_page(3, 12, 0, 0, 0, 0) == 5 &&
                   native_entry_page(7, 0, 3, 0, 0, 0) == 6 && native_entry_page(8, 0, 0, 1, 0, 0) == 8,
@@ -369,8 +366,8 @@ inline void exercise() {
               "only an active play plan uses native page zero");
         int rows[6]{};
         constexpr int coin_only[]{5, 0, 0, 0, 0, 6};
-        check(plan_rows(coin_only, 6, rows) == 2 && plan_touch_y(rows[0]) == 315 &&
-                  plan_touch_y(rows[1]) == 1075 && plan_touch_y(-1) == -1 && plan_touch_y(6) == -1,
+        check(plan_rows(coin_only, 6, rows) == 2 && plan_touch_y(rows[0]) == 315 && plan_touch_y(rows[1]) == 1075 &&
+                  plan_touch_y(-1) == -1 && plan_touch_y(6) == -1,
               "native Light and Cancel stay at the first and last touch positions");
         check(should_allow_three_player_session(true, true, true) &&
                   !should_allow_three_player_session(false, true, true) &&
@@ -386,8 +383,7 @@ inline void exercise() {
         constexpr int dup_digits[10]{4, 3, 7, 0, 2, 6, 9, 1, 5, 5};
         constexpr int neg_digits[10]{4, -1, 7, 0, 2, 6, 9, 1, 5, 8};
         constexpr int big_digits[10]{4, 3, 7, 0, 2, 6, 9, 1, 5, 10};
-        check(!pin_button_indices(dup_digits, by_digit) &&
-                  !pin_button_indices(neg_digits, by_digit) &&
+        check(!pin_button_indices(dup_digits, by_digit) && !pin_button_indices(neg_digits, by_digit) &&
                   !pin_button_indices(big_digits, by_digit),
               "pin_button_indices rejects duplicate, negative and >9 digits");
         check(!pin_button_indices(nullptr, by_digit), "pin_button_indices rejects null input");
@@ -444,8 +440,8 @@ inline void exercise() {
         const RECT cell{100, 200, 300, 320};
         const auto sep = compute_diff_cell_rects(cell, false);
         const auto sh = compute_diff_cell_rects(cell, true);
-        check(sep.p1.left == 100 && sep.p2.left == 100 && sh.p1.left == 100 && sh.p2.left == 106 &&
-                  sh.p2.top == 206 && sh.p2.right == 294 && sh.p2.bottom == 314,
+        check(sep.p1.left == 100 && sep.p2.left == 100 && sh.p1.left == 100 && sh.p2.left == 106 && sh.p2.top == 206 &&
+                  sh.p2.right == 294 && sh.p2.bottom == 314,
               "shared difficulty cell insets P2 inside P1");
 
         check(diff_grid_active(9, 3, true) && !diff_grid_active(7, 3, true) && !diff_grid_active(7, 2, true) &&
@@ -476,8 +472,7 @@ inline void exercise() {
               "runtime pan check splits L/R when both GF players are active");
         check(!should_force_dual_audio(true, 1, 3, true, true, true, false),
               "runtime pan check stays mono during Settings preview");
-        check(!should_force_dual_audio(true, 1, 3, true, false, false, false),
-              "solo GF play stays mono");
+        check(!should_force_dual_audio(true, 1, 3, true, false, false, false), "solo GF play stays mono");
         check(!should_force_dual_audio(false, 1, 3, true, true, false, true),
               "disabled guitar_two_player never alters audio pan check");
     }
@@ -706,9 +701,11 @@ static void guitar_two_player_test() {
             auto* p2_plan = p2_pl + target::layout::login::plan;
             *reinterpret_cast<int*>(p2_plan + target::layout::login::plan_step) = 8;
             *reinterpret_cast<int*>(p2_plan + target::layout::login::plan_option_count) = 4;
-            *reinterpret_cast<int*>(p2_plan + target::layout::login::plan_option_ids) = 0;      // Standard (disabled: 0 coin)
-            *reinterpret_cast<int*>(p2_plan + target::layout::login::plan_option_ids + 4) = 5;  // Light (enabled: 1 credit)
-            *reinterpret_cast<int*>(p2_plan + target::layout::login::plan_option_ids + 8) = 6;  // Cancel
+            *reinterpret_cast<int*>(p2_plan + target::layout::login::plan_option_ids) =
+                0; // Standard (disabled: 0 coin)
+            *reinterpret_cast<int*>(p2_plan + target::layout::login::plan_option_ids + 4) =
+                5; // Light (enabled: 1 credit)
+            *reinterpret_cast<int*>(p2_plan + target::layout::login::plan_option_ids + 8) = 6; // Cancel
             *reinterpret_cast<int*>(p2_plan + target::layout::login::plan_coin_light) = 1;
             guitar::entry_ui.reset();
 
@@ -776,8 +773,7 @@ static void guitar_two_player_test() {
         cab[3] = 0xffu;
         gesture_p1 = 1;
         inputs[6] = ~0u;
-        check(poll(guitar::Green) == 2 && inputs[0] == 2 && inputs[3] == 2 && cab[0] == 0 && cab[3] == 0 &&
-                  !gesture_p1,
+        check(poll(guitar::Green) == 2 && inputs[0] == 2 && inputs[3] == 2 && cab[0] == 0 && cab[3] == 0 && !gesture_p1,
               "P2 options mode zeroes P1 cabinet/gesture and mirrors P2 full held/presses to drive options widget");
         check(poll(guitar::Green) == 2 && inputs[0] == 2 && inputs[3] == 0,
               "held P2 button keeps full held bit in P1 slot without repeating edge press");
@@ -865,14 +861,11 @@ static void guitar_two_player_test() {
     guitar_test::hw_poll_kind[0] = 2;
     guitar_test::hw_poll_uid[0] = p1_card;
     check(read_card(0, uid, kind) == 1 && uid == std::array<uint8_t, 8>{} &&
-              guitar::login.phase == guitar::LoginPhase::ClaimingSide &&
-              guitar::login.first_uid == p1_card,
+              guitar::login.phase == guitar::LoginPhase::ClaimingSide && guitar::login.first_uid == p1_card,
           "Card #1 is latched without releasing slot 0 until P1/P2 chooses side");
-    check(tick_slot(0, 0, 0) && tick_slot(1, 0, 0),
-          "both login slots pause during ClaimingSide");
-    check(guitar::login.on_claim_inputs(0x10u | 0x20u, 0u) == 0 &&
-              guitar::login.phase == guitar::LoginPhase::Active && guitar::login.first_owner == 0 &&
-              !guitar::p2_controls(),
+    check(tick_slot(0, 0, 0) && tick_slot(1, 0, 0), "both login slots pause during ClaimingSide");
+    check(guitar::login.on_claim_inputs(0x10u | 0x20u, 0u) == 0 && guitar::login.phase == guitar::LoginPhase::Active &&
+              guitar::login.first_owner == 0 && !guitar::p2_controls(),
           "P1 Pink+Pick claims slot 0 (Left) and enters Active");
     check(read_card(1, uid, kind) == 1 && read_card(0, uid, kind) == 0 && uid == p1_card && kind == 2 &&
               guitar::login.reader0_handoff && !guitar::login.need_arm_handoff &&
@@ -882,8 +875,8 @@ static void guitar_two_player_test() {
     guitar_test::hw_poll_res[0] = 1;
     slot_state(0) = 5;
     std::memcpy(slot_uid(0), p1_card.data(), 8);
-    check(!tick_slot(0, 8, 0) && !tick_slot(1, 8, 0) &&
-              guitar::login.phase == guitar::LoginPhase::Active && guitar::login.reader0_handoff,
+    check(!tick_slot(0, 8, 0) && !tick_slot(1, 8, 0) && guitar::login.phase == guitar::LoginPhase::Active &&
+              guitar::login.reader0_handoff,
           "both slots run concurrently while P1 is in PIN and P2 handoff stays active");
     guitar_test::hw_poll_res[0] = 0;
     guitar_test::hw_poll_kind[0] = 2;
@@ -911,9 +904,9 @@ static void guitar_two_player_test() {
               guitar_test::reader_ctrls.back() == std::pair<unsigned, uint8_t>{0u, uint8_t(0)} &&
               guitar_test::toasts.empty(),
           "distinct P2 UID on shared reader 0 is accepted while P1 is in PIN and ends handoff");
-    check(!tick(8, 8) && guitar::login.phase == guitar::LoginPhase::Active &&
-              !tick(15, 8) && guitar::login.phase == guitar::LoginPhase::Active &&
-              !tick(15, 15) && guitar::login.phase == guitar::LoginPhase::Done,
+    check(!tick(8, 8) && guitar::login.phase == guitar::LoginPhase::Active && !tick(15, 8) &&
+              guitar::login.phase == guitar::LoginPhase::Active && !tick(15, 15) &&
+              guitar::login.phase == guitar::LoginPhase::Done,
           "both players progress concurrently and finish into Done");
     // 1b. Card-first: P2 claims Right (slot 1) first -> Card #2 logs directly into P1 (slot 0) concurrently!
     clear_login();
@@ -924,8 +917,8 @@ static void guitar_two_player_test() {
     guitar_test::hw_poll_uid[0] = p2_card;
     check(read_card(0, uid, kind) == 1 && guitar::login.phase == guitar::LoginPhase::ClaimingSide,
           "Card #1 latched before P2 side claim");
-    check(guitar::login.on_claim_inputs(0u, 0x10u | 0x40u) == 1 &&
-              guitar::login.phase == guitar::LoginPhase::Active && guitar::login.first_owner == 1,
+    check(guitar::login.on_claim_inputs(0u, 0x10u | 0x40u) == 1 && guitar::login.phase == guitar::LoginPhase::Active &&
+              guitar::login.first_owner == 1,
           "P2 Pink+Pick claims slot 1 (Right)");
     guitar_test::hw_poll_res[0] = 1;
     slot_state(0) = 1;
@@ -943,15 +936,13 @@ static void guitar_two_player_test() {
     guitar_test::hw_poll_uid[0] = p1_card;
     check(read_card(0, uid, kind) == 0 && uid == p1_card && !guitar::login.reader0_handoff,
           "distinct Card #2 goes straight into slot 0 without Pink+Pick");
-    check(!tick_slot(0, 15, 15) && guitar::login.phase == guitar::LoginPhase::Done,
-          "both slots complete concurrently");
+    check(!tick_slot(0, 15, 15) && guitar::login.phase == guitar::LoginPhase::Done, "both slots complete concurrently");
     // 2. Concurrent P1 Guest -> P2 Card on reader 0 (slot 0 must not steal P2's card).
     clear_login();
     slot_state(0) = 1;
     slot_state(1) = 1;
-    check(!tick_slot(0, 2, 0) && guitar::login.phase == guitar::LoginPhase::Active &&
-              guitar::login.reader0_handoff && !guitar::login.first_had_card &&
-              guitar_test::started_reads == std::vector<int>{1} &&
+    check(!tick_slot(0, 2, 0) && guitar::login.phase == guitar::LoginPhase::Active && guitar::login.reader0_handoff &&
+              !guitar::login.first_had_card && guitar_test::started_reads == std::vector<int>{1} &&
               guitar_test::reader_ctrls == std::vector<std::pair<unsigned, uint8_t>>{{0u, uint8_t(1)}},
           "P1 guest entry immediately arms handoff for P2");
     guitar_test::hw_poll_res[0] = 0;
@@ -973,15 +964,14 @@ static void guitar_two_player_test() {
     check(!tick(15, 2) && !guitar::login.reader0_handoff &&
               guitar_test::reader_ctrls.back() == std::pair<unsigned, uint8_t>{0, 0},
           "P2 guest start ends reader handoff and disables reader 0");
-    check(!tick(15, 14) && guitar::login.phase == guitar::LoginPhase::Active,
-          "Active remains while P2 is in plan");
+    check(!tick(15, 14) && guitar::login.phase == guitar::LoginPhase::Active, "Active remains while P2 is in plan");
     check(!tick(15, 15) && guitar::login.phase == guitar::LoginPhase::Done, "P2 guest finishes login");
     // 4. Dual-reader compatibility.
     clear_login();
     slot_state(0) = 5;
     slot_state(1) = 5;
-    check(!tick_slot(0, 15, 0) && !tick(15, 0) && !guitar::login.reader0_handoff &&
-              guitar_test::reader_ctrls.empty() && guitar_test::started_reads.empty(),
+    check(!tick_slot(0, 15, 0) && !tick(15, 0) && !guitar::login.reader0_handoff && guitar_test::reader_ctrls.empty() &&
+              guitar_test::started_reads.empty(),
           "already-present slot 1 card skips shared reader handoff");
     clear_login();
     slot_state(0) = 5;
@@ -1040,8 +1030,7 @@ static void guitar_two_player_test() {
         guitar_test::hw_poll_res[0] = 0;
         guitar_test::hw_poll_uid[0] = p2_card;
         guitar_test::hw_poll_kind[0] = 1;
-        check(read_card(0, uid, kind) == 0 && uid == p2_card &&
-                  guitar::login.phase == guitar::LoginPhase::ClaimingSide,
+        check(read_card(0, uid, kind) == 0 && uid == p2_card && guitar::login.phase == guitar::LoginPhase::ClaimingSide,
               "card_read passes through natively during attract_state != 0");
         fixture.attract_state = 0;
     }
@@ -1071,8 +1060,7 @@ static void guitar_two_player_test() {
               "entry_plan_commit_hook commits pending cursor and forces EDI=1");
         pc.rdi = 0;
         guitar::entry_plan_commit_hook(pc);
-        check(pc.ip == fixture.entry_plan_skip,
-              "entry_plan_commit_hook jumps to entry_plan_skip when EDI==0");
+        check(pc.ip == fixture.entry_plan_skip, "entry_plan_commit_hook jumps to entry_plan_skip when EDI==0");
 
         std::vector<uint8_t> entry_sess(target::layout::entry_fixture_size, 0);
         entry_sess[target::layout::entry_instrument] = 1;
@@ -1091,7 +1079,8 @@ static void guitar_two_player_test() {
         // entry_abort_check prevents empty-entry abort during ClaimingSide and claim_grace_frames.
         {
             clear_login();
-            const uintptr_t fallthrough = fixture.entry_abort_check.address + fixture.entry_abort_check.signature.length;
+            const uintptr_t fallthrough =
+                fixture.entry_abort_check.address + fixture.entry_abort_check.signature.length;
             auto& abort_flag = *reinterpret_cast<int*>(entry_sess.data() + target::layout::login::abort_flag);
             auto run_abort_check = [&]() {
                 InlineContext ac{};
@@ -1160,7 +1149,8 @@ static void guitar_two_player_test() {
         guitar::login.phase = guitar::LoginPhase::Active;
         check(guitar::entry_touch_hit_detour(0, 8, 1) == 0 && guitar::entry_touch_hit_detour(0, 6, 1) == 0 &&
                   guitar::entry_touch_hit_detour(0, 5, 1) == 1 && guitar::entry_touch_hit_detour(2, 5, 1) == 0,
-              "entry_touch_hit_detour suppresses PIN pages 6/8 and out-of-bounds buttons while allowing valid non-PIN hits");
+              "entry_touch_hit_detour suppresses PIN pages 6/8 and out-of-bounds buttons while allowing valid non-PIN "
+              "hits");
 
         mock_panel = 4;
         check(guitar::entry_touch_hold_detour(12) == 0 && touch_hold_calls == 0,
@@ -1206,11 +1196,10 @@ static void guitar_two_player_test() {
             g_skills[0] = 5432; // Simulate native bug overwriting slot-0 buffer
             return 1;
         };
-        check(guitar::entry_board_info_hook(1, &mock_info) == 1 &&
-                  std::strcmp(names, "P1NAME") == 0 && std::strcmp(names + 64, "P2NAME") == 0 &&
-                  std::strcmp(titles, "P1TITLE") == 0 && std::strcmp(titles + 64, "P2TITLE") == 0 &&
-                  skills[0] == 5432 && skills[1] == 8765 && guitar::entry_ui.player_info[1].valid &&
-                  guitar::entry_ui.player_info[1].skill == 8765,
+        check(guitar::entry_board_info_hook(1, &mock_info) == 1 && std::strcmp(names, "P1NAME") == 0 &&
+                  std::strcmp(names + 64, "P2NAME") == 0 && std::strcmp(titles, "P1TITLE") == 0 &&
+                  std::strcmp(titles + 64, "P2TITLE") == 0 && skills[0] == 5432 && skills[1] == 8765 &&
+                  guitar::entry_ui.player_info[1].valid && guitar::entry_ui.player_info[1].skill == 8765,
               "entry_board_info_hook isolates slot-1 board info without clobbering slot-0");
         fixture.entry_board_names = 0;
         fixture.entry_board_titles = 0;
@@ -1308,14 +1297,12 @@ static void guitar_two_player_test() {
             diff_spy.seen_gtr2 = *diff_spy.pg2;
             return 1;
         };
-        check(guitar::guitar_diff_input_hook(0) == 1 && diff_spy.calls == 1 &&
-                  diff_spy.seen_cab1 == 0u && diff_spy.seen_cab2 == 0u &&
-                  diff_spy.seen_gtr1 == 0x04u && diff_spy.seen_gtr2 == 0u &&
+        check(guitar::guitar_diff_input_hook(0) == 1 && diff_spy.calls == 1 && diff_spy.seen_cab1 == 0u &&
+                  diff_spy.seen_cab2 == 0u && diff_spy.seen_gtr1 == 0x04u && diff_spy.seen_gtr2 == 0u &&
                   cab1 == 0x1E0u && cab2 == 0x20u && gtr1 == 0x67u && gtr2 == 0x62u,
               "guitar_diff_input_hook isolates P1, strips 0x63/0x1E0 on Pink hold, and restores globals");
-        check(guitar::guitar_diff_input_hook(1) == 1 && diff_spy.calls == 2 &&
-                  diff_spy.seen_cab1 == 0u && diff_spy.seen_cab2 == 0x20u &&
-                  diff_spy.seen_gtr1 == 0u && diff_spy.seen_gtr2 == 0x62u &&
+        check(guitar::guitar_diff_input_hook(1) == 1 && diff_spy.calls == 2 && diff_spy.seen_cab1 == 0u &&
+                  diff_spy.seen_cab2 == 0x20u && diff_spy.seen_gtr1 == 0u && diff_spy.seen_gtr2 == 0x62u &&
                   cab1 == 0x1E0u && gtr1 == 0x67u,
               "guitar_diff_input_hook isolates P2 and restores globals");
 

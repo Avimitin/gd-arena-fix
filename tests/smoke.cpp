@@ -28,7 +28,8 @@ static void guitar_dependency_test() {
             for (int i = 0; i < 2; ++i) {
                 required[i] = GetEnvironmentVariableW(names[i], nullptr, 0);
                 previous[i].resize(required[i]);
-                if (required[i]) GetEnvironmentVariableW(names[i], previous[i].data(), required[i]);
+                if (required[i])
+                    GetEnvironmentVariableW(names[i], previous[i].data(), required[i]);
             }
         }
         ~EnvGuard() {
@@ -39,7 +40,12 @@ static void guitar_dependency_test() {
     wchar_t directory[MAX_PATH]{}, path[MAX_PATH]{};
     check(GetTempPathW(MAX_PATH, directory) > 0, "temporary directory for guitar dependency test");
     check(GetTempFileNameW(directory, L"gdn", 0, path) != 0, "temporary INI for guitar dependency test");
-    struct FileGuard { const wchar_t* path; ~FileGuard() { DeleteFileW(path); } } file{path};
+    struct FileGuard {
+        const wchar_t* path;
+        ~FileGuard() {
+            DeleteFileW(path);
+        }
+    } file{path};
     for (int keyboard = 0; keyboard <= 1; ++keyboard)
         for (int guitar = 0; guitar <= 1; ++guitar) {
             SetEnvironmentVariableW(L"GDMOD_ExperimentalGuitar2P", guitar ? L"1" : L"0");
