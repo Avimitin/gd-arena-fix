@@ -2,36 +2,41 @@
 
 [简体中文](README.zh-CN.md)
 
-Run **GuitarFreaks** or **DrumMania** on one monitor or route the cabinet screens to separate displays. Arena Fix adds smoother note movement and corrects animation speed above 60 Hz.
+A Windows launcher and plugin for playing **GITADORA Delta** with spice2x. Configure and launch **GuitarFreaks** or **DrumMania** from one app.
 
-Tested on GITADORA Delta `M32-007-2025122301` with spice2x on Windows x64.
+## Features
 
-The [Patches tab](docs/config-gui.md#patches) includes experimental [local two-player GuitarFreaks](docs/guitar-two-player.md), autoplay for offline testing and an option to keep Live2D on results with the left screen off. All three default to off.
+- Play solo without a touchscreen using [keyboard and numpad controls](docs/keyboard-navigation.md). Mix and match the four cabinet screens across your monitors.
+- Unlock frame rates above 60 FPS, including 360 FPS on supported hardware.
+- Choose a render resolution from 720p to 4K independently of your display. Lower resolutions reduce GPU load.
+- Customize Live2D characters, background videos and note skins.
+- Bring back [two-guitar sessions](docs/guitar-two-player.md) in Delta with local split-screen play (experimental).
 
-## Download
+## Launcher
 
-| Version | Features |
-| --- | --- |
-| [Experimental · v0.1.25-beta.1](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.25-beta.1) | [Download the Windows x64 beta](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.25-beta.1/gd-arena-fix-0.1.25-beta.1-binary.zip) for updated [two-player GuitarFreaks](docs/guitar-two-player.md), [custom hit effects](docs/config-gui.md#note-skins-and-hit-effects) and changes to Fast startup. |
-| [Stable · v0.1.24](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.24) | GuitarFreaks and DrumMania launcher, auto-start, drum controls, smoother notes, hardware video decoding, Appearance tab with live preview, static Live2D images, custom animated notes, image/video shutters and frame profiling. |
-| [Previous · v0.1.20](https://github.com/Avimitin/gd-arena-fix/releases/tag/v0.1.20) | Uses `gd-arena-config.exe` and your existing launch script. Follow the [v0.1.20 setup guide](https://github.com/Avimitin/gd-arena-fix/blob/v0.1.20/README.md#download-and-install). |
+### GuitarFreaks
 
-## Download and install
+![GuitarFreaks with the touchscreen disabled](docs/images/guitarfreaks.png)
 
-1. Download [the stable Windows x64 ZIP](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.24/gd-arena-fix-0.1.24-binary.zip) or the beta above. Extract it beside `spice64.exe` (usually in `contents`). Merge the `modules` folder. **Keep your existing `modules/gd-arena-fix.ini` when upgrading.**
-2. Open **`gd-arena.exe`** and choose your game. For a single display, leave only **Center monitor** enabled.
-3. Click **Center monitor** and match **Game refresh rate** to your display. The default is **4K at 120 Hz**. Try 1080p if the frame rate drops.
-4. For single-monitor login and PIN entry, turn on **Enable keyboard navigation** under **Patches**. Click **Start Game** or **Save & Start**.
+### DrumMania
 
-Settings save automatically and take effect on the next launch. If your batch file uses extra flags, add them under [Launch Options](docs/config-gui.md#start-game). Keep passwords in SpiceCfg.
+![DrumMania with all four screens enabled](docs/images/drummania.png)
 
-| GuitarFreaks | DrumMania |
-| --- | --- |
-| ![GuitarFreaks with the touch screen disabled](docs/images/guitarfreaks.png) | ![DrumMania with all four screens enabled](docs/images/drummania.png) |
+### Live2D
 
-## Help
+![Live2D character settings and result preview](docs/images/live2d.png)
 
-- **Launch problems?** Save a copy of `modules/gd-arena-fix.log` before restarting. Each launch starts a fresh log. The launcher requires [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
-- **Low FPS?** Play a song, then open [Settings → Display Diagnostics](docs/config-gui.md#display-diagnostics).
+## Install
 
-[Controls](docs/keyboard-navigation.md) · [Displays](docs/output-routing.md) · [Backgrounds](docs/config-gui.md#backgrounds) · [Characters](docs/config-gui.md#characters-experimental) · [INI settings](gd-arena-fix.ini) · [Build and test](docs/development.md#build)
+Tested on Windows x64 with spice2x and GITADORA Delta `M32-007-2025122301`. The launcher requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+1. Download the [stable ZIP](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.24/gd-arena-fix-0.1.24-binary.zip) or [beta ZIP](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.25-beta.1/gd-arena-fix-0.1.25-beta.1-binary.zip).
+2. Extract the archive into the folder containing `spice64.exe` (usually `contents`). Merge the `modules` folders. **When upgrading, keep your existing `modules/gd-arena-fix.ini`.**
+
+## Launch
+
+1. Open `gd-arena.exe` and select **GuitarFreaks** or **DrumMania**.
+2. Enable the screens you use. For a single monitor, enable only **Center monitor**.
+3. Select **Center monitor** and set **Game refresh rate** to match your display.
+4. For login without a touchscreen, turn on **Patches → Enable keyboard navigation**.
+5. Click **Start Game** or **Save & Start**.
