@@ -499,15 +499,8 @@ inline constexpr bool should_force_dual_audio(bool two_player, uint32_t cab_inst
            (is_init_site || (admitted_2p && both_active && !in_preview));
 }
 
-inline bool safe_scissor_node(const uint8_t* node) noexcept {
-    if (!node)
-        return false;
-    return *reinterpret_cast<const void* const*>(node + target::layout::asset) != nullptr;
-}
-
 inline bool hud_ready = false, admitted = false, second_options = false, options_open = false;
 inline int settings_owner = -1;
-inline thread_local bool in_sprite_scissor_set = false, want_scissor_test = false;
 
 inline void set_reader_ctrl(unsigned unit, bool enable) {
     const auto& p = target::get();
@@ -799,22 +792,78 @@ inline constexpr auto input_tail = +[](InlineContext& c) {
 };
 struct OptionEditor {
     using Block = std::array<uint8_t, target::layout::guitar_option_bytes>;
-    Block original{};
-    bool editing = false;
-    void begin(Block& one, const Block& two) {
-        (void)(!editing && (original = one, one = two, editing = true));
+    Block original{}, before{}, saved{}, original_profile{};
+    // Native option slots are 32-bit values. Keep only edits made through the
+    // P2 widget so later chart, part and other game-owned changes survive.
+    std::array<bool, sizeof(Block) / sizeof(int32_t)> changed{};
+    bool editing = false, next_stage = false, preview_pending = false;
+
+    void begin(Block& one, const Block& two, const Block* profile = nullptr) {
+        if (editing)
+            return;
+        if (profile)
+            original_profile = *profile;
+        original = one;
+        before = one = two;
+        editing = preview_pending = true;
     }
-    void finish(Block& one, Block& two, bool commit) {
-        (void)(editing && (two = commit ? one : two, one = original, !(editing = false)));
+    void finish(Block& one, Block& two, bool commit, Block* profile1 = nullptr, Block* profile2 = nullptr) {
+        if (!editing)
+            return;
+        if (commit) {
+            for (size_t i = 0; i < changed.size(); ++i) {
+                const auto off = i * sizeof(int32_t);
+                if (std::memcmp(before.data() + off, one.data() + off, sizeof(int32_t)) != 0) {
+                    changed[i] = true;
+                    std::memcpy(saved.data() + off, one.data() + off, sizeof(int32_t));
+                    std::memcpy(two.data() + off, one.data() + off, sizeof(int32_t));
+                }
+            }
+        }
+        // The native editor writes a second, persistent playstyle block in
+        // the first profile. Restore it even on cancel. Mirror the same
+        // 64 option words as the game's commit, leaving account data alone.
+        if (profile1)
+            *profile1 = original_profile;
+        if (commit && profile2)
+            *profile2 = two;
+        one = original;
+        editing = preview_pending = false;
+    }
+    void resume(Block& two) {
+        if (!next_stage || editing)
+            return;
+        next_stage = false;
+        apply(two);
+    }
+    void apply(Block& two) const {
+        for (size_t i = 0; i < changed.size(); ++i)
+            if (changed[i])
+                std::memcpy(two.data() + i * sizeof(int32_t), saved.data() + i * sizeof(int32_t), sizeof(int32_t));
     }
 };
 inline OptionEditor editor;
+// The ARENA preview overwrites the options record on every tick. Apply the
+// saved edits on its first update only. Subsequent changes belong to the user.
+inline void editor_init(InlineContext& c) {
+    *reinterpret_cast<uint64_t*>(c.native_rsp() + 0x18) = c.rsi;
+    if (!admitted || !second_options || !editor.preview_pending)
+        return;
+    auto& staged = memory<OptionEditor::Block>(target::get().guitar_editor_input);
+    staged = editor.before;
+    editor.apply(staged);
+    editor.preview_pending = false;
+}
 inline constexpr auto end_options = [](bool commit) {
     const auto& p = target::get();
     const auto a = p.guitar_options;
-    if (a)
+    if (a && editor.editing) {
+        const auto profile = p.guitar_profile_playstyle;
         editor.finish(memory<OptionEditor::Block>(a),
-                      memory<OptionEditor::Block>(a + target::layout::guitar_options_stride), commit);
+                      memory<OptionEditor::Block>(a + target::layout::guitar_options_stride), commit,
+                      &memory<OptionEditor::Block>(profile),
+                      &memory<OptionEditor::Block>(profile + target::layout::guitar_options_stride));
+    }
     if (options_open && p.guitar_gesture_p2)
         memory<uint8_t>(p.guitar_gesture_p2) = 0;
     options_open = second_options = false;
@@ -828,7 +877,8 @@ inline constexpr auto open_options = +[](InlineContext& c) {
         second_options = true;
         settings_owner = 1;
         editor.begin(memory<OptionEditor::Block>(p.guitar_options),
-                     memory<OptionEditor::Block>(p.guitar_options + target::layout::guitar_options_stride));
+                     memory<OptionEditor::Block>(p.guitar_options + target::layout::guitar_options_stride),
+                     &memory<OptionEditor::Block>(p.guitar_profile_playstyle));
     }
 };
 inline int (*native_menu)();
@@ -846,6 +896,8 @@ inline int song_menu() {
     };
     reset_login_state(false);
     const int bef = admitted && owner && *reinterpret_cast<unsigned*>(owner + selection::p2_active) ? st() : 0;
+    if (bef >= 1 && bef <= 10 && editor.next_stage)
+        editor.resume(memory<OptionEditor::Block>(p.guitar_options + guitar_options_stride));
     if (bef < 1 || bef > 10)
         return end_options(true), native_menu();
     (void)(bef != 10 && (end_options(true), 1));
@@ -948,6 +1000,7 @@ inline constexpr auto card_readers = +[](InlineContext& c) {
 };
 inline constexpr auto entry_store = +[](InlineContext& c) {
     end_options(false);
+    editor = {};
     diff_state.reset();
     const auto& p = target::get();
     auto& sng = memory<uint8_t>(p.entry_single_flag);
@@ -984,17 +1037,12 @@ inline constexpr auto layout_init = +[](InlineContext& c) {
     st[target::layout::play_reset] = 0;
     auto* lay = st + target::layout::play_layout;
     const auto& p = target::get();
+    if (lay == at(p.guitar_layout) && admitted && lay[target::layout::guitar_p2_from_layout])
+        editor.next_stage = true;
     (void)(lay == at(p.guitar_layout) && *lay == 1 && lay[target::layout::guitar_p2_from_layout] &&
            memory<uint32_t>(p.entry_machine) == 3 && memory<uint32_t>(p.cabinet_instrument) == 1 &&
-           (*lay = 0, log("Experimental Guitar 2P: P2 active, selecting native split gameplay layout"), 1));
+           (*lay = 0, log("Experimental Guitar 2P: P2 active, selecting dual ARENA lanes"), 1));
 };
-template <bool front> inline void lane_pass(InlineContext& c) {
-    const auto& p = target::get();
-    const auto mch = *reinterpret_cast<const uint32_t*>(reinterpret_cast<const uint8_t*>(front ? c.rdx : c.rcx) + 0x10);
-    const bool sp = mch == 0x4000 && memory<uint32_t>(p.cabinet_instrument) == 1 && !memory<uint8_t>(p.guitar_layout) &&
-                    memory<uint8_t>(p.guitar_layout + target::layout::guitar_p2_from_layout);
-    c.cmp32(sp ? 0 : mch, 0x4000);
-}
 inline constexpr auto common_load = +[](InlineContext& c) {
     const auto& p = target::get();
     auto ld = reinterpret_cast<int (*)(int, const char*)>(at(p.guitar_register));
@@ -1005,22 +1053,20 @@ inline constexpr auto common_load = +[](InlineContext& c) {
         log("Guitar P2 HUD slot %d (live %u), ready %u", sl, unsigned(c.rax), unsigned(hud_ready));
     }
 };
-inline constexpr auto hud_init = +[](InlineContext& c) {
-    const auto& p = target::get();
-    *reinterpret_cast<uint64_t*>(c.native_rsp() + 0x50) = c.rdi;
-    (void)(memory<uint32_t>(p.entry_machine) == 3 && memory<uint32_t>(p.cabinet_instrument) == 1 &&
-           !memory<uint8_t>(p.guitar_layout) &&
-           memory<uint8_t>(p.guitar_layout + target::layout::guitar_p2_from_layout) && (c.cmp32(0, 3), 1));
-};
 inline constexpr auto skin_init = +[](InlineContext& c) {
     using namespace target::layout;
     auto* st = reinterpret_cast<uint8_t*>(c.rax);
     st[guitar_skin] = 0;
-    (void)(st[play_layout + guitar_p2_from_layout] && !st[play_layout] &&
-           memory<unsigned>(target::get().cabinet_instrument) == 1 &&
-           (log("Guitar P2 skin %u, using ARENA default", unsigned(st[guitar_skin + guitar_skin_stride])),
-            st[guitar_skin + guitar_skin_stride] = 0, st[guitar_shutter_skin] = 98,
-            st[guitar_shutter_skin + guitar_skin_stride] = 98, 1));
+    if (!st[play_layout] && st[play_layout + guitar_p2_from_layout] &&
+        memory<unsigned>(target::get().cabinet_instrument) == 1) {
+        st[guitar_skin + guitar_skin_stride] = 0;
+        // ARENA loads both 000/001 once. 98 bypasses loading altogether.
+        for (size_t side : {size_t(0), size_t(guitar_skin_stride)}) {
+            auto& shutter = st[guitar_shutter_skin + side];
+            if (shutter > 1)
+                shutter = 0;
+        }
+    }
 };
 inline constexpr auto split_result = [] {
     const auto& p = target::get();
@@ -1034,6 +1080,26 @@ inline constexpr auto result_asset = +[](InlineContext& c) {
 };
 inline constexpr auto result_version =
     +[](InlineContext& c) { c.cmp32(split_result() ? 0 : *reinterpret_cast<const uint32_t*>(c.rcx + 0x10), 0x4000); };
+// game_common_10 also contains the in-song skill graph. It is a sibling
+// of the results, and Delta never dismisses it when loading this asset.
+inline void result_root(InlineContext& c) {
+    const auto& p = target::get();
+    const auto find = reinterpret_cast<void* (*)(void*, const char*)>(at(p.result_find_child));
+    auto* root = reinterpret_cast<void*>(c.rcx);
+    c.rax = reinterpret_cast<uintptr_t>(find(root, reinterpret_cast<const char*>(c.rdx)));
+    if (c.rax && split_result()) {
+        auto* graph = find(root, "gdg_skill_position");
+        if (!graph)
+            graph = find(root, "gdg_skill_all");
+        for (const char* name : {"00-gdg_nr_p2_play", "01-gdg_nr_p2_play"}) {
+            auto* panel = find(reinterpret_cast<void*>(c.rax), name);
+            if (auto* record = panel ? find(panel, "gdg_result_new00") : nullptr)
+                reinterpret_cast<void (*)(void*, float, float, float)>(at(p.result_set_offset))(record, 0, 65, 0);
+        }
+        if (graph)
+            reinterpret_cast<void (*)(void*, bool)>(at(p.result_set_visible))(graph, false);
+    }
+}
 inline constexpr auto result_skill_color = +[](void* parent, const char* name) -> void* {
     const auto& p = target::get();
     auto* node = reinterpret_cast<void* (*)(void*, const char*)>(at(p.result_find_child))(parent, name);
@@ -1198,108 +1264,6 @@ inline DiffGridSnapshot query_diff_grid() {
     }
     snap.visible = true;
     return snap;
-}
-
-inline thread_local void* gauge_clips[2][2]{};
-
-inline void separate_split_combos(const target::Profile& p) {
-    if (!p.guitar_combo_players || !p.result_set_offset)
-        return;
-    auto* first = memory<uint8_t*>(p.guitar_combo_players + 8);
-    auto* second = memory<uint8_t*>(p.guitar_combo_players + 144 + 8);
-    if (!safe_scissor_node(first) || !safe_scissor_node(second) || first == second)
-        return;
-    // Delta gives both split combo tracks the same right-side anchor.
-    // Move only the duplicate P1 anchor and preserve native digit animation.
-    if (*reinterpret_cast<const float*>(first) == 1696.5f && *reinterpret_cast<const float*>(second) == 1696.5f)
-        reinterpret_cast<void (*)(void*, float, float, float)>(at(p.result_set_offset))(first, -1560.f, 0.f, 0.f);
-}
-
-inline void hud_clip_fix(bool playing = true) {
-    for (size_t i = 0; i < 2; ++i)
-        for (size_t j = 0; j < 2; ++j)
-            gauge_clips[i][j] = nullptr;
-    if (!playing || !config.guitar_two_player || !admitted)
-        return;
-    const auto& p = target::get();
-    if (!p.hud_root || !p.hud_gauge_state || !p.cabinet_instrument || !p.result_find_child ||
-        memory<uintptr_t>(p.hud_root) == 0 || memory<uint32_t>(p.cabinet_instrument) != 1 ||
-        memory<uint8_t>(p.guitar_layout) != 0 ||
-        memory<uint8_t>(p.guitar_layout + target::layout::guitar_p2_from_layout) == 0)
-        return;
-    separate_split_combos(p);
-    // Guitar stores the gauge parent at +0xD0. Its fill and sparks are siblings.
-    auto find = reinterpret_cast<uint8_t* (*)(uint8_t*, const char*)>(at(p.result_find_child));
-    static constexpr const char* names[]{"gdg_gauge_gfm_label", "gdg_gauge_effgf01"};
-    for (size_t i = 0; i < 2; ++i) {
-        const auto base = p.hud_gauge_state + i * 0x1B0u;
-        auto* gauge = memory<uint8_t*>(base + 0xD0u);
-        if (!safe_scissor_node(gauge))
-            continue;
-        for (size_t j = 0; j < 2; ++j) {
-            auto* node = find(gauge, names[j]);
-            if (!safe_scissor_node(node))
-                continue;
-            if (j == 0 && !memory<uint8_t*>(base + 224) && !memory<uint8_t*>(base + 240) &&
-                p.animation_label_lookup) {
-                // Native HUD init searches drums, leaving split GF label slots empty.
-                const auto lookup =
-                    reinterpret_cast<int (*)(void*, const char*)>(at(p.animation_label_lookup));
-                auto* gfm = find(node, "gdg_gauge_gfm");
-                auto* eff = find(node, "gdg_gauge_effgf00");
-                if (safe_scissor_node(gfm) && safe_scissor_node(eff)) {
-                    const int lo = lookup(gfm, "min");
-                    const int hi = lookup(gfm, "max");
-                    if (lo >= 0 && lo < hi && lookup(eff, "min") == lo && lookup(eff, "max") == hi) {
-                        memory<int32_t>(base + 232) = lo;
-                        memory<int32_t>(base + 236) = hi;
-                        memory<uint8_t*>(base + 224) = gfm;
-                        memory<uint8_t*>(base + 240) = eff;
-                        auto* gfm_tint = find(gfm, "gdg_sgau_gau00.png");
-                        auto* eff_tint = find(eff, "gdg_sgau_gau00.png");
-                        if (safe_scissor_node(gfm_tint) && safe_scissor_node(eff_tint) &&
-                            !memory<uint8_t*>(base + 248) && !memory<uint8_t*>(base + 256)) {
-                            memory<uint8_t*>(base + 248) = gfm_tint;
-                            memory<uint8_t*>(base + 256) = eff_tint;
-                            // Invalidate the last tint index once so the native update colors both new targets.
-                            memory<uint8_t>(p.hud_gauge_state + 2975 + i) = 0xFF;
-                        }
-                    }
-                }
-            }
-            node[target::layout::playback_flags] |= 0x80u;
-            gauge_clips[i][j] = node;
-        }
-    }
-}
-
-inline intptr_t(__fastcall* native_sprite_scissor_clip)(void*);
-inline intptr_t __fastcall sprite_scissor_set_hook(int x, int y, int w, int h);
-inline intptr_t __fastcall sprite_scissor_clip_hook(void* node) {
-    if (!safe_scissor_node(static_cast<const uint8_t*>(node)))
-        return 0;
-    if (admitted && config.guitar_two_player) {
-        for (size_t i = 0; i < 2; ++i) {
-            for (size_t j = 0; j < 2; ++j) {
-                if (node == gauge_clips[i][j]) {
-                    // Native layout centers the 300x28 masks at (330,44) and (952,44). Scissor Y is bottom-up.
-                    const int center_x = i == 0 ? 330 : 952;
-                    return sprite_scissor_set_hook(center_x - 150, 662, 300, 28);
-                }
-            }
-        }
-    }
-    return native_sprite_scissor_clip(node);
-}
-
-inline intptr_t(__fastcall* native_sprite_scissor_set)(int, int, int, int);
-inline intptr_t __fastcall sprite_scissor_set_hook(int x, int y, int w, int h) {
-    const bool full_reset = (x == 0 && y == 0 && w >= 1280 && h >= 720);
-    in_sprite_scissor_set = true;
-    want_scissor_test = !full_reset;
-    const intptr_t res = native_sprite_scissor_set(x, y, w, h);
-    in_sprite_scissor_set = false;
-    return res;
 }
 
 inline constexpr auto options_p2_slot = +[](InlineContext& c) {
@@ -1482,81 +1446,484 @@ inline constexpr auto entry_abort_check = +[](InlineContext& c) {
         c.ip = reinterpret_cast<uintptr_t>(at(p.entry_abort_skip));
 };
 
-// Split sprites resolve their textures by each player's selected skin ID.
-inline constexpr auto split_effect_skin = +[](InlineContext& c) {
-    const auto machine = memory<uint32_t>(target::get().entry_machine);
-    c.cmp32(admitted && split_result() ? 0u : machine, 3u);
+// Delta's ARENA lane initializer owns one set of AFP layer IDs, clip
+// wrappers and effect counters. Initialize two independent sets through the
+// game, then select the right one while the native updater is executing.
+namespace arena {
+struct Point {
+    float x, y;
 };
+constexpr size_t attack = 0x3f0, judge = 0x3e88;
+struct alignas(16) Lane {
+    uint8_t bytes[0x40a0];
+    unsigned id(size_t offset) const {
+        unsigned id;
+        std::memcpy(&id, bytes + offset + 8, sizeof(id));
+        return id;
+    }
+};
+inline Lane other;
+inline bool ready = false;
+inline unsigned attack_layer = 0;
+inline bool arranged = false;
+inline auto& active() {
+    return memory<Lane>(target::get().arena_lane);
+}
+inline unsigned clip(unsigned layer, const char* path) {
+    const auto id = memory<unsigned (*)(unsigned, const char*)>(target::get().arena_find)(layer, path);
+    return int(id) > 0 ? id : 0;
+}
+inline auto get(unsigned id, unsigned prop, Point& xy) {
+    return memory<int (*)(unsigned, unsigned, Point*)>(target::get().arena_get)(id, prop, &xy);
+}
+inline auto set(unsigned id, unsigned prop, const Point& xy) {
+    return memory<int (*)(unsigned, unsigned, const Point*)>(target::get().arena_set)(id, prop, &xy);
+}
+inline void place(unsigned layer, float x, float y = 0) {
+    if (!layer)
+        return;
+    const auto root = clip(layer, "/");
+    Point pos{};
+    if (root && !get(root, 4096, pos)) {
+        pos.x += x;
+        pos.y += y;
+        set(root, 4096, pos);
+    }
+}
+inline void position(float x) {
+    for (int n = 0; n < 4; ++n)
+        place(active().id(size_t(n) * 16), x);
+    place(attack_layer, x);
+}
+// The stock note projector selects the layout by player, but reads only
+// player one's line height. Feed the matching byte into its native curve.
+inline void line_position(InlineContext& c) {
+    const bool right = uint32_t(c.rdx) == 1 && ready && admitted &&
+                       c.rcx == reinterpret_cast<uintptr_t>(at(target::get().guitar_play)) && split_result();
+    c.r8 = reinterpret_cast<const uint8_t*>(c.rcx)[4236 + int(right)];
+}
+inline void swap_settings() {
+    auto* state = static_cast<uint8_t*>(at(target::get().guitar_play));
+    for (size_t i : {4184, 4186, 4196, 4202, 4210, 4220, 4236, 4238, 4274, 4476})
+        std::swap(state[i], state[i + 1]);
+    for (size_t i : {7505, 7510})
+        std::swap(state[i], state[i + 12]);
+}
+inline void init(InlineContext& c) {
+    const auto& p = target::get();
+    const auto initialize = reinterpret_cast<void (*)(unsigned, int, void*, unsigned)>(at(p.arena_init));
+    auto run = [&](void* options) { initialize(unsigned(c.rcx), int(c.rdx), options, unsigned(c.r9)); };
+    ready = false;
+    if (!admitted || !split_result())
+        return run(reinterpret_cast<void*>(c.r8));
+    auto* options = reinterpret_cast<void* (*)(int)>(at(p.arena_options))(1);
+    const auto saved = active();
+    swap_settings();
+    run(options);
+    swap_settings();
+    position(501.f);
+    other = active();
+    active() = saved;
+    run(reinterpret_cast<void*>(c.r8));
+    position(-501.f);
+    ready = active().id(0) && other.id(0) && active().id(0) != other.id(0);
+    arranged = false;
+    log("Guitar AFP active %u", unsigned(ready));
+}
+// The arrow and line share one native clip. Reverse changes the native
+// timeline, but leaves the arrow pointing up. Reflect the clip around the
+// current hit position so the line itself stays at the configured height.
+inline constexpr size_t judgement_line = 0x1e8;
+struct LineMirror {
+    unsigned id = 0;
+    Point origin{}, scale{};
+    void update(unsigned line, float hit_y) {
+        if (!line)
+            return;
+        if (line != id) {
+            if (get(line, 4104, origin) || get(line, 4099, scale))
+                return;
+            id = line;
+        }
+        set(line, 4099, {scale.x, -scale.y});
+        set(line, 4104, {origin.x, 2.f * hit_y - origin.y});
+    }
+};
+inline LineMirror mirror[2];
+// The game puts the hit set and grade in absolute screen coordinates
+// every tick. Move them horizontally while preserving the native height.
+inline void effects(float shift) {
+    for (const auto offset : {attack + 16, judge}) {
+        const auto id = active().id(offset);
+        Point pos{};
+        if (id && !get(id, 4104, pos)) {
+            if (offset == attack + 16 && memory<uint8_t>(target::get().guitar_play + 4202))
+                mirror[shift > 0].update(active().id(judgement_line), pos.y);
+            pos.x += shift;
+            set(id, 4104, pos);
+        }
+    }
+}
+struct alignas(8) Hud {
+    uint8_t data[0x1e48];
+    unsigned id(size_t offset) const {
+        unsigned value;
+        std::memcpy(&value, data + offset + 8, 4);
+        return value;
+    }
+};
+inline Hud second_hud;
+inline bool hud_active;
+inline auto& hud() {
+    return memory<Hud>(target::get().arena_hud);
+}
+inline constexpr size_t common = 0x10, combo0 = 0x1a80, combo1 = 0x1b70, combo2 = 0x1c60, session_combo = 0x1d58;
+inline void visibility(unsigned id, bool show) {
+    if (id)
+        memory<int (*)(unsigned, unsigned, int)>(target::get().arena_set)(id, 4103, int(show));
+}
+inline void panel(unsigned id, float sourceX, float sourceY, float x, float y, float sx = 1, float sy = 1) {
+    Point pos{};
+    if (!id || get(id, 4104, pos)) {
+        log("Guitar HUD missing panel at %.1f", sourceX);
+        return;
+    }
+    pos.x = (pos.x - sourceX * 1.5f) * sx + x * 1.5f;
+    pos.y = (pos.y - sourceY * 1.5f) * sy + y * 1.5f;
+    if (sx != 1 || sy != 1)
+        set(id, 4099, {sx, sy});
+    set(id, 4104, pos);
+}
+// AFP positions are in 1920x1080 space, with artwork authored at different
+// native scales. Scale both the frame and the life bar about the same pivot.
+inline constexpr float gauge_scale = 240.f / 375.f;
+inline float scaled_y(float native, float sy, bool bottom_frame) {
+    return (bottom_frame ? std::abs(native) : native) * sy;
+}
+inline void resize(unsigned id, float anchorX, float anchorY, float x, float sx, float sy, bool bottom_frame = false) {
+    Point pos{}, scale{};
+    if (!id || get(id, 4104, pos) || get(id, 4099, scale))
+        return;
+    pos.x = (pos.x - anchorX * 1.5f) * sx + x * 1.5f;
+    pos.y = (pos.y - anchorY * 1.5f) * sy + anchorY * 1.5f;
+    // AFP reports a negative scale for the bottom speaker frame. Keep
+    // the top frame's timeline intact when the other player is reversed.
+    set(id, 4099, {scale.x * sx, scaled_y(scale.y, sy, bottom_frame)});
+    set(id, 4104, pos);
+}
+inline constexpr float gauge_edge(bool reverse) {
+    return reverse ? 0.f : 720.f;
+}
+inline void arrange(Hud& h, bool right) {
+    const auto* options = reinterpret_cast<const int* (*)(int)>(at(target::get().arena_options))(int(right));
+    // The game's gf_reverse/gf_xg_reverse timelines already flip the frame.
+    // Use their top pivot, and keep the default combo below the fret strip.
+    const bool reverse = options[9] != 0 && options[11] != 0 && options[45] != 0;
+    for (auto offset : {combo0, combo1, combo2, session_combo})
+        place(h.id(offset), right ? 501.f : -501.f, reverse && offset == combo0 ? 141.f : 0.f);
+    const unsigned layer = h.id(common);
+    // Match the 375-unit fill to the 240-unit lane, scaling both original
+    // speaker and bar uniformly about their common screen edge.
+    const float center = right ? 974.f : 306.f;
+    for (auto id : {clip(layer, "usr_gdg_group_default/usr_gdg_exbg_top"), h.id(0x60)})
+        resize(id, 645, gauge_edge(reverse), center, gauge_scale, gauge_scale, !reverse);
+    // Select the outer phase indicator by its screen position. Only narrow
+    // the horizontal axis, preserving the height and native fill animation.
+    for (const char* path : {"usr_gdg_group_default/usr_gdg_pgg_top/00-gdg_pgg_all",
+                             "usr_gdg_group_default/usr_gdg_pgg_top/01-gdg_pgg_all"}) {
+        const auto id = clip(layer, path);
+        Point point{};
+        if (!id || get(id, 4104, point))
+            continue;
+        if ((point.x > 960) != right)
+            visibility(id, false);
+        else
+            resize(id, right ? 1280.f : 0.f, 0, right ? 1280.f : 0.f, .55f, 1);
+    }
+    // Outer columns contain scores and options. The inner columns
+    // mirror the achievement, skill and phase displays around the title.
+    const float outer = right ? 1112.f : 42.f;
+    const float inner = right ? 719.f : 450.f;
+    panel(clip(layer, "usr_gdg_group_default/usr_gdg_score_top"), 54, 116, outer, 108, .58f, .58f);
+    panel(h.id(0x830), 228, 347, outer + 27, 165);
+    panel(h.id(0x930), 54, 347, outer + 6, 343, .69f, .69f);
+    panel(h.id(0xcc0), 163, 570, inner, 405, .74f, .74f);
+    panel(h.id(0xd30), 163, 529, inner, 365, .74f, .74f);
+    panel(clip(layer, "usr_gdg_group_default/usr_gdg_pgau_top"), 1010, 261, right ? 648.f : 574.f, 265);
+    // Share the title frame and place each chart inside it.
+    std::array<Point, 5> anchors{};
+    for (size_t i = 0; i < anchors.size(); ++i)
+        get(h.id(0x740 + i * 16), 4104, anchors[i]);
+    panel(h.id(0x730), 943, 104, 501, 104);
+    if (!right) {
+        // Both common layers start at AFP priority 110. Break the tie so
+        // the transparent title always draws over the single backing plate.
+        memory<int (*)(unsigned, unsigned)>(target::get().arena_priority)(layer, 111);
+        visibility(clip(layer, "usr_gdg_group_data/usr_gdg_musinfo_top/usr_gdg_musicinfo_all/usr_gdg_musicinfo_bd.psd"),
+                   false);
+    }
+    for (size_t i = 0; i < anchors.size(); ++i) {
+        auto pos = anchors[i];
+        pos.x += (right ? 586.f - 943.f : 501.f - 943.f) * 1.5f;
+        set(h.id(0x740 + i * 16), 4104, pos);
+    }
+    panel(h.id(0x19a8), 1025, 203, 1600.f, 208);
+    if (right)
+        visibility(h.id(0x1a58), false);
+}
+inline void common_init(InlineContext& c) {
+    const auto& p = target::get();
+    const auto run = reinterpret_cast<uintptr_t (*)(unsigned, int, int, unsigned, unsigned)>(at(p.arena_hud_init));
+    const auto arg5 = *reinterpret_cast<unsigned*>(c.native_rsp() + 0x20);
+    hud_active = false;
+    if (ready && admitted && split_result()) {
+        const auto original = hud();
+        for (auto offset : {common, combo0, combo1, combo2, session_combo}) {
+            const auto id = second_hud.id(offset);
+            std::memcpy(hud().data + offset + 8, &id, 4);
+        }
+        auto* options = reinterpret_cast<int* (*)(int)>(at(p.arena_options))(1);
+        run(unsigned(c.rcx), int(c.rdx), options[45] == 2 ? options[59] : 0, unsigned(c.r9), arg5);
+        auto select_chart = [&] {
+            for (const auto off : {4168, 4170})
+                std::swap(memory<uint8_t>(p.guitar_play + off), memory<uint8_t>(p.guitar_play + off + 1));
+            std::swap(memory<uint16_t>(p.guitar_play + 4268), memory<uint16_t>(p.guitar_play + 4270));
+        };
+        select_chart();
+        reinterpret_cast<void (*)(int*, int, int)>(at(p.arena_hud_show))(options, 0, 0);
+        select_chart();
+        second_hud = hud();
+        // Phase render targets and the dark background are shared by both sides.
+        auto& state = hud();
+        std::memcpy(state.data, original.data, 0x690);
+        std::memcpy(state.data + 0x6a0, original.data + 0x6a0, sizeof(Hud::data) - 0x6a0);
+    }
+    c.rax = run(unsigned(c.rcx), int(c.rdx), int(c.r8), unsigned(c.r9), arg5);
+    if (ready && admitted && split_result())
+        hud_active = second_hud.id(common) && second_hud.id(common) != hud().id(common);
+}
+// The song's phase boundaries are populated after HUD creation. Initialize
+// both sets of phase clips at the same point as the native chart loader.
+inline void phase_setup(InlineContext& c) {
+    const auto& p = target::get();
+    const auto setup = reinterpret_cast<uintptr_t (*)()>(at(p.arena_phase_init));
+    if (hud_active && admitted && split_result()) {
+        auto exchange = [] { std::swap_ranges(hud().data + 0x338, hud().data + 0x668, second_hud.data + 0x338); };
+        exchange();
+        setup();
+        exchange();
+    }
+    c.rax = setup();
+}
+// The live phrase history and My Best strips each have a native draw
+// target. My Best is disabled in split play. Bind that target and P2's
+// own 64 intervals while running the normal history renderer.
+inline void second_history() {
+    const auto& p = target::get();
+    auto* bars = static_cast<int*>(at(p.guitar_play + 4736));
+    auto* cursor = static_cast<int*>(at(p.guitar_play + 5248));
 
-// Replaces the original `mov ebp,eax; test r13d,r13d` with a two-player 2D hit
-// dispatch. r13d = player index, r12d = lane mask, [rsp+0xD0] = open flag.
-inline constexpr auto hit_dispatch = +[](InlineContext& c) {
+    auto exchange = [&] {
+        std::swap_ranges(bars, bars + 64, bars + 64);
+        std::swap(cursor[0], cursor[1]);
+        std::swap(memory<uintptr_t>(p.arena_hud + 0x690), memory<uintptr_t>(p.arena_hud + 0x698));
+    };
+    exchange();
+    reinterpret_cast<void (*)()>(at(p.arena_phase_history))();
+    exchange();
+}
+inline void update_hud() {
+    const auto& p = target::get();
+    if (!hud_active)
+        return;
+    if (!arranged) {
+        arrange(hud(), false);
+        arrange(second_hud, true);
+        arranged = true;
+    }
+    const auto one = hud();
+    auto copy = [](Hud& to, const Hud& from) {
+        for (const auto [start, end] :
+             {std::pair{0x60, 0x690}, std::pair{0x6a0, 0x720}, std::pair{0x830, 0xdc0}, std::pair{0x1a78, 0x1d50}})
+            std::memcpy(to.data + start, from.data + start, size_t(end - start));
+    };
+    copy(hud(), second_hud);
+    // Both parts share the clock and phase boundaries. Completion flags
+    // belong to each chart, in consecutive arrays of 16 native integers.
+    auto* phases = static_cast<int*>(at(p.guitar_play + 6816));
+    std::swap_ranges(phases, phases + 16, phases + 16);
+    reinterpret_cast<void (*)()>(at(p.arena_phase_update))();
+    std::swap_ranges(phases, phases + 16, phases + 16);
+    second_history();
+    const int gauge = memory<int>(p.arena_gauge + 4);
+    reinterpret_cast<void (*)(int, int)>(at(p.arena_set_gauge))(gauge, gauge);
+    reinterpret_cast<void (*)(int)>(at(p.arena_set_danger))(memory<int>(p.arena_gauge + 12));
+    reinterpret_cast<void (*)(int)>(at(p.arena_set_score))(memory<int>(p.arena_score + 4));
+    reinterpret_cast<void (*)(int)>(at(p.arena_set_combo))(memory<int>(p.arena_combo + 4));
+    const int stage = memory<int>(p.guitar_play + 16);
+    if (stage >= 0 && stage < 10) {
+        auto* record = static_cast<int*>(at(p.arena_stats + 283384 + 832 * size_t(stage)));
+        int percent[6];
+        std::memcpy(percent, record + 20, sizeof(percent));
+        if (record[2] == 0)
+            percent[0] = 0;
+        reinterpret_cast<void (*)(const int*, const int*, int, int)>(at(p.arena_set_counts))(record + 2, percent,
+                                                                                             record[204], record[205]);
+        const int progress = reinterpret_cast<int (*)(int)>(at(p.arena_progress))(1);
+        const auto difficulty = memory<uint16_t>(p.guitar_play + 4270);
+        const int skill = 20 * std::clamp(progress, 0, 10000) * int(difficulty) / 10000;
+        reinterpret_cast<void (*)(int)>(at(p.arena_set_skill))(skill);
+        reinterpret_cast<void (*)(int)>(at(p.arena_set_progress))(progress);
+    }
+    copy(second_hud, hud());
+    copy(hud(), one);
+}
+inline void end(InlineContext& c) {
+    const auto& p = target::get();
+    if (ready) {
+        const auto show = reinterpret_cast<void (*)(void*, int)>(at(p.arena_visibility));
+        for (int n = 0; n < 4; ++n)
+            show(other.bytes + n * 16, 0);
+        if (hud_active) {
+            for (auto off : {common, combo0, combo1, combo2, session_combo})
+                show(second_hud.data + off, 0);
+        }
+    }
+    mirror[0] = mirror[1] = {};
+    ready = hud_active = false;
+    c.rax = reinterpret_cast<uintptr_t (*)(uintptr_t, uintptr_t)>(at(p.arena_end))(c.rcx, c.rdx);
+}
+
+inline void update(InlineContext& c) {
+    const auto run = reinterpret_cast<uintptr_t (*)()>(at(target::get().arena_update));
+    c.rax = run();
+    if (ready && admitted && split_result()) {
+        effects(-501.f);
+        update_hud();
+        const auto saved = active();
+        active() = other;
+        swap_settings();
+        run();
+        effects(501.f);
+        swap_settings();
+        other = active();
+        active() = saved;
+    }
+}
+inline void remember_attack(InlineContext& c) {
+    attack_layer = uint32_t(c.rax);
+    *reinterpret_cast<unsigned*>(c.native_rsp() + 0x54) = attack_layer;
+    c.rcx = c.rbp - 0x60;
+}
+inline void grade(InlineContext& c) {
+    const bool miss = c.index() == 2;
+    const auto addr = miss ? target::get().arena_miss : target::get().arena_grade;
+    auto* ctrl = reinterpret_cast<void*>(c.rcx);
+    if (c.r13 == 1 && ready && admitted && split_result())
+        ctrl = other.bytes + judge + (miss ? 32 : 0);
+    c.rax = reinterpret_cast<uintptr_t (*)(void*, int, uint8_t, uint8_t)>(at(addr))(ctrl, int(c.rdx), uint8_t(c.r8),
+                                                                                    uint8_t(c.r9));
+}
+inline void fret(InlineContext& c) {
+    const auto& p = target::get();
+    const auto run = reinterpret_cast<void (*)(int, int, int)>(at(p.arena_fret));
+    if (uint32_t(c.rcx) != 1 || !ready || !admitted || !split_result())
+        return run(int(c.rcx), int(c.rdx), int(c.r8));
+    // Five fret clips and their pressed mask are the only state used here.
+    auto exchange = [&] {
+        std::swap_ranges(active().bytes + 0x70, active().bytes + 0xc4, other.bytes + 0x70);
+        std::swap(memory<uint8_t>(p.guitar_play + 4238), memory<uint8_t>(p.guitar_play + 4239));
+    };
+    exchange();
+    run(0, int(c.rdx), int(c.r8));
+    exchange();
+}
+inline void strike(InlineContext& c) {
     c.rbp = uint32_t(c.rax);
-    const uint32_t player_idx = uint32_t(c.r13);
-    c.cmp32(player_idx, 0);
-    if (player_idx >= 2 || !admitted || !split_result())
+    c.cmp32(uint32_t(c.r13), 0);
+    if (c.r13 != 1 || !ready || !admitted || !split_result())
         return;
     const auto& p = target::get();
-    if (!p.hit_effect_2d_table || !p.animation_label || !p.hit_effect_2d_short_age)
+    if (!memory<uint8_t>(p.guitar_play + 4199))
         return;
-    auto** table = reinterpret_cast<uint8_t**>(at(p.hit_effect_2d_table));
-    if (!table || !table[0])
-        return;
-    constexpr size_t player_slots = 360;
-    const uint32_t lane_mask = uint32_t(c.r12);
+    const auto hit = reinterpret_cast<void (*)(void*, int, uint8_t, uint8_t)>(at(p.arena_attack));
     const bool open = *reinterpret_cast<const uint8_t*>(c.native_rsp() + 0xD0) != 0;
-    const auto label = reinterpret_cast<void (*)(void*, const char*)>(at(p.animation_label));
-    bool triggered = false;
-    for (uint32_t lane = 0; lane < 5; ++lane) {
-        if (!(lane_mask & (1u << lane)) && lane_mask != 0 && !open)
-            continue;
-        uint8_t* node = table[player_idx * player_slots + 3 + lane];
-        if (!safe_scissor_node(node))
-            continue;
-        label(node, "open00");
-        const uintptr_t short_age =
-            p.hit_effect_2d_short_age + player_idx * (player_slots * sizeof(uintptr_t)) + lane * 4;
-        memory<int32_t>(short_age) = 0;
-        memory<int32_t>(short_age - sizeof(int32_t) * 9) = 1;
-        triggered = true;
-    }
-    // Skip the single-player 3D burst only after a native split effect starts.
-    if (triggered) {
-        // Native absolute offset aligns the split layout flash center at logical y615 to fret line y568.
-        if (p.result_set_offset) {
-            if (uint8_t* layout = table[player_idx * player_slots + 1]; safe_scissor_node(layout)) {
-                reinterpret_cast<void (*)(void*, float, float, float)>(at(p.result_set_offset))(layout, 0.f, -47.f,
-                                                                                                0.f);
-            }
-        }
-        c.cmp32(1, 0);
-    }
-};
+    for (int lane = 0; lane < 5; ++lane)
+        if (open || !uint32_t(c.r12) || (uint32_t(c.r12) & (1u << lane)))
+            hit(other.bytes + attack, lane, memory<uint8_t>(p.guitar_play + 4239), uint8_t(c.rax));
+}
+} // namespace arena
 
+// Both players normally write the same title panel. Keep the native P1
+// call and identify P2's matching artwork on the difficulty grid. The
+// caller ignores the return value and continues loading both charts.
+namespace transition {
+inline int selected = -1;
+inline constexpr int tile(int part, int difficulty) {
+    return unsigned(part) < 2 && unsigned(difficulty) < 4 ? part * 4 + difficulty : -1;
+}
+inline void confirm(InlineContext& c) {
+    selected = admitted && c.rbp == 84 ? tile(int(c.r9), int(c.r8)) : -1;
+    if (selected >= 0)
+        return;
+    const auto write =
+        reinterpret_cast<uintptr_t (*)(uintptr_t, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, uintptr_t,
+                                       uintptr_t, uint8_t)>(at(target::get().guitar_write_chart));
+    const auto* args = reinterpret_cast<const uintptr_t*>(c.native_rsp() + 0x20);
+    c.rax = write(c.rcx, unsigned(c.rdx), unsigned(c.r8), unsigned(c.r9), unsigned(args[0]), unsigned(args[1]),
+                  unsigned(args[2]), args[3], args[4], uint8_t(args[5]));
+}
+inline bool visible() {
+    if (!admitted || selected < 0)
+        return false;
+    const auto frame = target::get().guitar_confirm_frame;
+    return memory<int>(frame + 8) && memory<int>(frame + 12) == 1 && memory<int>(frame) >= 45;
+}
+} // namespace transition
 inline void configure(std::vector<InlineHook>& hooks) {
     if (!config.guitar_two_player)
         return;
     const auto& p = target::get();
     const target::Site* const sites[]{
-        &p.entry_single_store,  &p.guitar_open_options,  &p.guitar_options_p2_slot, &p.guitar_login_dispatch,
-        &p.guitar_card_read,    &p.guitar_layout_init,   &p.guitar_lane_back,       &p.guitar_lane_front,
-        &p.guitar_input_tail,   &p.guitar_skin_init,     &p.guitar_mix_store,       &p.guitar_hud_init,
-        &p.guitar_hud_ready,    &p.guitar_result_asset,  &p.guitar_result_panels,   &p.guitar_result_preference,
-        &p.guitar_result_lookup, &p.entry_plan_commit,   &p.entry_session_guard,    &p.entry_abort_check};
-    const InlineHandler fns[]{entry_store,  open_options,     options_p2_slot, login_dispatch,
-                              card_read,    layout_init,      lane_pass<false>, lane_pass<true>,
-                              input_tail,   skin_init,        system_mix,       hud_init,
-                              lane_pass<true>, result_asset,  result_version,   result_version,
-                              result_lookup, entry_plan_commit_hook, entry_session_guard_hook, entry_abort_check};
+        &p.entry_single_store,  &p.guitar_open_options,  &p.guitar_options_p2_slot,   &p.guitar_login_dispatch,
+        &p.guitar_card_read,    &p.guitar_layout_init,   &p.guitar_afp_init,          &p.guitar_afp_update,
+        &p.guitar_input_tail,   &p.guitar_skin_init,     &p.guitar_mix_store,         &p.guitar_afp_attack,
+        &p.guitar_result_asset, &p.guitar_result_panels, &p.guitar_result_preference, &p.guitar_result_lookup,
+        &p.entry_plan_commit,   &p.entry_session_guard,  &p.entry_abort_check};
+    const InlineHandler fns[]{entry_store,
+                              open_options,
+                              options_p2_slot,
+                              login_dispatch,
+                              card_read,
+                              layout_init,
+                              arena::init,
+                              arena::update,
+                              input_tail,
+                              skin_init,
+                              system_mix,
+                              arena::remember_attack,
+                              result_asset,
+                              result_version,
+                              result_version,
+                              result_lookup,
+                              entry_plan_commit_hook,
+                              entry_session_guard_hook,
+                              entry_abort_check};
     for (size_t i = 0; i < std::size(sites); ++i)
         hooks.push_back({sites[i], fns[i]});
     bind_sites(hooks, p.guitar_card_readers, card_readers), bind_sites(hooks, p.guitar_style, initial_option),
-        bind_sites(hooks, p.guitar_hud_checks, lane_pass<false>), bind_sites(hooks, p.guitar_common_load, common_load),
+        bind_sites(hooks, p.guitar_common_load, common_load),
         bind_sites(hooks, p.guitar_audio_pan_checks, audio_pan_check);
-    hooks.push_back({&p.guitar_hit_layout, lane_pass<true>});
-    hooks.push_back({&p.guitar_hit_dispatch, hit_dispatch});
-    hooks.push_back({&p.guitar_attack_skin, split_effect_skin});
-    hooks.push_back({&p.guitar_combo_skin, split_effect_skin});
+    hooks.push_back({&p.guitar_phase_setup, arena::phase_setup});
+    hooks.push_back({&p.guitar_chart_confirm, transition::confirm});
+    hooks.push_back({&p.guitar_result_root, result_root});
+    hooks.push_back({&p.guitar_line_position, arena::line_position});
+    hooks.push_back({&p.guitar_editor_init, editor_init});
+    hooks.push_back({&p.guitar_afp_hud_init, arena::common_init});
+    hooks.push_back({&p.guitar_afp_end, arena::end});
+    hooks.push_back({&p.guitar_hit_dispatch, arena::strike});
+    bind_sites(hooks, p.guitar_afp_fret, arena::fret);
+    bind_sites(hooks, p.guitar_afp_grade, arena::grade);
 }
 
 inline void register_extra_hooks(const target::Profile& p, std::vector<DiagnosticHook>& scenes,
@@ -1569,8 +1936,6 @@ inline void register_extra_hooks(const target::Profile& p, std::vector<Diagnosti
     };
     push(p.guitar_diff_input, guitar_diff_input_hook, &native_guitar_diff_input);
     push(p.song_select_update, song_select_update_hook, &native_song_select_update);
-    push(p.sprite_scissor_clip, sprite_scissor_clip_hook, &native_sprite_scissor_clip);
-    push(p.sprite_scissor_set, sprite_scissor_set_hook, &native_sprite_scissor_set);
     push(p.entry_message_hook, entry_message_detour, &original_entry_message);
     push(p.entry_touch_hit, entry_touch_hit_detour, &original_entry_touch_hit);
     push(p.entry_touch_hold, entry_touch_hold_detour, &original_entry_touch_hold);

@@ -1224,27 +1224,46 @@ FN(
                                                      nullptr)) &&
            SUCCEEDED(main.device->UpdateSurface(stg.Get(), nullptr, res.Get(), nullptr)) &&
            (arrows = std::move(res), true))
-void draw_pin_keys(const Main& main, IDirect3DSurface9* touch, int page, int cx, int cell, D3DCOLOR accent) {
-    // Retain just the native keypad when the shared touch screen advances to another player.
-    if (touch) {
+// The shared touch page can advance while either guitar is still entering
+// a PIN. Keep its empty cabinet frame and normalized keys together. Leave
+// out the prompt, account information and input field, which belong to one side.
+inline int pin_source_page = -1;
+inline double pin_source_since = 0;
+void capture_pin_keys(const Main& main, IDirect3DSurface9* touch, int page) {
+    if (pin_buttons)
+        return;
+    if (!touch || (page != 6 && page != 8)) {
+        pin_source_page = -1;
+        return;
+    }
+    if (page != pin_source_page) {
+        pin_source_since = seconds();
+        pin_source_page = page;
+    }
+    // The page number changes before the native touch animation finishes.
+    if (seconds() - pin_source_since >= .35) {
         const auto* digits = field<const int*>(at(target::get().entry_panel + sizeof(uintptr_t)));
         std::array<int, 10> by_digit{};
         if (digits && guitar::pin_button_indices(digits, by_digit)) {
             D3DSURFACE_DESC desc{};
-            if (!pin_buttons && (FAILED(touch->GetDesc(&desc)) ||
-                                 FAILED(main.device->CreateRenderTarget(348, 464, desc.Format, D3DMULTISAMPLE_NONE, 0,
-                                                                        FALSE, pin_buttons.GetAddressOf(), nullptr))))
+            if (FAILED(touch->GetDesc(&desc)) ||
+                FAILED(main.device->CreateRenderTarget(636, 920, desc.Format, D3DMULTISAMPLE_NONE, 0, FALSE,
+                                                       pin_buttons.GetAddressOf(), nullptr)))
                 return;
-            auto ok = true;
+            auto copy = [&](RECT from, RECT to) {
+                return SUCCEEDED(main.device->StretchRect(touch, &from, pin_buttons.Get(), &to, D3DTEXF_LINEAR));
+            };
+            // Use the clean bands above and below the native caption.
+            // Stretch the empty margin behind the keypad, preserving both rails.
+            bool ok = copy({38, 134, 762, 216}, {0, 0, 636, 72}) && copy({38, 191, 762, 215}, {0, 72, 636, 93}) &&
+                      copy({38, 191, 762, 215}, {0, 93, 636, 114}) && copy({38, 272, 762, 336}, {0, 114, 636, 170}) &&
+                      copy({38, 156, 762, 166}, {0, 170, 636, 906}) && copy({38, 1172, 762, 1188}, {0, 906, 636, 920});
             for (int c = 0; c < 12 && ok; ++c) {
                 constexpr LONG login_x[]{439, 555, 670}, login_y[]{403, 519, 635, 752};
                 constexpr LONG signup_x[]{282, 397, 513}, signup_y[]{577, 692, 808, 923};
                 const auto* xs = page == 8 ? login_x : signup_x;
                 const auto* ys = page == 8 ? login_y : signup_y;
-                const LONG dx = c % 3 * 116, dy = c / 3 * 116;
-                auto copy = [&](RECT from, RECT to) {
-                    return SUCCEEDED(main.device->StretchRect(touch, &from, pin_buttons.Get(), &to, D3DTEXF_LINEAR));
-                };
+                const LONG dx = 144 + c % 3 * 116, dy = 233 + c / 3 * 116;
                 const RECT dst{dx, dy, dx + 116, dy + 116};
                 if (c == 9) {
                     ok = copy({xs[1] - 58, ys[3] - 58, xs[2] + 58, ys[3] + 58}, dst);
@@ -1264,13 +1283,17 @@ void draw_pin_keys(const Main& main, IDirect3DSurface9* touch, int page, int cx,
                 pin_buttons.Reset();
         }
     }
-    if (pin_buttons && main.copy(pin_buttons.Get(), {0, 0, 348, 464}, {cx - 138, 360, cx + 138, 728})) {
+}
+bool draw_pin_keys(const Main& main, int cx, int cell, D3DCOLOR accent) {
+    if (pin_buttons && main.copy(pin_buttons.Get(), {0, 0, 636, 920}, {cx - 252, 175, cx + 252, 905})) {
         const RECT tile{cell % 3 * 92 + 1 + cx - 138, cell / 3 * 92 + 1 + 360, cell % 3 * 92 + 91 + cx - 138,
                         cell / 3 * 92 + 91 + 360};
         main.border(tile, 7, D3DCOLOR_XRGB(10, 8, 22));
         main.border(tile, 5, accent);
         main.border({tile.left + 5, tile.top + 5, tile.right - 5, tile.bottom - 5}, 1, D3DCOLOR_XRGB(255, 255, 255));
+        return true;
     }
+    return false;
 }
 FN(
     RECT map_rect(RECT r, RECT s, RECT d),
@@ -1370,7 +1393,6 @@ FN(void update(), const bool focus = focused();
    const auto* tmr = at(target::get().premium_timer);
    const bool prem = next.screen == Screen::Songs && field<uint8_t>(tmr) && field<uint8_t>(tmr, LN::action_active) &&
                      field<int>(tmr, LN::action_state) == 3 && field<int>(tmr, LN::premium_progress) < 60;
-   guitar::hud_clip_fix(next.screen == Screen::Playing);
    const bool entry_overlay_handles = guitar::login_overlay_visible();
    WHEN(!focus || !entry_overlay_handles, split_numpad = {});
    if (entry_overlay_handles) {
@@ -1399,6 +1421,7 @@ void draw_entry_indicators(const Main& main) {
         const wchar_t* hint = nullptr;
         bool ready = false;
         bool copied = false;
+        const wchar_t* mask = nullptr;
     } sides[3];
     const int page = !claim && p.entry_panel ? field<int>(at(p.entry_panel)) : -1;
     std::array<IDirect3DSurface9*, routing::role_count> sources{};
@@ -1410,6 +1433,7 @@ void draw_entry_indicators(const Main& main) {
         if (surface && SUCCEEDED(surface->GetDesc(&desc)) && desc.Width == 800 && desc.Height == 1280)
             touch = surface;
     }
+    capture_pin_keys(main, touch, page);
     constexpr D3DCOLOR accents[]{D3DCOLOR_XRGB(255, 155, 32), D3DCOLOR_XRGB(185, 95, 255)};
     constexpr const wchar_t* plans[]{L"STANDARD", L"LIGHT (PASELI)", L"STANDARD", L"PREMIUM FREE 10m",
                                     L"PREMIUM FREE 15m", L"LIGHT (1 CREDIT)", L"CANCEL"};
@@ -1479,16 +1503,13 @@ void draw_entry_indicators(const Main& main) {
             side.hint = enabled ? L"RED / GREEN  |  PURPLE TO SELECT" : L"UNAVAILABLE  |  RED / GREEN TO MOVE";
         } else if (expected == 6 || expected == 8) {
             const int cell = std::clamp(guitar::entry_ui.pin_cursor[slot], 0, 11);
-            if (touch && page == expected)
-                main.copy(touch, {58, 150, 742, 314}, {cx - 252, 219, cx + 252, 340});
-            draw_pin_keys(main, page == expected ? touch : nullptr, expected, cx, cell, accents[slot]);
-            side.copied = true;
+            side.copied = draw_pin_keys(main, cx, cell, accents[slot]);
             side.status = expected == 8 ? L"ENTER PIN" : reg_st == 3 ? L"CONFIRM PIN" : L"SET PIN";
             const int digits = expected == 8 ? field<int>(at(pin + LL::pin_digit_count))
                                              : field<int>(at(reg + LL::reg_digit_count));
             constexpr const wchar_t* masks[]{L"_ _ _ _", L"* _ _ _", L"* * _ _", L"* * * _", L"* * * *"};
-            swprintf_s(pin_hint[slot], L"%ls    %lsKEY %ls + PURPLE", masks[std::clamp(digits, 0, 4)],
-                       pin_owner_available ? L"NUMPAD OR " : L"", keys[cell]);
+            side.mask = masks[std::clamp(digits, 0, 4)];
+            swprintf_s(pin_hint[slot], L"%lsKEY %ls + PURPLE", pin_owner_available ? L"NUMPAD OR " : L"", keys[cell]);
             pin_owner_available = false;
             side.hint = pin_hint[slot];
         } else if (expected == 5) {
@@ -1575,11 +1596,57 @@ void draw_entry_indicators(const Main& main) {
         }
         const bool panel = side.ready || side.copied;
         label(names[slot], panel ? 110.f : 430.f, 34, colors[slot]);
+        if (side.mask && panel) {
+            label(side.status, 230.f, 34, RGB(255, 255, 255));
+            label(side.mask, 753.f, 40, colors[slot]);
+            label(side.hint, 821.f, 23, RGB(255, 255, 255));
+            continue;
+        }
         label(side.status, panel ? 920.f : 490.f, 30, RGB(255, 255, 255));
         label(side.hint, panel ? 970.f : 544.f, 23, RGB(255, 255, 255));
+        label(side.mask, 598.f, 40, colors[slot]);
     }
 }
 
+// Reuse the game's rendered chart tile, before the selection outlines
+// are added. Keep the original art at canvas resolution between scenes.
+struct ChartTile {
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> surface;
+    RECT source{};
+    int chart = -1;
+    bool on_grid = false;
+
+    void update(const Main& main) {
+        const auto grid = guitar::query_diff_grid();
+        if (grid.visible) {
+            if (!on_grid) {
+                chart = -1;
+                guitar::transition::selected = -1;
+            }
+            on_grid = true;
+            const int current = guitar::transition::tile(grid.p2_part, grid.p2_diff);
+            if (current == chart && grid.p2_confirmed)
+                return;
+            auto cell = grid.cells[grid.p2_part][grid.p2_diff];
+            InflateRect(&cell, -3, -3);
+            const RECT area = main.pixels(cell);
+            const RECT dst{0, 0, area.right - area.left, area.bottom - area.top};
+            if (!surface &&
+                FAILED(main.device->CreateRenderTarget(main.width / 6, main.height / 5, main.format,
+                                                       D3DMULTISAMPLE_NONE, 0, FALSE, surface.GetAddressOf(), nullptr)))
+                return;
+            if (SUCCEEDED(main.device->StretchRect(main.image, &area, surface.Get(), &dst, D3DTEXF_NONE))) {
+                source = dst;
+                chart = current;
+            }
+            return;
+        }
+        on_grid = false;
+        if (surface && chart >= 0 && guitar::transition::visible() && chart == guitar::transition::selected)
+            main.copy(surface.Get(), source, {1206, 205, 1474, 379});
+    }
+};
+ChartTile chart_tile;
 FN(
     void draw_diff_grid(const Main& main),
     const auto snap = guitar::query_diff_grid();
@@ -1638,9 +1705,11 @@ FN(
 FN(
     void draw(IDirect3DDevice9* device, IDirect3DSurface9* dst), const auto scr = nav.prompt.screen;
     nav.popup.drawn = false; D3DSURFACE_DESC desc{};
+    if (config.guitar_two_player && SUCCEEDED(dst->GetDesc(&desc)))
+        chart_tile.update({device, dst, int(desc.Width), int(desc.Height), desc.Format});
     const bool draw_diff = guitar::diff_grid_visible();
     const bool draw_login = guitar::login_overlay_visible();
-    if (!draw_login) pin_buttons.Reset();
+    if (!draw_login) pin_source_page = -1;
     if ((scr == Screen::Hidden && !draw_diff && !draw_login) || scr == Screen::Start ||
         (scr == Screen::Playing && nav.hold == Navigator::Hold::None) ||
         (scr == Screen::Songs && nav.hold != Navigator::Hold::Exit && !nav.exiting && !draw_diff) ||
@@ -1672,7 +1741,8 @@ FN(
         draw_entry_indicators(main);
     if (draw_diff)
         draw_diff_grid(main))
-FN(void reset(), arrows.Reset(); pin_buttons.Reset(); ui_cache.clear(); overlay_pass.reset(); numpad = {}; split_numpad = {};
+FN(void reset(), chart_tile = {}; arrows.Reset(); pin_buttons.Reset(); pin_source_page = -1; ui_cache.clear();
+   overlay_pass.reset(); numpad = {}; split_numpad = {};
    WHEN(nav.pressed, routing::send_native_pointer({routing::InputEvent::Up, nav.point})); nav = {})
 } // namespace navigation
 } // namespace gd

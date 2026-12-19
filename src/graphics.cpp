@@ -2,7 +2,6 @@
 #include "backgrounds.h"
 #include "characters.h"
 #include "frame_profile.h"
-#include "guitar_two_player.h"
 #include "live2d_fit.h"
 #include "navigation.h"
 #include "notes.h"
@@ -268,10 +267,7 @@ static HK(
         return orig(o, v);
     RECT adj = *v;
     WHEN(canvas_bound, map_rect(adj, config.width, config.height, logical_width, logical_height));
-    const HRESULT hr = orig(o, &adj);
-    WHEN(SUCCEEDED(hr) && game && config.guitar_two_player && guitar::in_sprite_scissor_set,
-         o->SetRenderState(D3DRS_SCISSORTESTENABLE, guitar::want_scissor_test ? TRUE : FALSE));
-    return hr);
+    return orig(o, &adj));
 static HK(
     clear, (IDirect3DDevice9Ex * o, DWORD cnt, const D3DRECT* rects, DWORD fl, DWORD col, float z, DWORD st)->HRESULT,
     auto orig = orig_vfn<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, DWORD, const D3DRECT*, DWORD, DWORD, float,

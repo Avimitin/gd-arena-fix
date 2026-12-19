@@ -357,13 +357,12 @@ struct Profile {
         play_rules, restart_blocked;
     Site keypad_poll;
     uintptr_t cabinet_instrument, p1_instrument_input;
-    Site guitar_hud_init, guitar_hud_ready, guitar_skin_init, guitar_result_asset, guitar_result_panels,
-        guitar_result_preference, guitar_result_lookup;
+    Site guitar_skin_init, guitar_result_asset, guitar_result_panels, guitar_result_preference, guitar_result_lookup,
+        guitar_result_root;
     uintptr_t guitar_result_live, guitar_result_common, result_find_child, result_set_texture, result_set_scale,
         result_set_offset, result_set_visible;
     Site guitar_mix_store;
     uintptr_t guitar_mix, guitar_p2_tilt;
-    std::array<Site, 5> guitar_hud_checks;
     std::array<Site, 2> guitar_common_load;
     uintptr_t guitar_register;
     Site guitar_input_tail;
@@ -373,12 +372,23 @@ struct Profile {
     std::array<Site, 4> guitar_style;
     uintptr_t guitar_option_set;
     Site guitar_song_menu, guitar_open_options;
-    uintptr_t guitar_options;
+    uintptr_t guitar_options, guitar_editor_input, guitar_profile_playstyle;
+    Site guitar_chart_confirm, guitar_phase_setup;
+    uintptr_t guitar_confirm_frame, guitar_write_chart;
+    Site guitar_line_position, guitar_editor_init;
     Site guitar_login_dispatch;
     uintptr_t guitar_login_next, guitar_input_fold;
-    Site entry_single_store, guitar_layout_init, guitar_lane_back, guitar_lane_front, guitar_hit_layout,
-        guitar_hit_dispatch, guitar_attack_skin, guitar_combo_skin;
-    uintptr_t guitar_combo_players;
+    Site entry_single_store, guitar_layout_init, guitar_hit_dispatch, guitar_afp_init, guitar_afp_update,
+        guitar_afp_attack;
+    std::array<Site, 4> guitar_afp_fret;
+    std::array<Site, 2> guitar_afp_grade;
+    uintptr_t arena_lane, arena_find, arena_get, arena_set, arena_priority, arena_init, arena_options, arena_update,
+        arena_grade, arena_miss, arena_attack, arena_fret;
+    Site guitar_afp_hud_init, guitar_afp_end;
+    uintptr_t arena_hud, arena_hud_init, arena_hud_show, arena_visibility, arena_end, arena_gauge, arena_score,
+        arena_combo, arena_stats;
+    uintptr_t arena_set_gauge, arena_set_danger, arena_set_score, arena_set_combo, arena_set_counts, arena_set_skill,
+        arena_set_progress, arena_progress, arena_phase_init, arena_phase_update, arena_phase_history, guitar_play;
     uintptr_t guitar_layout, guitar_lane_origin, guitar_projection, entry_single_flag, entry_machine, entry_session,
         entry_count_begin, entry_count_end, entry_instrument_source;
     Site startup_texture, startup_probe_path, startup_retry;
@@ -402,8 +412,6 @@ struct Profile {
     Site guitar_diff_input, song_select_update;
     uintptr_t p1_cabinet_input, p2_cabinet_input, p1_guitar_presses, p2_guitar_held, p2_guitar_presses,
         guitar_gesture_p1, guitar_gesture_p2, chart_confirmed;
-    Site sprite_scissor_set, sprite_scissor_clip;
-    uintptr_t hud_root, hud_gauge_state;
     uintptr_t hit_effect_2d_table, hit_effect_2d_short_age;
     std::array<Site, 19> guitar_audio_pan_checks;
     Site guitar_options_p2_slot;
@@ -835,22 +843,24 @@ inline constexpr Profile delta(
     0x1AEEEBC68, 0x182EFA648, 0x182F4A200, 0x182F4A2C8, 0x182EFA2C1, 0x182EFA2CE, 0x1B008E808, 0x182EFA680, 0x1B008C9C4,
     0x1B008DE4C, 0x1B008DFA8, 0x1B008E0C4, 0x182F4B150, 0x1802C0A70, 0x1802C7070, 0x182EFA568, 0x182EFA569, 0x1B04C2D80,
     0x1B008B580, 0x1B008B588, 0x1808C49E0, 0x18292A20C, S(0x180234AC0, "4863c1488d15f646d92f"), 0x182823C40,
-    0x1B04D50E8, S(0x180289F05, "48897c2450"), S(0x18028966F, "817a1000400000"), S(0x1803C1ADC, "c680531d000000"),
-    S(0x180289A9A, "488d0dbfce3a00"), S(0x180399F42, "81791000400000"), S(0x1803994D8, "81791000400000"),
-    S(0x180395C90, "e94be9deff"), 0x180636960, 0x18063FEB0, 0x1801845E0, 0x180184320, 0x180184230, 0x180184260,
-    0x180187A90, S(0x1801B68D3, "893d4f03c815"), 0x195E36C28, 0x1B04D3458,
-    aS(SA(0x2899e0, "81791000400000"), SA(0x289c34, "81791000400000"), SA(0x289d09, "81791000400000"),
-       SA(0x3713ae, "81791000400000"), SA(0x372d23, "81791000400000")),
-    aS(SA(0x1f9b65, "e8e6f4f8ff"), SA(0x22ba8f, "e8bcd5f5ff")), 0x180189050, S(0x1804306B2, "4883c61483fd01"),
-    aS(SA(0x1e6487, "81791000400000"), SA(0x234586, "81791000400000")), S(0x1802347B6, "e8152ff3ff"), 0x1801676D0,
-    0x180234C20, 0x180585220, 0x180585238,
+    0x1B04D50E8, S(0x1803C1ADC, "c680531d000000"), S(0x180289A9A, "488d0dbfce3a00"), S(0x180399F42, "81791000400000"),
+    S(0x1803994D8, "81791000400000"), S(0x180395C90, "e94be9deff"), S(0x1803994F7, "e8e4b0deff"), 0x180636960,
+    0x18063FEB0, 0x1801845E0, 0x180184320, 0x180184230, 0x180184260, 0x180187A90, S(0x1801B68D3, "893d4f03c815"),
+    0x195E36C28, 0x1B04D3458, aS(SA(0x1f9b65, "e8e6f4f8ff"), SA(0x22ba8f, "e8bcd5f5ff")), 0x180189050,
+    S(0x1804306B2, "4883c61483fd01"), aS(SA(0x1e6487, "81791000400000"), SA(0x234586, "81791000400000")),
+    S(0x1802347B6, "e8152ff3ff"), 0x1801676D0, 0x180234C20, 0x180585220, 0x180585238,
     aS(SA(0x33d636, "e82547ebff"), SA(0x33d65a, "e80147ebff"), SA(0x33d67a, "e8e146ebff"), SA(0x33d2c6, "e8954aebff")),
-    0x1801F1D60, S(0x18033F260, "4053574883ec78"), S(0x1803DA28A, "ba08000000"), 0x1829321A0,
-    S(0x180240487, "410fb606488d0440"), 0x1802404DF, 0x180430687, S(0x180241C5E, "880d9f839d2f"),
-    S(0x1802B8A8A, "41c6818c00000000"), S(0x1802888A5, "81791000400000"), S(0x180287DE5, "817a1000400000"),
-    S(0x180382D6B, "817a1000400000"), S(0x1802747F0, "8be84585ed"), S(0x18038AAD5, "833d9cd0590203"),
-    S(0x18038ACA0, "833dd1ce590203"),
-    0x1808F96E0, 0x1808F55C9,
+    0x1801F1D60, S(0x18033F260, "4053574883ec78"), S(0x1803DA28A, "ba08000000"), 0x1829321A0, 0x182F4D100, 0x18292A338,
+    S(0x18033BA80, "e83b4ef4ff"), S(0x18027BA6D, "e8ce391000"), 0x1AFEC38D8, 0x1802808C0,
+    S(0x180083240, "440fb6818c100000"), S(0x1802E8E40, "4889742418"), S(0x180240487, "410fb606488d0440"), 0x1802404DF,
+    0x180430687, S(0x180241C5E, "880d9f839d2f"), S(0x1802B8A8A, "41c6818c00000000"), S(0x1802747F0, "8be84585ed"),
+    S(0x180289DA3, "e848c40d00"), S(0x180289FC4, "e827c00d00"), S(0x18036665A, "89442454488d4da0"),
+    aS(SA(0x271e91, "e85a610f00"), SA(0x271eab, "e840610f00"), SA(0x28b866, "e885c70d00"), SA(0x28b8a1, "e84ac70d00")),
+    aS(SA(0x2748e8, "e853d91800"), SA(0x27493a, "e811bd1800")), 0x182F4F180, 0x180584AC8, 0x180584AD0, 0x180584AD8,
+    0x1805849F0, 0x1803661F0, 0x18026CA20, 0x180365FF0, 0x180402240, 0x180400650, 0x180400500, 0x180367FF0,
+    S(0x180289DD2, "e8d9120f00"), S(0x18028931B, "e8e0911300"), 0x182F56560, 0x18037B0B0, 0x18037EA10, 0x180068D40,
+    0x1803C2500, 0x1B4C9BE4C, 0x1808F6710, 0x1808F66D4, 0x1B4BC6620, 0x180377380, 0x180376E10, 0x180376750, 0x180374930,
+    0x180375D20, 0x180375A70, 0x180375750, 0x180270C20, 0x18037F440, 0x18037A3D0, 0x18037AB80, 0x1808F5540, 0x1808F55C9,
     0x1803C19F0, 0x1803BD870, 0x1AFC1A003, 0x182927B78, 0x1AF6C3720, 0x180241C2B, 0x180241C8E, 0x195EE8BB8,
     S(0x18017E8A0, "488954241048894c24084154"), S(0x18014D9A5, "488d8c246001000041b8a4010000ff15bf74430085c07f14"),
     S(0x18014D9BD, "b92c010000ffc3"), PT(0x180229B34, "813d0e51492fb4000000", "813d0e51492f00000000"),
@@ -882,7 +892,6 @@ inline constexpr Profile delta(
     S(0x1801855E0, "488bc441564883ec7048c740e8feffff"), 0x182F4F498, 0x182F4F2A8, 0x182F535C0, 0x1B04BC760,
     S(0x1803DABA0, "48895c241048897424185741544155"), S(0x1803DBE20, "405341554881ec48010000"), 0x1B04D50CC,
     0x1B04D50E0, 0x1B04D50F4, 0x1B04D50FC, 0x1B04D5108, 0x1B04702F0, 0x1B0470364, 0x1B04C7830,
-    S(0x1801796E0, "40535556574883ec48"), S(0x180185C30, "4883ec38488b91b00000004c8bc9"), 0x1808F8AD0, 0x1808F8AC0,
     0x1B04BE480, 0x1B04BEEDC,
     aS(SA(0x286304, "8b056e186a02"), SA(0x28638d, "8b05e5176a02"), SA(0x285f44, "8b052e1c6a02"),
        SA(0x285fcd, "8b05a51b6a02"), SA(0x284de4, "8b058e2d6a02"), SA(0x284cb7, "8b05bb2e6a02"),

@@ -86,7 +86,7 @@ static void verify_guitar_lanes(bool hooked) {
     layout = 0;
     p2 = 1;
     check(origin(0) == 285 && origin(1) == 953, "native two-player Guitar origins");
-    const int split = project(340, 520, 260, 0);
+    const int split_projection = project(340, 520, 260, 0);
     layout = 1;
     p2 = 0;
     auto init = [&]() {
@@ -97,25 +97,17 @@ static void verify_guitar_lanes(bool hooked) {
         reset = 42;
         if (hooked) {
             guitar::layout_init(c);
-            uint32_t version[5]{0, 0, 0, 0, 0x4000};
-            c.rcx = reinterpret_cast<uintptr_t>(version);
-            guitar::lane_pass<false>(c);
-            check(bool(c.flags & 64) == bool(layout), "rear lane dispatch follows gameplay layout");
-            c.rcx = 0;
-            c.rdx = reinterpret_cast<uintptr_t>(version);
-            guitar::lane_pass<true>(c);
-            check(bool(c.flags & 64) == bool(layout), "front lane dispatch follows gameplay layout");
             check(reset == 0, "layout hook replays native reset");
         }
     };
     init();
     const int solo = project(340, 520, 260, 0);
-    check(origin(0) == 619 && origin(1) == 1487 && solo != split, "solo ARENA retains its own projection");
+    check(origin(0) == 619 && origin(1) == 1487 && solo != split_projection, "solo ARENA retains its own projection");
     p2 = 1;
     init();
     check(origin(0) == (hooked ? 285 : 619) && origin(1) == (hooked ? 953 : 1487),
           "only active P2 selects native split Guitar origins");
-    check(project(340, 520, 260, 0) == (hooked ? split : solo) && layout == !hooked,
+    check(project(340, 520, 260, 0) == (hooked ? split_projection : solo) && layout == !hooked,
           "native projection matches the lane layout for the current song");
     memory<uint32_t>(p.cabinet_instrument) = 0;
     init();
@@ -508,6 +500,14 @@ static void guitar_two_player_test() {
         editing.begin(a, b);
         a[16] = 9;
         editing.finish(a, b, false);
+        b[16] = 2;
+        b[20] = 33;
+        editing.next_stage = true;
+        editing.resume(b);
+        check(b[16] == 12 && b[20] == 33, "stage reload restores only committed P2 edits");
+        b[20] = 41;
+        editing.resume(b);
+        check(b[20] == 41 && !editing.next_stage, "option restore is consumed once per stage");
     }
     check(a[16] == 4 && b[16] == 12 && !a.back() && b.back() == 19, "settings writes return to their own record");
     const auto saved_profile = target::selected;
@@ -572,9 +572,7 @@ static void guitar_two_player_test() {
     guitar::second_options = false;
     guitar::configure(hooks);
     guitar::register_extra_hooks(fixture, scenes, hooks);
-    check(hooks.size() == 56 && scenes.size() == 8 && hooks[0].site == &fixture.entry_single_store &&
-              hooks[52].site == &fixture.guitar_hit_layout && hooks[53].site == &fixture.guitar_hit_dispatch &&
-              hooks[54].site == &fixture.guitar_attack_skin && hooks[55].site == &fixture.guitar_combo_skin &&
+    check(hooks.size() == 60 && scenes.size() == 6 && hooks[0].site == &fixture.entry_single_store &&
               std::any_of(hooks.begin(), hooks.end(),
                           [&](const InlineHook& h) { return h.site == &fixture.guitar_card_read; }) &&
               std::any_of(hooks.begin(), hooks.end(),
@@ -594,8 +592,8 @@ static void guitar_two_player_test() {
               std::any_of(scenes.begin(), scenes.end(),
                           [&](const DiagnosticHook& d) { return d.address == fixture.entry_board_info.address; }) &&
               std::any_of(scenes.begin(), scenes.end(),
-                          [&](const DiagnosticHook& d) { return d.address == fixture.sprite_scissor_set.address; }),
-          "entry, card read, layout, audio pan, async entry, diff input and scissor hooks registered");
+                          [&](const DiagnosticHook& d) { return d.address == fixture.entry_touch_hit.address; }),
+          "entry, card read, layout, audio pan, async entry, diff input and touch hooks registered");
     uint32_t source = 0, version[5]{};
     fixture.entry_instrument_source = reinterpret_cast<uintptr_t>(&source);
     for (source = 0; source < 2; ++source)
@@ -1239,6 +1237,8 @@ static void guitar_two_player_test() {
         }
     std::vector<uint8_t> records(target::layout::guitar_options_stride + sizeof(a));
     fixture.guitar_options = reinterpret_cast<uintptr_t>(records.data());
+    std::vector<uint8_t> profiles(records.size());
+    fixture.guitar_profile_playstyle = reinterpret_cast<uintptr_t>(profiles.data());
     unsigned owner[32]{};
     auto ptr = reinterpret_cast<uintptr_t>(owner);
     fixture.selection_owner = reinterpret_cast<uintptr_t>(&ptr);
@@ -1250,6 +1250,8 @@ static void guitar_two_player_test() {
             for (unsigned side : {0u, 1u}) {
                 one = 4;
                 two = 6;
+                profiles[16] = 5;
+                profiles[target::layout::guitar_options_stride + 16] = 6;
                 guitar::admitted = joined;
                 InlineContext c{};
                 c.rdi = ptr;
@@ -1259,7 +1261,11 @@ static void guitar_two_player_test() {
                 check(c.rdx == 8 && guitar::second_options == edit && one == (edit ? 6 : 4),
                       "only native P2 settings request can switch the shared editor");
                 one = 9;
+                profiles[16] = 9;
                 guitar::end_options(true);
+                check(profiles[16] == (edit ? 5 : 9) &&
+                          profiles[target::layout::guitar_options_stride + 16] == (edit ? 9 : 6),
+                      "the shared editor commits only to the requesting player's persistent playstyle");
                 check(one == (edit ? 4 : 9) && two == (edit ? 9 : 6), "write settings to the requesting player only");
             }
     guitar::admitted = false;
@@ -1276,7 +1282,7 @@ static void guitar_two_player_test() {
                     check(c.rdi == mix && mix == (substitute ? 9 : part),
                           "menu-only audio selection preserves playable tracks");
                 }
-    // 6. Hook-level guitar_diff_input isolation & restoration, HUD clip fix, and audio pan checks.
+    // 6. Hook-level guitar_diff_input isolation & restoration, native ARENA controllers, and audio pan checks.
     {
         uint32_t cab1 = 0x1E0u, cab2 = 0x20u, p1_held = 0x10u, gtr1 = 0x67u, p2_held = 0u, gtr2 = 0x62u;
         fixture.p1_cabinet_input = reinterpret_cast<uintptr_t>(&cab1);
@@ -1313,113 +1319,8 @@ static void guitar_two_player_test() {
                   cab1 == 0x1E0u && gtr1 == 0x67u,
               "guitar_diff_input_hook isolates P2 and restores globals");
 
-        // Two aligned 256-byte gauge parents at +0xD0 per 0x1B0 player stride.
-        alignas(8) uint8_t parent[2][256]{}, label[2][256]{}, eff[2][256]{};
-        alignas(8) uint8_t gfm[2][256]{}, effgf00[2][256]{}, tint0[2][256]{}, tint1[2][256]{};
-        int asset_dummy = 1;
-        for (uint8_t* node : {parent[0], parent[1], label[0], eff[0], label[1], gfm[0], effgf00[0], tint0[0], tint1[0]})
-            *reinterpret_cast<void**>(node + target::layout::asset) = &asset_dummy;
-        // eff[1] has no asset pointer: a missing asset is skipped safely.
-        *reinterpret_cast<uint8_t**>(parent[0] + 0) = label[0];
-        *reinterpret_cast<uint8_t**>(parent[0] + 8) = eff[0];
-        *reinterpret_cast<uint8_t**>(parent[1] + 0) = label[1];
-        *reinterpret_cast<uint8_t**>(parent[1] + 8) = eff[1];
-        *reinterpret_cast<uint8_t**>(label[0] + 0) = gfm[0];
-        *reinterpret_cast<uint8_t**>(label[0] + 8) = effgf00[0];
-        *reinterpret_cast<uint8_t**>(gfm[0] + 0) = tint0[0];
-        *reinterpret_cast<uint8_t**>(effgf00[0] + 0) = tint1[0];
-        std::vector<uint8_t> gauge(3000);
-        *reinterpret_cast<uint8_t**>(gauge.data() + 0xD0u) = parent[0];
-        *reinterpret_cast<uint8_t**>(gauge.data() + 0x1B0u + 0xD0u) = parent[1];
-        fixture.result_find_child = reinterpret_cast<uintptr_t>(+[](uint8_t* p, const char* name) -> uint8_t* {
-            if (!p || !name)
-                return nullptr;
-            if (std::strcmp(name, "gdg_gauge_gfm_label") == 0)
-                return *reinterpret_cast<uint8_t**>(p + 0);
-            if (std::strcmp(name, "gdg_gauge_effgf01") == 0)
-                return *reinterpret_cast<uint8_t**>(p + 8);
-            if (std::strcmp(name, "gdg_gauge_gfm") == 0)
-                return *reinterpret_cast<uint8_t**>(p + 0);
-            if (std::strcmp(name, "gdg_gauge_effgf00") == 0)
-                return *reinterpret_cast<uint8_t**>(p + 8);
-            if (std::strcmp(name, "gdg_sgau_gau00.png") == 0)
-                return *reinterpret_cast<uint8_t**>(p + 0);
-            return nullptr;
-        });
-        const auto saved_animation_label = fixture.animation_label_lookup;
-        fixture.animation_label_lookup = reinterpret_cast<uintptr_t>(+[](void*, const char* name) -> int {
-            return std::strcmp(name, "min") == 0 ? 60 : std::strcmp(name, "max") == 0 ? 1060 : -1;
-        });
-        uintptr_t fake_hud_root = 1;
         uint8_t layout_buf[4]{0, 0, 1, 0};
-        cabinet = 1;
-        fixture.hud_root = reinterpret_cast<uintptr_t>(&fake_hud_root);
-        fixture.hud_gauge_state = reinterpret_cast<uintptr_t>(gauge.data());
         fixture.guitar_layout = reinterpret_cast<uintptr_t>(layout_buf);
-        fixture.guitar_combo_players = 0;
-        guitar::hud_clip_fix();
-        check((label[0][target::layout::playback_flags] & 0x80u) != 0 &&
-                  (eff[0][target::layout::playback_flags] & 0x80u) != 0 &&
-                  (label[1][target::layout::playback_flags] & 0x80u) != 0 &&
-                  (eff[1][target::layout::playback_flags] & 0x80u) == 0,
-              "hud_clip_fix marks 3 valid gauge children and skips missing asset");
-        check(*reinterpret_cast<uint8_t**>(gauge.data() + 224) == gfm[0] &&
-                  *reinterpret_cast<uint8_t**>(gauge.data() + 240) == effgf00[0] &&
-                  *reinterpret_cast<uint8_t**>(gauge.data() + 248) == tint0[0] &&
-                  *reinterpret_cast<uint8_t**>(gauge.data() + 256) == tint1[0] &&
-                  *reinterpret_cast<int32_t*>(gauge.data() + 232) == 60 &&
-                  *reinterpret_cast<int32_t*>(gauge.data() + 236) == 1060 &&
-                  gauge[2975] == 0xFF &&
-                  *reinterpret_cast<uint8_t**>(gauge.data() + 0x1B0u + 224) == nullptr &&
-                  gauge[2976] == 0,
-              "hud_clip_fix caches P1 gauge children, min/max and tint byte without touching P2");
-        fixture.animation_label_lookup = saved_animation_label;
-        static int scissor_calls = 0;
-        static int sx = 0, sy = 0, sw = 0, sh = 0;
-        guitar::native_sprite_scissor_set = +[](int x, int y, int w, int h) -> intptr_t {
-            sx = x, sy = y, sw = w, sh = h;
-            return 1;
-        };
-        guitar::native_sprite_scissor_clip = +[](void*) -> intptr_t { return ++scissor_calls; };
-        check(guitar::sprite_scissor_clip_hook(eff[1]) == 0 && scissor_calls == 0 &&
-                  guitar::sprite_scissor_clip_hook(parent[0]) == 1 && scissor_calls == 1,
-              "sprite_scissor_clip_hook skips missing child and falls back for unrelated parent");
-        check(guitar::sprite_scissor_clip_hook(label[0]) == 1 && sx == 180 && sy == 662 && sw == 300 && sh == 28 &&
-                  guitar::sprite_scissor_clip_hook(label[1]) == 1 && sx == 802 && sy == 662 && sw == 300 && sh == 28,
-              "sprite_scissor_clip_hook applies per-player gauge scissor coordinates");
-        fake_hud_root = 0;
-        guitar::hud_clip_fix();
-        check(guitar::gauge_clips[0][0] == nullptr && guitar::gauge_clips[0][1] == nullptr &&
-                  guitar::gauge_clips[1][0] == nullptr && guitar::gauge_clips[1][1] == nullptr,
-              "hud_clip_fix clears gauge_clips when fake_hud_root is 0");
-        fixture.result_find_child = 0;
-
-        {
-            uintptr_t combo_records[36]{};
-            combo_records[1] = reinterpret_cast<uintptr_t>(label[0]);
-            combo_records[19] = reinterpret_cast<uintptr_t>(label[1]);
-            const auto saved_combo_players = fixture.guitar_combo_players;
-            const auto saved_result_set_offset = fixture.result_set_offset;
-            fixture.guitar_combo_players = reinterpret_cast<uintptr_t>(combo_records);
-            static void* moved_combo = nullptr;
-            fixture.result_set_offset = reinterpret_cast<uintptr_t>(+[](void* node, float x, float y, float z) -> void {
-                if (x == -1560.f && y == 0.f && z == 0.f) {
-                    moved_combo = node;
-                }
-            });
-            *reinterpret_cast<float*>(label[0]) = 1696.5f;
-            *reinterpret_cast<float*>(label[1]) = 1696.5f;
-            guitar::separate_split_combos(fixture);
-            check(moved_combo == static_cast<void*>(label[0]) && *reinterpret_cast<float*>(label[1]) == 1696.5f,
-                  "separate_split_combos moves only label[0] when P1 x matches");
-            *reinterpret_cast<float*>(label[0]) = 136.5f;
-            moved_combo = nullptr;
-            guitar::separate_split_combos(fixture);
-            check(moved_combo == nullptr, "separate_split_combos leaves label[0] in place when not offset");
-            fixture.guitar_combo_players = saved_combo_players;
-            fixture.result_set_offset = saved_result_set_offset;
-        }
-
         uint8_t p_act[2]{1, 1};
         uint8_t opt_p2_act = 1, prev_silent = 0, prev_check = 0;
         fixture.player_active = reinterpret_cast<uintptr_t>(p_act);
@@ -1429,72 +1330,183 @@ static void guitar_two_player_test() {
         cabinet = 1;
         machine = 3;
         {
-            uint8_t* table[720]{};
-            for (int i = 0; i < 2; ++i)
-                for (int l = 0; l < 5; ++l)
-                    table[i * 360 + 3 + l] = label[i];
-            table[0] = label[0];
-            table[1] = label[0];
-            table[361] = label[1];
-            static void* last_layout = nullptr;
-            last_layout = nullptr;
-            const auto saved_table = fixture.hit_effect_2d_table, saved_label = fixture.animation_label,
-                       saved_age = fixture.hit_effect_2d_short_age;
-            int32_t state[1440]{};
-            static int hit_calls = 0;
-            hit_calls = 0;
-            for (int i = 0; i < 1440; ++i)
-                state[i] = 7;
-            fixture.hit_effect_2d_table = reinterpret_cast<uintptr_t>(table);
-            fixture.animation_label = reinterpret_cast<uintptr_t>(+[](void*, const char* name) {
-                if (std::strcmp(name, "open00") == 0)
-                    ++hit_calls;
+            namespace afp = guitar::arena;
+            check(afp::scaled_y(-1.f, .64f, true) == .64f && afp::scaled_y(-1.f, .64f, false) == -.64f,
+                  "the bottom speaker is upright and the top speaker keeps its native orientation");
+            check(afp::gauge_edge(true) == 0 && afp::gauge_edge(false) == 720 &&
+                      std::abs(afp::gauge_scale * 375.f - 240.f) < .001f,
+                  "normal and reverse gauges fit the lane at their respective screen edges");
+            InlineContext event_ctx{};
+            event_ctx.rax = 11;
+            afp::strike(event_ctx);
+            check((event_ctx.flags & 64) && event_ctx.rbp == 11, "solo preserves native dispatch and flags");
+            static int result, graph;
+            static void* hidden;
+            fixture.result_find_child = reinterpret_cast<uintptr_t>(+[](void*, const char* name) -> void* {
+                if (!strcmp(name, "gdg_nr_all"))
+                    return &result;
+                return !strcmp(name, "gdg_skill_position") ? &graph : nullptr;
             });
-            fixture.hit_effect_2d_short_age = reinterpret_cast<uintptr_t>(state + 9);
-            InlineContext skin_ctx{};
-            guitar::split_effect_skin(skin_ctx);
-            check(!(skin_ctx.flags & 64), "Split effects select per-player texture banks");
-            const auto saved_result_set_offset = fixture.result_set_offset;
-            fixture.result_set_offset = reinterpret_cast<uintptr_t>(+[](void* node, float x, float y, float z) {
-                if (x == 0.f && y == -47.f && z == 0.f)
-                    last_layout = node;
-            });
-            auto hit = [&](bool admit, uint64_t r13, uint32_t mask, uint8_t open) {
-                struct {
-                    InlineContext c{};
-                    uint8_t stack[0xD8]{};
-                } h;
-                h.stack[0xD0] = open;
-                h.c.rax = 11;
-                h.c.r13 = r13;
-                h.c.r12 = mask;
-                h.c.flags = 0x246;
-                h.c.rbp = 0x12345678;
-                guitar::admitted = admit;
-                guitar::hit_dispatch(h.c);
-                return h;
+            fixture.result_set_visible =
+                reinterpret_cast<uintptr_t>(+[](void* node, bool visible) { hidden = visible ? nullptr : node; });
+            event_ctx.rdx = reinterpret_cast<uintptr_t>("gdg_nr_all");
+            for (unsigned joined : {0u, 1u}) {
+                p_act[1] = uint8_t(joined);
+                hidden = nullptr;
+                guitar::result_root(event_ctx);
+                check(event_ctx.rax == reinterpret_cast<uintptr_t>(&result) && hidden == (joined ? &graph : nullptr),
+                      "only the split results suppress the skill graph over the character");
+            }
+            std::array<uint8_t, 7600> play{};
+            fixture.guitar_play = reinterpret_cast<uintptr_t>(play.data());
+            afp::Lane lane{};
+            const unsigned hitId = 1, gradeId = 2;
+            std::memcpy(lane.bytes + afp::attack + 16 + 8, &hitId, 4);
+            std::memcpy(lane.bytes + afp::judge + 8, &gradeId, 4);
+            fixture.arena_lane = reinterpret_cast<uintptr_t>(&lane);
+            static afp::Point points[4]{};
+            static afp::Point line_scale{};
+            auto read_point = +[](unsigned id, unsigned prop, afp::Point* point) -> int {
+                if (id == 3 && prop == 4099) {
+                    *point = line_scale;
+                    return 0;
+                }
+                if (!id || id > 3 || prop != 4104)
+                    return -1;
+                *point = points[id];
+                return 0;
             };
-            const auto p1 = hit(true, 0, 5, 0);
-            check(hit_calls == 2 && state[0] == 1 && state[1] == 7 && state[2] == 1 && state[9] == 0 &&
-                      state[11] == 0 && state[720] == 7 && !(p1.c.flags & 64) && last_layout == label[0],
-                  "P1 chord hit lays out slot-0 nodes and updates only P1 hit state");
-            hit_calls = 0;
-            const auto open_hit = hit(true, 1, 1, 1);
-            check(hit_calls == 5 && state[720] == 1 && state[724] == 1 && state[729] == 0 && state[733] == 0 &&
-                      state[1] == 7 && !(open_hit.c.flags & 64) && last_layout == label[1],
-                  "P2 open-lane hit lays out slot-1 node without touching P1 state");
-            hit_calls = 0;
-            const auto off = hit(false, 0, 5, 0);
-            guitar::split_effect_skin(skin_ctx);
-            check((skin_ctx.flags & 64) != 0, "Solo keeps the Arena effect textures");
-            check(hit_calls == 0 && (off.c.flags & 64) && off.c.rbp == 11,
-                  "Disabled hit leaves state untouched and sets flag");
-            fixture.hit_effect_2d_table = saved_table;
-            fixture.animation_label = saved_label;
-            fixture.hit_effect_2d_short_age = saved_age;
-            fixture.result_set_offset = saved_result_set_offset;
+            auto write_point = +[](unsigned id, unsigned prop, const afp::Point* point) -> int {
+                if (id == 3 && prop == 4099) {
+                    line_scale = *point;
+                    return 0;
+                }
+                if (!id || id > 3 || prop != 4104)
+                    return -1;
+                points[id] = *point;
+                return 0;
+            };
+            fixture.arena_get = reinterpret_cast<uintptr_t>(&read_point);
+            fixture.arena_set = reinterpret_cast<uintptr_t>(&write_point);
+            for (float shift : {-501.f, 501.f}) {
+                for (float y : {90.f, 234.f, 380.f, 754.f, 873.f}) {
+                    points[1] = {960, y};
+                    points[2] = {930, y + 75.f};
+                    afp::effects(shift);
+                    check(points[1].x == 960 + shift && points[2].x == 930 + shift && points[1].y == y &&
+                              points[2].y == y + 75.f,
+                          "native judgment and hit keep independent vertical positions at every line height");
+                }
+            }
+            afp::LineMirror reflected;
+            points[3] = {1462.5f, 540.f};
+            line_scale = {1.f, 1.f};
+            for (float y : {796.f, 800.f, 920.f}) {
+                reflected.update(3, y);
+                check(points[3].x == 1462.5f && points[3].y == 2 * y - 540.f && line_scale.y == -1.f,
+                      "the downward arrow follows the live hit line without accumulating movement");
+            }
+            play[4236] = 29;
+            play[4237] = 113;
+            play[4184] = 9;
+            play[4185] = 34;
+            play[4202] = 1;
+            play[7510] = 1;
+            play[4239] = 1;
+            const auto saved = play;
+            afp::swap_settings();
+            check(play[4236] == 113 && play[4202] == 0 && play[4184] == 34 && play[7510] == 0 && play[4238] == 1,
+                  "P2 update reads P2 line height, reverse, shutter and lefty");
+            afp::swap_settings();
+            check(play == saved, "P2 lane update restores native P1 options");
+            static void* recipient;
+            static int grade;
+            auto route_grade = +[](void* controller, int value, uint8_t, uint8_t) -> uintptr_t {
+                recipient = controller;
+                grade = value;
+                return 13;
+            };
+            fixture.arena_grade = fixture.arena_miss = reinterpret_cast<uintptr_t>(route_grade);
+            afp::ready = true;
             guitar::admitted = true;
+            event_ctx.rcx = fixture.guitar_play;
+            for (unsigned height : {0u, 50u, 118u, 150u, 176u}) {
+                play[4237] = uint8_t(height);
+                for (unsigned side : {0u, 1u}) {
+                    event_ctx.rdx = side;
+                    afp::line_position(event_ctx);
+                    check(event_ctx.r8 == (side ? height : 29u),
+                          "note projection and hit effects read the same player's movable line");
+                }
+            }
+            afp::ready = false;
+            afp::line_position(event_ctx);
+            check(event_ctx.r8 == 29u, "solo note projector preserves the original line load");
+            afp::ready = true;
+            event_ctx.rcx = reinterpret_cast<uintptr_t>(lane.bytes + afp::judge);
+            for (unsigned side : {0u, 1u}) {
+                event_ctx.r13 = side;
+                for (unsigned value = 0; value <= 5; ++value) {
+                    event_ctx.rdx = value;
+                    current_inline_param = value == 4 ? 2 : 1;
+                    event_ctx.rcx = reinterpret_cast<uintptr_t>(lane.bytes + afp::judge + (value == 4 ? 32 : 0));
+                    afp::grade(event_ctx);
+                    check(grade == int(value) &&
+                              recipient ==
+                                  (side ? afp::other.bytes : lane.bytes) + afp::judge + (value == 4 ? 32 : 0) &&
+                              event_ctx.rax == 13,
+                          "all native grades and misses use the correct controller");
+                }
+            }
+            current_inline_param = 0;
+            fixture.arena_fret = reinterpret_cast<uintptr_t>(+[](int side, int changed, int) {
+                if (!side)
+                    gd::guitar::arena::active().bytes[0xc0] ^= uint8_t(changed);
+            });
+            event_ctx.rcx = 1;
+            event_ctx.rdx = 9;
+            afp::other.bytes[0xc0] = 1;
+            afp::fret(event_ctx);
+            check(!lane.bytes[0xc0] && afp::other.bytes[0xc0] == 8 && play[4239] && !play[4238],
+                  "only P2's fret state changes and handedness is restored");
+            static unsigned mask;
+            fixture.arena_attack = reinterpret_cast<uintptr_t>(+[](void* controller, int fret, uint8_t left, uint8_t) {
+                if (controller == afp::other.bytes + afp::attack && left)
+                    mask |= 1u << fret;
+            });
+            struct Pick {
+                InlineContext c{};
+                uint8_t stack[0xd8]{};
+            } pick;
+            pick.c.r13 = 1;
+            pick.c.r12 = 5;
+            play[4199] = 1;
+            mask = 0;
+            afp::strike(pick.c);
+            check(mask == 5 && !(pick.c.flags & 64), "P2 chord reaches only the selected native frets");
+            pick.stack[0xd0] = 1;
+            afp::strike(pick.c);
+            check(mask == 31, "open pick reaches all five native frets");
+            afp::ready = false;
+            namespace title = guitar::transition;
+            fixture.guitar_write_chart = reinterpret_cast<uintptr_t>(
+                +[](uintptr_t, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned level, uintptr_t, uintptr_t,
+                    uint8_t) -> uintptr_t { return level; });
+            *reinterpret_cast<uintptr_t*>(pick.c.native_rsp() + 0x30) = 405;
+            pick.c.r8 = 2;
+            pick.c.r9 = 1;
+            pick.c.rbp = 80;
+            title::confirm(pick.c);
+            check(pick.c.rax == 405 && title::selected == -1, "the native title still renders the first chart");
+            pick.c.rax = 0;
+            pick.c.rbp = 84;
+            title::confirm(pick.c);
+            check(pick.c.rax == 0 && title::selected == 6, "P2 Bass Extreme uses its grid tile without replacing P1");
+            pick.c.r8 = 4;
+            title::confirm(pick.c);
+            check(pick.c.rax == 405 && title::selected == -1, "invalid chart falls back to native presentation");
         }
+
         InlineContext opt_c{};
         opt_c.rax = 1;
         guitar::options_p2_slot(opt_c);
