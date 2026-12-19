@@ -147,12 +147,11 @@ Enable both options to start Display Studio and launch the game automatically af
 Open **Patches** beside **Settings**. All switches default to off.
 Changes apply on the next game launch.
 
-- **Fast startup** processes ready resources together and prepares the
-  font cache in `%LOCALAPPDATA%\gd-arena-fix\glyphs-v1.bin` during device
-  setup. On standalone machines a three-second timer runs alongside reader checks, requests
-  and resource loading. The first launch builds the cache. Clearing the
-  switch disables cache use and restores native startup on the next launch.
-  See the [startup profile](startup-profile.md).
+- **Fast startup** processes ready resources together, skips separate jacket
+  archive preloading and caches font glyphs. On standalone cabinets the
+  session wait can overlap device checks and local loading. Turning the
+  switch off restores the original startup sequence on the next launch.
+  See [how Fast startup works](startup-profile.md).
 - **Fast login** skips the waits for card information, successful PIN or
   registration feedback, the player board, first-play and payment notices,
   and the final caution. It also unlocks plan input sooner. Brief flashes

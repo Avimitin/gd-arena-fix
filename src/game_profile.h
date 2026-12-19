@@ -426,7 +426,7 @@ struct Profile {
         session_board_count;
     Site entry_abort_check;
     uintptr_t entry_abort_skip;
-    Site entry_touch_hold;
+    Site startup_jacket_prewarm, entry_touch_hold;
     uintptr_t entry_touch_button_counts;
     RoutingProfile routing;
 };
@@ -908,7 +908,7 @@ inline constexpr Profile delta(
     S(0x1802C7070, "488bc45741544155415641574881eca0010000"), S(0x1802C3F90, "4c8bdc4154415641574883ec50"),
     S(0x1802C65A0, "48895c2408574883ec30"), S(0x1803C8FAB, "85ff0f84ba090000"), 0x1803C996D,
     S(0x1802414EE, "80b888d04400010f85a3000000"), 0x18024159E, 0x182F75001, 0x182F75081, 0x182F7516C, 0x1B008EDEC,
-    0x1B008F1E8, S(0x1802405AA, "39b798d04400754e"), 0x180240600,
+    0x1B008F1E8, S(0x1802405AA, "39b798d04400754e"), 0x180240600, S(0x1801BC2F0, "40535541564881ecb0000000"),
     S(0x1802C3C70, "4883ec4848c7442420feffffff"), 0x1806036BC,
     RoutingProfile(234, 0x180584f88, 0x18062a040, 0x180057599, 0x18005759f, 0x180175fc0, 0x180175fc6,
                    S(0x1800575a2, "0f944424444885c07512e82fd81100"),

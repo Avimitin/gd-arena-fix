@@ -629,6 +629,12 @@ HK(file_retry, (InlineContext & c), const auto* path = reinterpret_cast<const ch
    c.rcx = retry_delay(*static_cast<int*>(at(target::get().startup_machine_stage)), uint32_t(c.rax),
                        {path, strnlen(path, 256)});
    c.step32(uint32_t(c.rbx = uint32_t(c.rbx) + 1u)));
+int64_t(__fastcall* original_jacket_prewarm)(const char*);
+HK(jacket_prewarm, (const char*)->int64_t,
+   static std::atomic<bool> logged{false};
+   if (!logged.exchange(true))
+       log("Fast startup: skipping jacket IFS pre-warm");
+   return 0);
 } // namespace
 
 FN(
@@ -688,6 +694,10 @@ FN(
         ? (hk(p.startup_fonts, init_fonts, &original_fonts), inline_hooks.push_back({&p.glyph_measure, outline}),
            inline_hooks.push_back({&p.glyph_draw, outline}))
         : log("Fast startup: glyph cache disabled (signature mismatch)");
+    if (ms(p.startup_jacket_prewarm))
+        hk(p.startup_jacket_prewarm, jacket_prewarm, &original_jacket_prewarm);
+    else
+        log("Fast startup: jacket pre-warm signature mismatch; retaining native pre-warm");
     return true)
 } // namespace startup
 
