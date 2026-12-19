@@ -32,9 +32,9 @@ P2 uses P2's chart. Restart the game after editing.
 
 Studio reads the selected video stream's metadata in the background. For
 AV1 and H.264 High 10, High 4:2:2 or High 4:4:4, it suggests converting a
-copy to 8-bit H.264 MP4 with 4:2:0 color. This hint uses the GeForce GTX
-10 series as a compatibility baseline, regardless of the editor PC's GPU.
-It leaves the file, saved path and launch controls alone. If Windows
+copy to 8-bit H.264 MP4 with 4:2:0 color. Studio uses the codec and
+profile to decide whether to show the hint. The hint leaves the file,
+saved path and launch controls unchanged. If Windows
 cannot identify the stream or profile, the hint stays hidden. A missing
 hint does not guarantee playback on a specific machine.
 
@@ -161,7 +161,7 @@ Changes apply on the next game launch.
   or player board during login. Restart the game to apply the change.
 - **Enable keyboard navigation** adds single-screen keyboard and instrument controls.
   Customize the shortcuts under **Key Bindings**.
-- **Two-player GuitarFreaks** requires **Enable keyboard navigation**. Scan the first card and press Pink + Pick on the guitar for that side. Scan the second card on the same reader to join on the other side. See [two-player setup](guitar-two-player.md).
+- **Two-player GuitarFreaks** requires **Enable keyboard navigation**. Scan the first card and press Purple + Pick or Start on the guitar for that side. Scan the second card on the same reader to join on the other side. See [two-player setup](guitar-two-player.md).
 - **Keep Live2D on results** keeps the main results character visible when
   the left output is disabled. You can also change this switch in the **Left**
   panel while that output is off. Both controls save `ForceResultLive2D` under

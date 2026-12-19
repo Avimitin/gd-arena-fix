@@ -1,35 +1,43 @@
-# Notes and display brightness
+# Note visibility
 
-## Dark fullscreen output
+## What controls the image
 
-If the entire screen, including the Spice overlay, becomes dark only while the
-game is focused, check HDR in the active fullscreen mode. An SDR desktop does
-not guarantee that the fullscreen output also uses SDR.
+The game controls note positions, hit timing and Hidden/Sudden visibility.
+**Note smoothing** changes the visual song position used when the game
+draws notes. See [note timing](note-timing.md) for the timing rules.
 
-Disable Windows HDR while that output mode is active, then restart the game.
-The setting is managed by Windows; the DLL does not enforce it on launch.
-Borderless windowed mode (`-w -windowborder 1`) can avoid the fullscreen color
-mode switch by retaining the desktop output.
+**Note skins** in Display Studio replaces the artwork for selected lanes.
+The **Hit effect** setting changes the flash at the judgement line.
+The two settings are independent. Clearing a file path restores the
+corresponding game artwork on the next launch. See
+[note skins and hit effects](config-gui.md#note-skins-and-hit-effects).
 
-Desktop resolution and the signal sent to the display can differ: GPU scaling
-can send a 4K signal from a 1080p desktop. Check **Active signal mode** in
-Windows Advanced display settings when comparing modes.
+The plugin draws the main canvas at the selected render resolution.
+Output routing can scale that canvas to the destination rectangle. The
+desktop resolution and the signal sent to a display can also differ.
 
-## Thin or faint notes
+## Checking dim output
 
-The main canvas renders at the selected output resolution without a final
-downsample. Layout coordinates and note opacity are unchanged.
-The native note path uses full alpha for upcoming notes when Hidden/Sudden options are disabled;
-its width helper depends on lane position, mode and skin rather than fall
-speed. This does not establish the opacity of final GPU pixels or perceived
-brightness during motion. Speed-dependent note visibility remains unresolved.
+If the entire image, including the Spice overlay, changes brightness when
+the game gains focus, check the active display mode and HDR setting.
+Windows manages the display's HDR state. Arena Fix does not set it on
+launch. Borderless mode keeps the desktop display mode.
+
+If only the notes look faint, check the selected note skins and the
+player's Hidden/Sudden settings. A change in apparent brightness during
+motion alone does not identify where the change occurs.
 
 ## Diagnostics
 
-Set `Diagnostics=1` to log note alpha, fall-speed scalar and visibility flags.
-With the game focused, **Ctrl+Shift+F8** saves matched `notes-*-canvas.bmp` and
-`notes-*-output.bmp` captures beside the DLL. Captures may briefly pause rendering.
+Set `Diagnostics=1` under `[display]` and restart. The log reports note
+alpha, the speed scalar and visibility flags. With the game focused, press
+**Ctrl+Shift+F8** to save a pair of images beside the DLL.
 
-Compare low and high fall speeds with the same skin and visibility options.
-The paired images show the main canvas and physical output before presentation;
-a static screenshot cannot measure display motion or the TV's brightness.
+| File | Contents |
+| --- | --- |
+| `notes-*-canvas.bmp` | The game's main render canvas |
+| `notes-*-output.bmp` | The physical backbuffer before presentation |
+
+The captures show the pixels at two stages of rendering. They cannot
+measure brightness at the display or motion between frames. Reading the
+surfaces back from the GPU can briefly pause rendering.

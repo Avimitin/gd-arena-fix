@@ -65,25 +65,10 @@ atlas catch-up does not replay every missed cell. Old per-object state is period
 The five-second log reports native ticks, held updates, interpolated draws
 and standalone sprite ticks; these counts are not GPU performance timings.
 
-## Validation and limits
+The animation option applies only to the paths described above. It leaves
+AFP, Live2D, song-clock filtering and judgement windows unchanged.
 
-Isolated tests execute the supported game image's native evaluator/update
-and GF/DM sprite loops using synthetic objects, with GPU drawing substituted.
-They verify 60 native ticks/callbacks per second at 120/144/240 updates/sec, child clocks,
-midpoint position and alpha, pose restoration, manual/stopped behavior, and
-the private register convention. Clock tests cover 60/90/120/144/240 Hz,
-irregular frame durations and stalls. Native sprite arithmetic is compared
-byte-for-byte against authored-step execution, including signed counter wrap
-and whole-day expiry. Off mode and 60 FPS are also checked.
-
-These are not full game tests. Menu flow, actual hit effects, loops/scene
-changes and frame cost on the target machine still require comparison.
-Unrelated scene counters and additional procedural effects have not all been
-converted. AFP, Live2D, song-clock filtering and judgment windows are not
-changed by this option. The earlier high-fall-speed transparency report is
-still unproven; this option should not be presented as its fix.
-
-## Input, judgment and sound status
+## Input, judgement and sound
 
 The main frame `0x1801A3910` calls `0x1800D9F40` at `0x1801A3B1A`.
 That dispatches the cabinet input object's vtable slot +16. In the identified
@@ -102,5 +87,5 @@ Audio playback is not a video-FPS setting. Further tracing identifies a
 separate sound-engine worker that updates drum edges, judges hits against
 playback position, and dispatches keysounds. The cabinet update above must
 not be treated as the complete drum-input path. See
-[Timing, input, audio and judgment line](timing.md) for addresses, the
-reproduced song-filter defect, and remaining end-to-end measurement limits.
+[Timing, input, audio and judgment line](timing.md) for the audio clock,
+input paths and limits of timing measurements.

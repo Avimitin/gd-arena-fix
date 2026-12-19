@@ -80,9 +80,8 @@ optional render interpolation. It does not throttle the main frame, cabinet
 input update, or gameplay callback. See [Animation timing](animations.md)
 for the covered paths, isolated tests, and remaining limits.
 
-Players have reported no noticeable timing mismatch after selecting the
-correct 120 FPS configuration, but faint notes at higher fall speeds remain
-under investigation. The mod does not claim to fix that behavior.
+[Note visibility](note-visibility.md) explains how to compare the main
+canvas and the output backbuffer when diagnosing faint notes.
 
 ## Optional Live2D suppression
 

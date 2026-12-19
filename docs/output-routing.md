@@ -444,12 +444,12 @@ that same context so the native handler's `GetClientRect` normalisation is exact
 rather than virtualised. `WM_DPICHANGED` re-resolves the routed geometry instead
 of accepting a scaled rectangle. The mod never changes the game's process-wide
 awareness; a system without `SetThreadDpiAwarenessContext` falls back to the
-process default. Mixed DPI hardware has not been validated.
+process default.
 
-## Known limits and pending validation
+## Output requirements and limits
 
-- The packaged file uses Spice2x for Main alone. For manual testing of the
-  router on one screen use `CustomRouting=1` and `-gdalayout 4`. Setting
+- The packaged file uses Spice2x for Main alone. To route outputs on one screen,
+  use `CustomRouting=1` and `-gdalayout 4`. Setting
   `[outputs] Enabled=0` in `gd-arena-fix.ini`
   disables the entire plugin after restart.
 - The game's rendering device remains windowed. Visible exclusive routes have their
@@ -465,27 +465,7 @@ process default. Mixed DPI hardware has not been validated.
   logged per route and never count as displayed.
 - Overlapping borderless rectangles are honoured as configured. Exclusive routes
   require a separate monitor each.
-- Exclusive hardware validation on this development host: one RTX 2070 SUPER
-  output at 3840x2160/120 Hz, each of the four roles individually, actual
-  `Windowed=FALSE`, pixel readback, synchronized subsequent frames, forced CPU
-  transfer, factory-hook bypass, cadence/focus takeover after main failure,
-  unsupported-mode rejection, all-off, source reset and desktop
-  geometry restoration. Run `gd-routing-test --test-exclusive-d3d` explicitly to
-  exercise 1 through the available number of physical displays (up to four).
-  This test temporarily takes fullscreen ownership and is not in normal CTest.
-- A real GuitarFreaks Delta boot using spice2x 2026-09-01, `-gdalayout 4` and
-  windowed mode off presented Main, Left, Right and Touch in separate runs on
-  one physical 3840x2160/120 Hz monitor. The log confirmed exclusive mode,
-  shared GPU transfer, the selected source slot, and frames presented for each.
-- **Exclusive validation still required:** simultaneous two/three/four physical
-  monitors, physical cross-GPU transfer, Alt+Tab/reconnection on other drivers,
-  and gameplay under spice2x. Synthetic tests cover all 16 enabled-role subsets
-  and conflicts; they do not establish hardware compatibility or performance.
-- **Not yet validated on hardware:** four physical displays, a real touch panel,
-  mixed refresh/DPI, cross-GPU output and in-game menus/gameplay/Live2D with
-  routing enabled. Synthetic inventories, real D3D readback and the binary
-  fixtures cannot establish those. The per-side Live2D gate itself is proven
-  statically (static character table, screen table and one draw callback per
-  screen) and byte-verified against the supported image, but the visual result
-  of one side drawing a character while the other does not has not been
-  observed on hardware.
+
+The optional `gd-routing-test --test-exclusive-d3d` command temporarily
+takes fullscreen ownership of the available displays, up to four. It is
+excluded from the default CTest run.

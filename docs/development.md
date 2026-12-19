@@ -2,7 +2,7 @@
 
 [Gameplay performance captures](frame-profiling.md) covers the opt-in launcher control, local trace viewer export, resource sampling and optional Windows stack recording.
 
-See the [graphics performance audit](graphics-performance-audit.md) for 144 Hz frame pacing, the shared video transfer path and the opt-in D3D benchmark.
+See [graphics performance and video transfer](graphics-performance-audit.md) for the shared texture queue and optional graphics benchmark.
 
 ## Native configuration editor
 
@@ -20,7 +20,7 @@ node tests/config_editor_ui.cjs
 
 The test opens the desktop editor with a disposable WebView2 profile and INI. It exercises both a screen and a clickable output label, all three languages, save, reload, the absence of INI backups, recording requests and validation. Build `gd-config-editor-test` alongside the editor. The test copies it to a temporary game directory as a stand-in for Spice and checks the arguments received through **Save & Start**. To refresh the cabinet screenshots used in both READMEs, run `node tests/config_editor_ui.cjs build/release/dist/gd-arena.exe --screenshots`. See [Configuration editor](config-gui.md) for the user controls.
 
-### Live2D framing investigation
+### Live2D framing
 
 The Delta build computes the bounds of a drawable in `0x1800C30B0`.
 The underlying Cubism model is reached through the game model at offset
@@ -37,8 +37,7 @@ using the renderer's dynamic visibility bit and drawable opacity, and
 caches the correction per model instance. The bounds come from geometry
 before clipping, so a visible mesh extending beyond a mask can influence
 the fit. Recomputing every frame would turn pose changes into camera
-movement. Tests cover framing math with synthetic meshes. Check full-body,
-bust and asymmetrical models in the game before release.
+movement.
 
 ### Cabinet navigation input
 
@@ -85,11 +84,9 @@ The PMX rasterizer culls counterclockwise faces in screen coordinates
 for single-sided materials, matching the D3D9 pass.
 
 CSS applies percentages to the full 1080 × 1920 portrait surface.
-Comparing the jacket corners and facial landmarks in a recording of Rio
-gives an estimated 540 × 960 destination at (−10, −45) in the 1280 × 720
-sample result. Clip after placement so the visible height does not change
-the drag distance or zoom pivot. The score background and rank are
-illustrative layers adapted from a supplied result screenshot.
+The preview clips the portrait after placement. Drag distances and the
+zoom pivot use the full portrait area. The score background and rank
+provide a visual reference for positioning.
 
 ## Build
 
