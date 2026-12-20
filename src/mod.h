@@ -167,6 +167,8 @@ inline Modes enumerate(IDirect3D9Ex* fac, const std::wstring& dev) {
 
 struct Config {
     unsigned width = 1920, height = 1080, refresh = 60, animation_timing = 0;
+    unsigned hand_sync_ms = 0;
+    bool hand_sync_judge_at_pick = false, hand_sync_replacement_miss = true;
     bool diagnostics = false, profile_notes = false, disable_live2d = true, disable_side_compositing = true,
          note_smoothing = true, autoplay = false, guitar_two_player = false, keyboard_navigation = false,
          fast_login = false, fast_startup = false, live2d_auto_fit = true;

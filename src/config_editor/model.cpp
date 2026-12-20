@@ -178,7 +178,8 @@ FN(
                              };
     for (std::wstring s : {L"Width=1920", L"Height=1080", L"Refresh=60", L"AnimationTiming=0", L"NoteSmoothing=1",
                            L"Diagnostics=0", L"DisableLive2D=1", L"DisableSideCompositing=1", L"KeyboardNavigation=0",
-                           L"FastLogin=0", L"ExperimentalGuitar2P=0", L"AutoPlay=0", L"FastStartup=0"})
+                           L"FastLogin=0", L"ExperimentalGuitar2P=0", L"HandSync=0", L"HandSyncMs=100", L"AutoPlay=0",
+                           L"FastStartup=0"})
         add(L"display", s.substr(0, s.find(L'=')).c_str(), s.substr(s.find(L'=') + 1).c_str());
     add(L"launcher", L"AutoStartGame", L"0"); add(L"launcher", L"ExtraFlags", L"");
     add(L"backgrounds", L"SongSelect", L""); add(L"backgrounds", L"Gameplay", L"");
@@ -324,8 +325,9 @@ FN(
                (w == 3840 && h == 2160)),
          issue(L"display.width", L"Choose a supported Main render resolution."));
     integer(L"display.refresh", 60, UINT32_MAX); integer(L"display.animationtiming", 0, 2);
+    integer(L"display.handsyncms", 0, 100);
     for (std::wstring k : {L"notesmoothing", L"diagnostics", L"faststartup", L"fastlogin", L"keyboardnavigation",
-                           L"experimentalguitar2p", L"autoplay"}) boolean(L"display." + k);
+                           L"experimentalguitar2p", L"handsync", L"autoplay"}) boolean(L"display." + k);
     if (on(L"display.keyboardnavigation")) {
         std::vector<std::pair<std::wstring, gd::navigation::Binding>> assigned;
         for (auto sp : gd::navigation::bindings) {

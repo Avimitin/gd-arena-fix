@@ -6,6 +6,7 @@
 #include "characters.h"
 #include "frame_profile.h"
 #include "guitar_two_player.h"
+#include "hand_sync.h"
 #include "live2d.h"
 #include "navigation.h"
 #include "note_clock.h"
@@ -523,6 +524,7 @@ FN(
     auto scenes = timing ? scene_timing_hooks() : std::vector<DiagnosticHook>{};
     auto scene_patches = timing ? scene_timing_patches() : std::vector<const target::Patch*>{};
     const auto autoplay = detect_autoplay(config.autoplay);
+    WHEN(hand_sync::ticks(config.hand_sync_ms) && autoplay == AutoplayMode::Off, hand_sync::configure(p, scenes));
     auto inline_hooks = timing ? scene_inline_hooks(autoplay != AutoplayMode::Off) : std::vector<InlineHook>{};
     guitar::configure(inline_hooks); guitar::register_extra_hooks(p, scenes, inline_hooks);
     WHEN(config.guitar_two_player,
@@ -640,6 +642,12 @@ FN(
         throw;
     }(void)cursor_bridge.release();
     for (auto& br : bridges)(void) br.memory.release();
+    WHEN(hand_sync::ticks(config.hand_sync_ms),
+         autoplay != AutoplayMode::Off
+             ? log("Hand Sync inactive during AUTOPLAY")
+             : log("Hand Sync: %u ms (%u ticks), judge at %s, replacement miss=%d", config.hand_sync_ms,
+                   hand_sync::ticks(config.hand_sync_ms), config.hand_sync_judge_at_pick ? "pick" : "fret match",
+                   config.hand_sync_replacement_miss));
     WHEN(autoplay != AutoplayMode::Off,
          log("AUTOPLAY: %s; Wailing uses %s", autoplay == AutoplayMode::External ? "detected patches.json" : "built in",
              timing ? "15 elapsed 60 Hz ticks" : "the native 15-frame queue"));

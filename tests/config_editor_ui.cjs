@@ -413,7 +413,9 @@ async function test() {
         assert.equal(await page.locator("#tab-appearance").getAttribute("aria-pressed"),"true");
         await page.keyboard.press("ArrowRight");
         assert.equal(await page.locator("#tab-patches").getAttribute("aria-pressed"),"true");
-        assert.equal(await page.locator("#fields input[type=checkbox]").count(),6);
+        assert.equal(await page.locator("#fields input[type=checkbox]").count(),7);
+        assert(!await field("display.handsync").isChecked());
+        assert.equal(await field("display.handsyncms").inputValue(),"100");
         assert(!await field("outputs.forceresultlive2d").isChecked());
         assert(!await field("display.autoplay").isChecked());
         assert(!await field("display.keyboardnavigation").isChecked());
@@ -432,6 +434,8 @@ async function test() {
         await field("display.fastlogin").check();
         assert(!await field("display.experimentalguitar2p").isChecked());
         await field("display.experimentalguitar2p").check();
+        await field("display.handsync").check();
+        await field("display.handsyncms").fill("45");
         await field("outputs.forceresultlive2d").check();
         await field("display.autoplay").check();
         assert.match(await start.innerText(),/自动演奏/);
@@ -496,7 +500,7 @@ async function test() {
         const noteInp=field("notes.guitarred");
         await noteInp.fill(background);
         await page.waitForFunction(()=>document.querySelector('#app-notes [data-note-key="guitarred"] img')?.getAttribute("src")?.includes("/__preview/notes.guitarred"));
-        assert(await page.locator('#app-notes [data-note-key="guitarred"] img').isVisible());
+        await page.locator('#app-notes [data-note-key="guitarred"] img').waitFor({state:"visible"});
         await noteInp.locator("..").locator("button").last().click();
         assert.equal(await page.locator('#app-notes [data-note-key="guitarred"] img').count(),0);
         await page.locator("#instrument").selectOption("drum");
@@ -646,6 +650,8 @@ async function test() {
         assert.match(result,/KeyVolume=F8/);
         assert.match(result,/FastLogin=1/);
         assert.match(result,/ExperimentalGuitar2P=1/);
+        assert.match(result,/HandSync=1/);
+        assert.match(result,/HandSyncMs=45/);
         assert.match(result,/ForceResultLive2D=1/);
         assert.match(result,/AutoPlay=1/);
         assert.match(result,/FastStartup=1/);
@@ -666,6 +672,8 @@ async function test() {
         await page.locator("#language").selectOption("en");
         await page.locator("#tab-patches").click();
         assert(await field("display.autoplay").isChecked());
+        assert(await field("display.handsync").isChecked());
+        assert.equal(await field("display.handsyncms").inputValue(),"45");
         assert.equal(await start.innerText(),"Start Autoplay");
         if(process.env.GD_PATCHES_SCREENSHOT)
             await page.locator("#sheet").screenshot({path:process.env.GD_PATCHES_SCREENSHOT});

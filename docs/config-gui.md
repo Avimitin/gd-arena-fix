@@ -161,6 +161,11 @@ Changes apply on the next game launch.
   or player board during login. Restart the game to apply the change.
 - **Enable keyboard navigation** adds single-screen keyboard and instrument controls.
   Customize the shortcuts under **Key Bindings**.
+- **Hand Sync (GuitarFreaks)** lets you finish fretting up to 100 ms after a
+  pick on guitar or bass. Set the grace window in milliseconds. The game
+  grades the note when the frets match, so a late match can show SLOW.
+  Open notes keep their original behavior. See [Hand Sync](hand-sync.md)
+  for timing, optional INI settings and compatibility.
 - **Two-player GuitarFreaks** requires **Enable keyboard navigation**. Scan the first card and press Purple + Pick or Start on the guitar for that side. Scan the second card on the same reader to join on the other side. See [two-player setup](guitar-two-player.md).
 - **Keep Live2D on results** keeps the main results character visible when
   the left output is disabled. You can also change this switch in the **Left**

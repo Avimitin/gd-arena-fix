@@ -20,6 +20,12 @@ inline bool read_guitar_two_player(const wchar_t* path) {
 }
 inline Config read_config(const wchar_t* path) {
     Config r;
+    if (read_setting(L"HandSync", 0, path) == 1) {
+        const auto ms = read_setting(L"HandSyncMs", 100, path);
+        r.hand_sync_ms = ms <= 100 ? ms : 0;
+        r.hand_sync_judge_at_pick = read_setting(L"HandSyncJudgeAtPick", 0, path) == 1;
+        r.hand_sync_replacement_miss = read_setting(L"HandSyncReplacedPickCountsAsMiss", 1, path) != 0;
+    }
     r.width = read_setting(L"Width", 1920, path), r.height = read_setting(L"Height", 1080, path),
     r.refresh = read_setting(L"Refresh", 60, path), r.diagnostics = read_setting(L"Diagnostics", 0, path) != 0,
     r.disable_live2d = read_setting(L"DisableLive2D", 1, path) != 0,

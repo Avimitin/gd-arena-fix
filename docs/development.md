@@ -269,12 +269,15 @@ The trailing arguments are `DisableLive2D` (`0`/`1`), Refresh in Hz
 and `NoteSmoothing` (`0`/`1`). Side compositing suppression and note smoothing default to `0` in this test command.
 For note smoothing, use `--verify-image 'C:\path\to\gdxg.dll' 1 120 2 0 1`.
 
-Two optional arguments follow note smoothing. The first selects GuitarFreaks
+Three optional arguments follow note smoothing. The first selects GuitarFreaks
 two-player hooks (`0` off, `1` on, default `1` for verification only). The second
 selects the autoplay test case (`0` manual, `1` built-in, `2` simulated external
 patch, default `0`). For example, `--verify-image 'C:\path\to\gdxg.dll' 0 120 2 0 1 1 1`
 checks two-player hooks alongside built-in autoplay at 120 Hz. Repeat at 60 Hz
-to cover the native Wailing queue. Both INI switches default to off.
+to cover the native Wailing queue. The third argument requests Hand Sync
+(`0` off by default, `1` on). Use `--verify-image 'C:\path\to\gdxg.dll' 0 120 2 0 1 1 0 1`
+to exercise the [native Hand Sync judgment test](hand-sync.md#verification).
+All three INI switches default to off.
 
 Run all four combinations after changes to the character patches. The test
 checks instruction guards, MinHook relocation, the selected timing patches,

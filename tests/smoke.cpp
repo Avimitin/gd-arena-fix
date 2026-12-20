@@ -117,6 +117,7 @@ static void output_resolution_config_test() {
 #include "scene_timing.h"
 #include "inline_hook.h"
 #include "guitar_two_player_test.h"
+#include "hand_sync_test.h"
 #include "selection_diagnostics.h"
 #include "selection_motion.h"
 #include "note_clock.h"
@@ -1508,7 +1509,7 @@ static int verify_routed_image(const wchar_t* path, const wchar_t* mode) {
 }
 static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, unsigned animations,
                         bool disable_side_compositing, bool note_smoothing, bool guitar_two_player,
-                        gd::AutoplayMode autoplay) {
+                        gd::AutoplayMode autoplay, bool hand_sync) {
     const auto image_hash = gd::sha256_file(path);
     check(gd::target::select(image_hash), "supported game file selects one central address profile");
     std::ifstream file(path, std::ios::binary);
@@ -1548,6 +1549,7 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
     const auto& autoplay_sites = gd::target::get().autoplay_patches;
     const bool automatic = autoplay != gd::AutoplayMode::Off;
     gd::config.autoplay = autoplay == gd::AutoplayMode::BuiltIn;
+    gd::config.hand_sync_ms = hand_sync ? 100 : 0;
     if (autoplay == gd::AutoplayMode::External) {
         // Simulate Spice applying the full patch before loading Arena Fix.
         for (const auto& site : autoplay_sites) {
@@ -1557,6 +1559,8 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
         }
     }
     check(gd::detect_autoplay(gd::config.autoplay) == autoplay, "selected AUTOPLAY mode");
+    if (hand_sync && !automatic)
+        verify_hand_sync_guards();
     const auto& entry = gd::target::get().entry_single_store;
     const auto* store = static_cast<const uint8_t*>(gd::at(entry.address));
     int32_t displacement;
@@ -1698,6 +1702,7 @@ static int verify_image(const wchar_t* path, bool disable_live2d, unsigned fps, 
     verify_entry_count(false);
     verify_guitar_lanes(false);
     gd::install_timing_and_present();
+    verify_hand_sync_hooks(hand_sync && !automatic);
     for (size_t i = 0; i < autoplay_sites.size(); ++i) {
         const auto& site = autoplay_sites[i];
         const auto& expected = automatic ? site.after : site.before;
@@ -1905,6 +1910,10 @@ int wmain(int argc, wchar_t** argv) {
             timing_math_test();
             return 0;
         }
+        if (argc == 2 && wcscmp(argv[1], L"--test-hand-sync") == 0) {
+            hand_sync_test();
+            return 0;
+        }
         if (argc == 2 && wcscmp(argv[1], L"--test-inline-hook") == 0) {
             inline_hook_test();
             guitar_two_player_test();
@@ -1945,7 +1954,8 @@ int wmain(int argc, wchar_t** argv) {
                 argc >= 5 ? wcstoul(argv[4], nullptr, 10) : 120, argc >= 6 ? wcstoul(argv[5], nullptr, 10) : 2,
                 argc >= 7 && wcstoul(argv[6], nullptr, 10) != 0, argc >= 8 && wcstoul(argv[7], nullptr, 10) != 0,
                 argc < 9 || wcstoul(argv[8], nullptr, 10) != 0,
-                argc >= 10 ? static_cast<gd::AutoplayMode>(wcstoul(argv[9], nullptr, 10)) : gd::AutoplayMode::Off);
+                argc >= 10 ? static_cast<gd::AutoplayMode>(wcstoul(argv[9], nullptr, 10)) : gd::AutoplayMode::Off,
+                argc >= 11 && wcstoul(argv[10], nullptr, 10) != 0);
         if (argc >= 2 && wcscmp(argv[1], L"--rendering") == 0) {
             check(argc == 4 || argc == 5, "usage: --rendering WIDTH HEIGHT [discard|copy|flip]");
             output_width = gd::config.width = wcstoul(argv[2], nullptr, 10);

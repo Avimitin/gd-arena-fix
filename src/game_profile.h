@@ -255,6 +255,8 @@ struct Profile {
     uintptr_t song_controller_object, song_exit_age, song_post_age, song_progress_age, song_network_wait,
         song_visual_phase, song_intro_wait, song_ready_yes, song_ready_no, song_controller_update;
     Site judgment_cooldown_step, judgment_hold_step, judgment_feedback_step, service_light_step;
+    Site guitar_play_update, guitar_pick_judge, guitar_read_frets;
+    uintptr_t judgment_instrument, judgment_charts, judgment_options, judgment_last_note;
     std::array<AutoplayPatch, 14> autoplay_patches;
     uintptr_t autoplay_wail;
     std::array<Site, 3> service_dialog_steps, service_io_steps;
@@ -657,6 +659,8 @@ inline constexpr Profile delta(
     S(0x18028ACD0, "ff05b208e02f"), S(0x1802B5ADE, "ff05e46cdd2f"), 0x1B008BA98, 0x1B008C850, 0x1B008C854, 0x1B008C7CC,
     0x1B008C858, 0x1B008B588, 0x1B008C7C8, 0x1802B5C0C, 0x1802B5C89, 0x1802BA060, S(0x180271805, "ff05a9489534"),
     S(0x1802756B7, "42ff84bfb065bc34"), S(0x1802756FA, "41ff86dc4a0000"), S(0x1801D0F1C, "ff059e8a5330"),
+    S(0x180275190, "405556574154415541564157488dac24e0feffff"), S(0x1802744E0, "48895c24104c894424185556574154"),
+    S(0x180271CD0, "803d7a439534008bd1740333c0c3"), 0x1B4BC60AC, 0x1B5ABA9C0, 0x1807D73C8, 0x1B4BCB144,
     aAP(AP(0x2737fd, "0f8492020000", "909090909090"), AP(0x2746b6, "4183c0e2", "90909090"),
         AP(0x274768, "41899fdc4a0000", "4109b7dc4a0000"),
         AP(0x274c23, "4584db74144180b9b50000000075758d470383f8067665eb6b",
@@ -931,6 +935,8 @@ inline const Profile& get() {
     return selected ? *selected : throw std::runtime_error("game image has no verified address profile");
 }
 namespace layout {
+inline constexpr size_t guitar_auto_pick = 0x4ad1, note_frets = 0x30, note_status = 0x3c, chart_fallback = 8,
+                        guitar_chart_first = 0x4080, guitar_chart_stride = 0x4078;
 inline constexpr size_t chart_player_stride = 20, region_count = 0x4800, region_stride = 40, region_index = 16,
                         texture_owner = 16, texture_object = 8, hold_scene_size = 16, hold_scene_active = 1,
                         hold_scene_state = 4, hold_scene_hold = 8, hold_scene_close = 12, hold_scene_vtable_size = 8,

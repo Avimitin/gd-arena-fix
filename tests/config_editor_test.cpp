@@ -515,13 +515,22 @@ int main(int argc, char** argv) {
             keys.set(L"display.keyvolume", L"F8");
             keys.set(L"display.keyrestart", L"Off");
             check(!errors(keys), "custom binding and disabled shortcut");
-            for (auto id : {L"display.autoplay", L"display.experimentalguitar2p"}) {
+            check(!keys.on(L"display.handsync") && keys.get(L"display.handsyncms") == L"100", "Hand Sync defaults");
+            for (auto id : {L"display.autoplay", L"display.experimentalguitar2p", L"display.handsync"}) {
                 keys.set(id, L"2");
                 check(errors(keys), "patch switches accept only 0 and 1");
                 keys.set(id, L"1");
             }
+            for (auto ms : {L"-1", L"101", L"1.5"}) {
+                keys.set(L"display.handsyncms", ms);
+                check(errors(keys), "Hand Sync requires whole milliseconds from 0 to 100");
+            }
+            keys.set(L"display.handsyncms", L"0");
+            check(!errors(keys), "zero disables Hand Sync");
+            keys.set(L"display.handsyncms", L"45");
             keys.save();
             auto saved = Model::open(keys_path);
+            check(saved.on(L"display.handsync") && saved.get(L"display.handsyncms") == L"45", "Hand Sync roundtrip");
             check(saved.on(L"display.faststartup"), "fast startup roundtrip");
             check(saved.on(L"display.autoplay") && saved.on(L"display.experimentalguitar2p"),
                   "autoplay and two-player Guitar roundtrip");
