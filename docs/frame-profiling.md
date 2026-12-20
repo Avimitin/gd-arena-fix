@@ -5,11 +5,22 @@
 1. Close the game and open **Settings → Gameplay performance** in the launcher.
 2. Click **Record Next Song**. To undo the request before launch, click **Cancel Request**.
 3. Start the game and play a song for at least 20 seconds.
-4. Return to **Gameplay performance** and click **Show in Folder** to select the latest completed CSV. Check the filename before sharing it with support. The launcher sends nothing automatically.
+4. Return to **Gameplay performance** and click **View Report**. To share the CSV, click **Show in Folder** and check the filename before sending it. The launcher sends nothing automatically.
 
 The request creates an empty `gd-arena-fix.profile-once` next to the plugin INI. The plugin reads it at launch and records the first 20 seconds after gameplay starts, including transitions if you leave early. The plugin removes the request after a successful write. If recording stops early or the file cannot be saved, check the plugin log and try again on the next launch. Recording works independently of the general diagnostics checkbox.
 
 The file contains hardware and driver details, Windows build, configured display and visual options, process and thread IDs, time anchors, and measurements. It excludes key presses, credentials, file paths, song titles, screenshots and raw launch arguments. Review the file before sharing. A second machine can analyze it without contacting the cabinet.
+
+## Read the in-app report
+
+The launcher reads the latest completed CSV in a local WebView2 worker. No Python installation is needed. The report uses the resolution and refresh rate recorded during that run, even if you have since changed settings.
+
+* **Frame timing** shows intervals between Present callbacks. Red marks gaps above 1.5 refresh periods. Hover to inspect the largest gap in a slice of the chart, use the arrow keys to step through individual intervals, or click **Worst**. The callback rate can differ from the monitor's displayed frame rate.
+* **What to check first** ranks up to three render-thread phases by the increase in mean duration during late intervals. A phase needs an increase of at least 0.2 ms and at least 5% of the refresh period to appear. The report omits the enclosing Game frame and work on other threads from this ranking. When all intervals are late or all are on time, there is no comparison group.
+* **Compare phase times** includes intervals when the phase did no work. For a span that crosses a callback boundary, each interval receives only its overlapping portion. Worker timings are shown separately. Phases can overlap, so adding the rows can overstate elapsed time.
+* **Resource samples** shows averages and peaks for the available counters. A separate hint appears when at least three samples average 90% or more on the render thread, a GPU engine or the video decoder. Busy samples can occur during smooth gameplay too. Missing readings are shown as unavailable.
+
+For example, if Present averages 0.15 ms on time and 8.64 ms when late, investigate the extra 8.49 ms there first. Present can wait on frame pacing or the graphics driver. Repeat the same chart after changing one setting to check whether the extra time falls. Check dropped events before relying on a comparison.
 
 ## Offline analysis
 

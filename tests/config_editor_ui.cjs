@@ -124,7 +124,69 @@ async function test() {
         if(process.env.GD_PROFILE_SCREENSHOT)
             await page.locator("#profile-control").screenshot({path:process.env.GD_PROFILE_SCREENSHOT});
         assert(!await page.locator("#profile-control").evaluate(el=>el.scrollWidth>el.clientWidth));
-        console.log("PASS: schedule, cancel, automatic refresh and latest complete CSV");
+        const viewer=page.locator("#profile-report"), view=page.locator("#profile-view");
+        await view.click();
+        await viewer.getByText(/unavailable or incomplete/).waitFor();
+        await page.keyboard.press("Escape");
+        await viewer.waitFor({state:"detached"});
+        const recording = [
+            "start_us,end_us,tid,event,a,b", "0,50000,2,Session,112,100", "0,0,0,Output,1920,1080",
+            "0,0,2,Presented,0,0", "10000,10000,2,Presented,0,0", "30000,30000,2,Presented,0,0",
+            "40000,40000,2,Presented,0,0", "9000,10000,2,Present,0,0", "20000,30000,2,Present,0,0",
+            "39000,40000,2,Present,0,0", "10000,30000,3,Video read,0,0", "0,40000,2,Game frame,0,0",
+            "0,0,1,Process CPU,1000,1000", "20000,20000,1,Process CPU,101000,101000",
+            "10000,10000,1,GPU busy,5450,0", "10000,10000,1,Memory,104857600,0", "0,0,0,End,13,2"
+        ].join("\n")+"\n";
+        fs.writeFileSync(path.join(dir,csv),recording);
+        await view.click();
+        await viewer.getByText("1. Present",{exact:true}).waitFor();
+        assert.match(await viewer.innerText(),/Events dropped/);
+        assert.match(await viewer.innerText(),/\+9\.00 ms/);
+        assert.match(await viewer.innerText(),/1 \/ 3/);
+        assert.match(await viewer.innerText(),/1\.00 cores/);
+        assert.match(await viewer.innerText(),/54\.5%/);
+        assert.match(await viewer.innerText(),/100\.0 MiB/);
+        const scrub=viewer.getByRole("slider");
+        assert.equal(await scrub.getAttribute("aria-valuenow"),"2");
+        await scrub.press("ArrowRight");
+        assert.equal(await scrub.getAttribute("aria-valuenow"),"3");
+        await viewer.getByText("Compare phase times").click();
+        await viewer.getByText("Video read · Worker").waitFor();
+        await viewer.getByRole("button",{name:"Done"}).click();
+        await viewer.waitFor({state:"detached"});
+        assert.equal(await page.evaluate(async () => (await fetch("/__profile/gd-arena-fix.profile-112-346.csv")).status),404);
+        const analysis=await page.evaluate(async text => {
+            const {analyzeCapture}=await import("./profile-analysis.js");
+            const compare=analyzeCapture(text.replace("20000,30000,2,Present","5000,35000,2,Present"));
+            const noLate=analyzeCapture(text.replace(",112,100",",112,60"));
+            const allLate=analyzeCapture(text.replace(",112,100",",112,240"));
+            let rejected=0;
+            for (const bad of [text.replace("End,13","End,12"),text.replace("Session","Other"),text.replace("10000,2,Presented","9000,2,Presented")]) {
+                try {analyzeCapture(bad);} catch {++rejected;}
+            }
+            return [compare.leads[0].onTime,compare.leads[0].delayed,compare.leads.length,noLate.late,
+                    noLate.leads.length,allLate.late,allLate.leads.length,rejected];
+        },recording);
+        assert.deepEqual(analysis,[6,20,1,0,0,3,0,3]);
+        for(const [locale,title] of [["zh-CN","游戏性能分析"],["zh-TW","遊戲效能分析"]]) {
+            await page.locator("#language").selectOption(locale);
+            await view.click();
+            await viewer.locator(".pr-plot").waitFor();
+            assert.equal(await viewer.locator("h2").textContent(),title);
+            await page.keyboard.press("Escape");
+            await viewer.waitFor({state:"detached"});
+        }
+        await page.locator("#language").selectOption("en");
+        if (process.env.GD_PROFILE_CAPTURE) {
+            fs.copyFileSync(process.env.GD_PROFILE_CAPTURE,path.join(dir,csv));
+            await view.click();
+            await viewer.locator(".pr-plot").waitFor();
+            assert(!await viewer.evaluate(el=>el.scrollWidth>el.clientWidth));
+            if(process.env.GD_REPORT_SCREENSHOT) await viewer.screenshot({path:process.env.GD_REPORT_SCREENSHOT});
+            await page.keyboard.press("Escape");
+            await viewer.waitFor({state:"detached"});
+        }
+        console.log("PASS: gameplay recording, local report, interval comparisons, keyboard navigation and languages");
         const report=page.locator("#report");
         await page.getByRole("button",{name:"Display diagnostics"}).click();
         await report.getByText("log.txt · File not found or unreadable",{exact:true}).waitFor();

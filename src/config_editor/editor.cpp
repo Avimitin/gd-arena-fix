@@ -804,6 +804,20 @@ FN(
     } while (FindNextFileW(search, &f));
     return latest)
 
+// Serve only the completed recording that the launcher currently lists. The URL never selects a filesystem path.
+HRESULT serve_profile(ICoreWebView2Environment* env, std::wstring_view name, ICoreWebView2WebResourceResponse** out) {
+    const auto file = latest_profile();
+    ComPtr<IStream> stream;
+    STATSTG info{};
+    constexpr auto headers = L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Type: text/plain";
+    if (file.empty() || file.filename().native() != name ||
+        FAILED(SHCreateStreamOnFileEx(file.c_str(), STGM_READ | STGM_SHARE_DENY_WRITE, FILE_ATTRIBUTE_NORMAL, FALSE,
+                                      nullptr, &stream)) ||
+        FAILED(stream->Stat(&info, STATFLAG_NONAME)) || info.cbSize.QuadPart > 24 * 1024 * 1024)
+        return env->CreateWebResourceResponse(nullptr, 404, L"Unavailable", headers, out);
+    return env->CreateWebResourceResponse(stream.Get(), 200, L"OK", headers, out);
+}
+
 FN(
     void profile_command(const std::wstring& cmd), auto mk = model.path; mk.replace_extension(L".profile-once");
     bool ok = true; if (!game && cmd == L"profileArm") {
@@ -1103,6 +1117,13 @@ FN(void start_webview(), TaskString data; check_wv(SHGetKnownFolderPath(FOLDERID
                                e->get_Request(&req), req->get_Uri(&url.p);
                                ComPtr<IStream> strm;
                                std::wstring hdrs;
+                               const auto profile_pfx = std::wstring(origin) + L"/__profile/";
+                               if (url.p && std::wstring_view(url.p).starts_with(profile_pfx)) {
+                                   ComPtr<ICoreWebView2WebResourceResponse> resp;
+                                   const auto name = std::wstring_view(url.p).substr(profile_pfx.size());
+                                   const HRESULT res = serve_profile(env.Get(), name, &resp);
+                                   return SUCCEEDED(res) ? e->put_Response(resp.Get()) : res;
+                               }
                                const std::wstring preview_pfx = std::wstring(origin) + L"/__preview/";
                                if (url.p && std::wstring_view(url.p).starts_with(preview_pfx)) {
                                    ComPtr<ICoreWebView2WebResourceResponse> resp;

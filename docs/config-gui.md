@@ -259,9 +259,11 @@ The CSV records Windows adapter and process counters separately in bytes.
 Shared allocations can appear under multiple processes. A blank process
 counter means Windows supplied no sample for that adapter.
 
-### Display diagnostics
+### Gameplay performance
 
-To investigate stutter, go to **Settings → Gameplay performance** and click **Record Next Song**. Launch the game and play for at least 20 seconds. Use **Show in Folder** beside the latest report to locate the completed CSV. See [Gameplay performance captures](frame-profiling.md) for contents, privacy and offline analysis.
+To investigate stutter, go to **Settings → Gameplay performance** and click **Record Next Song**. Launch the game and play for at least 20 seconds. Click **View Report** beside the latest recording. Use **Worst** to inspect the longest interval, then expand **Compare phase times** to see where the render thread spent extra time. The launcher analyzes the CSV locally. **Show in Folder** selects the file for sharing or [offline analysis](frame-profiling.md).
+
+### Display diagnostics
 
 After playing, open **Settings → Display diagnostics**. The report shows the latest logged presentation interval, the saved INI, the configured destination and mode for each enabled output, current Windows display modes, and the NVIDIA frame limit and vertical sync policy for `spice64.exe`. It uses the active global NVIDIA profile if the driver has no application profile. Missing readings appear as unavailable.
 
