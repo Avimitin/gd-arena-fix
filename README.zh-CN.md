@@ -10,6 +10,8 @@
 - 解锁 60 FPS 以上的帧率，硬件支持时可达 360 FPS。
 - 独立于显示器分辨率选择 720p 至 4K 的渲染分辨率，降低渲染分辨率可减少 GPU 负载。
 - 自定义 Live2D 角色、背景视频和音符皮肤。
+- 吉他和贝斯可启用 [Hand Sync](docs/hand-sync.md)，拨弦后最多有 100 毫秒按准品键。
+- 在启动器中查看[游戏性能报告](docs/frame-profiling.md)，通过帧耗时、CPU、GPU 和内存图表排查卡顿。
 - 在 Delta 中恢复[双吉他合奏模式](docs/guitar-two-player.md)，支持本地双人分屏游玩（实验性功能）。
 
 ## 启动器截图
@@ -30,7 +32,7 @@
 
 已在 Windows x64 上使用 spice2x 和 GITADORA Delta `M32-007-2025122301` 测试。启动器需要 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
-1. 下载[稳定版](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.24/gd-arena-fix-0.1.24-binary.zip)或[测试版压缩包](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.25-beta.1/gd-arena-fix-0.1.25-beta.1-binary.zip)。
+1. 下载[稳定版](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.24/gd-arena-fix-0.1.24-binary.zip)或[测试版压缩包](https://github.com/Avimitin/gd-arena-fix/releases/download/v0.1.25-beta.2/gd-arena-fix-0.1.25-beta.2-binary.zip)。
 2. 解压到 `spice64.exe` 所在目录（通常是 `contents`），合并 `modules` 文件夹。**升级时请保留原有的 `modules/gd-arena-fix.ini`。**
 
 ## 启动
